@@ -92,6 +92,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 52 | zse: status icons, SH and stopped sessions in the sessions view | Done — a status icon per row (PR, Linear issue, Linear project), the use-case icon in the section heading, SH review sessions with a red bar and first in *reviews*, the SH age colors, a stop icon and dim rows for stopped sessions, grey status icons for stale rows; muted icon colors for dimmed rows in the requests view. Spec in *zse: status icons and SH in the sessions view* below. |
 | 53 | zse: fast pickers, list first, then complete; Claudius PRs of my team | Done — the sessions view shows in under 0.3 s from cached data and completes itself in the background; fewer subshells in both views; Claudius PRs that ask platform-team for review show when a chosen person is the assignee. Spec in *zse: picker speed and Claudius PRs* below. |
 | 54 | zse: sessions view layout: action icons, clear wording, activity icons | Done — the first column says whether you need to act; STATUS moves left of SESSION; clear words for what is new; activity as icons next to STATE (`input needed`); Claudius PRs show the requester; a red stop sign for stopped sessions. Spec in *zse: sessions view layout* below. |
+| 55 | zse: shift layout for Release Manager and Support Hero | Planned — one `shift` session per week: a `release` tab with the release clock, status and dispatch keys (after a confirmation), a `support` tab with the SH queue and macOS notifications for pages not acknowledged, and a `handover` tab that drafts the Slack handover. A tab for a role you do not have this week is dimmed. Spec in *zse: shift layout for Release Manager and Support Hero* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -317,6 +318,64 @@ Every column starts in the same cell on every row: a row without the SH bar has 
 | unknown | `·`, grey | `running` |
 
 - **Tab names and `zse ls`:** the review marks in tab names change to the same icons (`☐ ☑ ✓ ✗` and the merge icon).
+
+### zse: shift layout for Release Manager and Support Hero (roadmap #55)
+
+**Goal:** one session per shift week with the release state, the SH queue and the handover on screen, so that you do not ask Claudius for "release status" again and again.
+
+**Shifts (team rules):** all shifts hand over on Monday morning. Each week has one SH from Bedrock and one from Access. The Release Manager (RM) is also the SH of their squad, so a person has SH only, or RM and SH. Overrides can break this; zse checks each role on its own.
+
+**Use case `shift`:** `zse -l shift` starts or switches to `shift-<ISO year>w<ISO week>` (for example `shift-2026w49`), so the Claude conversation lasts the whole week. At start, one `claude -p` call with Haiku (incident.io `identity_show` and `schedule_show` only, as for the SH shifts of #50) reads both schedules: Platform Support (`ZSE_REQ_SCHEDULE`, `01KY4FJZ1S64RZPPN1JR95R9TQ`) and Release Manager (`ZSE_RM_SCHEDULE`, `01M3KR6N98MEC21SWY1PP7HB72`). The result goes to `~/.cache/zse/shift/roles.json` (`{sh, rm, rm_name, sh_names, until}`), refreshed at most once an hour. Without data, both roles count as yours. The session starts also when you have neither role (the panes say so).
+
+**Tab 1 · `release`** (always there; when you are not RM, the pane header says `not your shift — RM: <name>`, the pane is dimmed and the dispatch keys are off)
+
+| Pane | Content |
+|---|---|
+| Claude (left, 55 %) | Release brief (first prompt, skill `rm-brief` in claude-skills): today's tag, CI, stg, E2E PR, QA sign-off, scheduler runs, what blocks the next step |
+| `zse-release` (top right) | GitHub only (`gh`), every 60 s (`ZSE_RELEASE_INTERVAL`), no language model calls |
+| Shell (bottom right) | A workspace-services checkout for hotfix cherry-picks |
+
+`zse-release` shows:
+- **Clock** (UTC and Berlin): tag ~05:20, canary cron 06:23, end of the soak (canary finished + 1 h), full cron 09:23, full-run cut-off 17:00 UTC; Mon–Thu only. The taktile-services window (07:00–18:00 Berlin, Fri to 15:00).
+- **workspace-services base:** today's tag `vYYYY-MM-DD[.N]` and its `ci-orchestrator.yaml` run; `deploy-workspaces.yaml` runs for `release/v… on stg|prod`; the open E2E PR (label `release-process`) with its checks (`Release QA Check`, E2E); `ws-release-scheduler.yaml` runs (canary / full).
+- **taktile-services:** the last `cp-serverless-full.yaml` runs (stg / prod) and the QA gate (`notion-qa-prod-trigger.yaml`).
+- **Next problem**, one red line, for example `E2E PR not merged: the 09:23 run will fail`, `canary failed`, `full not started, 16:10 UTC`.
+- **Keys** (dispatch keys only when you are RM; each asks `y/N` on one line first):
+  - `c` canary: `gh workflow run ws-release-scheduler.yaml -R taktile-org/taktile-services -f stage=canary`
+  - `f` full: the same with `stage=full`; refuses before the end of the soak or after 17:00 UTC
+  - `R` re-runs the failed jobs of the failed run on the cursor line (`gh run rerun <id> --failed`)
+  - `o` opens the run or PR on the cursor line, `n` opens today's Notion release page, `r` refreshes, `q` quits
+
+**Tab 2 · `support`** (dimmed with `not your shift` when you are not SH)
+
+| Pane | Content |
+|---|---|
+| Claude (left) | SH brief (first prompt, skill `sh-brief`): new since yesterday, still open, done |
+| `zse-sh` (top right) | The SH queue, from cached Haiku calls (incident.io, Linear, Slack), every 5 min (`ZSE_SH_INTERVAL`) |
+| Shell (bottom right) | Helpers: account ID → AWS profile, Lambda storage and quota checks |
+
+`zse-sh` lists, in this order:
+1. **Pages not acknowledged** (incident.io escalations for you): red, with the time left. One macOS notification per page (`osascript`), at most once per page (`~/.cache/zse/shift/notified`).
+2. Active incidents that Platform owns.
+3. SH requests: the `sh` rows of the requests view (same cache; no second search).
+4. Linear triage counts for PCS and PLATF, without the Security Triage label.
+5. The next SLA breaches in the "Platform SLA" view.
+6. CI-flake tickets from today.
+
+Keys: `o` opens the item, `r` refreshes, `q` quits.
+
+**Tab 3 · `handover`** (the team has no documented handover; this follows the default Monday handover in a channel post)
+- `~/.local/state/zse/shift/<session>.md`: notes for the week; Claude adds to it when you ask.
+- At the end of the shift, Claude drafts a post for #team-platform (`slack_send_message_draft`, never a send): open SH requests, open tickets with owner, release state, notes. It ends with `_(Co-)written by @Claude_`. You send it yourself.
+
+**Picker:** the `shift` session gets its own group and icon (the siren) and the red SH bar while you are on shift.
+
+**Steps (PRs):**
+1. Use case, layout, roles lookup, `zse-release` pane with keys.
+2. `zse-sh` pane and notifications.
+3. `rm-brief` and `sh-brief` skills (claude-skills), handover tab.
+
+**Out of scope:** module releases (module teams own them), Admin Panel data (no API found), edits to the runbook pages.
 
 ### zse: status icons and SH in the sessions view (roadmap #52)
 
