@@ -409,7 +409,7 @@ sessions: stop them with `zse stop --all` before you change it, and run
     eng-automations, updated in the last 7 days), and PR links from Slack
     (`dm`, `@` mentions, and SH requests in `#team-platform` (`sh`): only
     those sent during your Platform Support shifts, from incident.io, looked
-    up once a day; Claude runs fixed Slack searches over the last 7 days
+    up at most once an hour; Claude runs fixed Slack searches over the last 7 days
     and reads your Linear inbox, about 30 s to 2 min, and zse finds every
     PR link in the raw results itself; your own messages, bot messages,
     other channels without a mention of you, and your own and closed PRs
@@ -418,14 +418,15 @@ sessions: stop them with `zse stop --all` before you change it, and run
     request says `reviewed 2d ago`). Each source searches
     again every time you open the view, and its rows appear when it is
     done; the first line says which source still searches. One row per
-    PR. The first column shows where the request came from: the Slack
-    icon (a DM, a mention or an SH request during your shift), Ⓛ (a review
+    PR. The first column shows where the request came from: the siren
+    (an SH request during your shift), the Slack icon (a DM or a
+    mention), Ⓛ (a review
     request in your Linear inbox), the GitHub icon (GitHub asks you), the
     clock icon (new commits since your review, no new request; only
     without a review session), `#` (GitHub asks the platform-team). Rows
-    sort by a score, the sum of their sources' weights (Slack 16, Linear
-    and GitHub 4, new commits 2, team 1): every row with Slack comes
-    before every row without it, and inside each level more sources come
+    sort by a score, the sum of their sources' weights (SH 32, Slack 16,
+    Linear and GitHub 4, new commits 2, team 1): SH requests come first,
+    then every row with Slack before every row without it, and inside each level more sources come
     first (Slack + GitHub before Slack only). Equal scores: oldest first.
     Then repo and number, age, author (first part of the login), title.
     PRs that belong together stay together (both views): a stack (a PR
