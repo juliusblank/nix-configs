@@ -1486,7 +1486,7 @@ _z_req_slack_parse() {
                elif $missing_pages > 0 then "\($missing_pages) Slack result pages not fetched"
                elif ([$res[] | select(.use.name | test("get_notifications"))] | length) == 0 then "no Linear notifications"
                else null end),
-       items: ($slack | group_by([.url, .via]) | map(min_by(.at))),
+       items: ($slack | group_by([.url, .via]) | map(if .[0].via == "sh" then .[] else min_by(.at) end)),
        linear: ($linear | group_by(.title) | map(min_by(.at)))}'
 }
 
@@ -1542,6 +1542,14 @@ _z_req_slack() {
   local linear
   linear=$(print -r -- "$parsed" | $jq -c .linear | _z_req_linear_urls) || return 1
   new=$(print -r -- "$parsed" | $jq -c --argjson l "$linear" '.items + $l') || return 1
+  # SH: each message counts only when sent in one of your shifts, before
+  # the merge keeps the oldest one per PR (an earlier post outside the
+  # shift must not hide a ping in it).
+  local shifts=null
+  _z_req_shifts && shifts=$(<"$ZSE_REQ_DIR/shifts.json")
+  new=$(print -r -- "$new" | $jq -c --argjson shifts "$shifts" '
+    [.[] | . as $r | select(.via != "sh" or $shifts == null
+      or any($shifts[]; .start <= ($r.at[0:19]) and ($r.at[0:19]) < .end))]') || return 1
   old=$($jq -c '[.[] | {url, via: .source, from, at, text}]' "$ZSE_REQ_DIR/slack.json" 2>/dev/null) || old='[]'
   # One entry per URL and source: the earliest request.
   merged=$($jq -nc --argjson a "$old" --argjson b "$new" \
@@ -1565,8 +1573,6 @@ _z_req_slack() {
                  reviewed: ([.reviews.nodes[] | select(.author.login == $me) | .submittedAt] | max)}}]
           | from_entries') || return 1
   fi
-  local shifts=null
-  _z_req_shifts && shifts=$(<"$ZSE_REQ_DIR/shifts.json")
   print -r -- "$merged" | $jq -c --argjson prs "$pr_data" --argjson shifts "$shifts" '
     [.[] | . as $r | $prs[$r.url] as $p | select($p != null and $p.state == "OPEN")
      | select(.via != "sh" or $shifts == null
