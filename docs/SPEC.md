@@ -90,6 +90,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 50 | zse: SH requests as a source of their own | Done — SH requests (`#team-platform` in your shift) get their own group `sh`, icon (siren) and the highest weight (32), so that they are easy to see in the requests view; the shifts are read at most once an hour, not once a day. Spec in *zse: review requests in the picker* below. |
 | 51 | zse: colors in the requests view | Done — icon colors per source, a color bar per priority tier, age colors for SH, counts per tier in the status line, bold titles for SH and DM/`@`. Spec in *zse: review requests in the picker* (*Colors*) below. |
 | 52 | zse: status icons, SH and stopped sessions in the sessions view | Done — a status icon per row (PR, Linear issue, Linear project), the use-case icon in the section heading, SH review sessions with a red bar and first in *reviews*, the SH age colors, a stop icon and dim rows for stopped sessions, grey status icons for stale rows; muted icon colors for dimmed rows in the requests view. Spec in *zse: status icons and SH in the sessions view* below. |
+| 53 | zse: fast pickers, list first, then complete; Claudius PRs of my team | Planned — the sessions view shows in under 0.3 s from cached data and completes itself in the background; fewer subshells in both views; Claudius PRs that ask platform-team for review show when a chosen person is the assignee. Spec in *zse: picker speed and Claudius PRs* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -151,6 +152,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 |---|---|---|
 | GitHub, you | `gh search prs --state=open -- user-review-requested:@me` (only you, not your teams) | `github` |
 | GitHub, platform-team | `gh search prs --state=open -- team-review-requested:taktile-org/platform-team draft:false -author:app/taktile-claudius -author:app/eng-automations updated:>=<7 days ago>` (about 50 PRs; without the filters more than 300) | `platform-team` |
+| GitHub, Claudius for my team | the same team query with `author:app/taktile-claudius` instead of excluding it; kept only when an assignee is in `ZSE_REQ_BOT_OWNERS` (`katia-recard-taktile tplessas GabrielScinteie ivaylostaykov-work mateimicu r-raymond`: the infra squad, Matei, Robin); the row has a robot marker after the `#` | `team` (same weight) |
 | Slack | `claude -p` (Haiku) runs fixed Slack searches (DMs, `to:me`, `@me`, `#team-platform`, every result page); zse reads the raw results from the stream-json output and takes every GitHub PR link in a message's text: `dm` in a DM, `@` when the message mentions you (`<@your ID>`), your own messages, bot messages and other channels without a mention drop | `slack` |
 | SH | the same Slack search: a GitHub PR link in `#team-platform`, kept only when sent during one of your Platform Support shifts (each message counts on its own: zse checks the shifts before it keeps the oldest message per PR, so an earlier post outside the shift does not hide a ping in it) | `sh` (own icon: the siren `md-alarm_light`, `\U000f078f`) |
 | Linear | the same `claude -p` call reads the Linear inbox (`get_notifications`): review requests that are not archived; Linear names the PR only by title, so zse finds it with one GitHub GraphQL search (`ZSE_REQ_LINEAR_SEARCH`, exact title) | `linear` (a direct request, like GitHub) |
@@ -257,6 +259,17 @@ Tools and config that EVERY host gets:
 - **serenity**: macOS Tahoe 26.7.2 (upgraded from 15.7.3 on 2026-11-09, with the full installer: `softwareupdate --fetch-full-installer --full-installer-version <v>`), Homebrew casks (GUI apps), personal SSH keys, personal AWS credentials, Firefox (multi-account-containers, open-url-in-container, onepassword-password-manager, granted), Google Chrome (Homebrew cask; Claude in Chrome extension via `programs.google-chrome.extensions`, enabled by hand once on first start), AusweisApp (Homebrew cask; the nixpkgs package is Linux-only; needs Rosetta 2; see *Security-relevant casks*), macOS updates installed by hand only (`system.defaults.SoftwareUpdate.AutomaticallyInstallMacOSUpdates = false`; security responses stay automatic) — upgrade after a backup and a rekordbox / driver compatibility check
 - **concinnity**: Work CLI tools, work SSH keys, work git identity override for repos under `~/github/taktile-org/`, `~/github/jbl-taktile/` (and legacy `~/work/`), company-managed GUI apps (not in nix). See host isolation section below.
 - **pi-moodpi**: NixOS system config, moodpi service definition
+
+### zse: picker speed and Claudius PRs (roadmap #53)
+
+**Measured (2026-11-30, 29 sessions):** the sessions view took 5.0 s before fzf showed a row: 3.3 s in about 400 subshells and jq calls (about 14 per session: registry reads, colours, badge, status icon, one jq per review session), 1.2 s in `_z_stale` (a glob for each conversation file), 0.8 s in `claude agents --json`. The requests view took 0.9 s with `--fetch` (a fixed `sleep 0.1`, subshells per row).
+
+**Goal:** the picker shows its rows in under 0.3 s, and slow data fills in afterwards.
+
+- **List first, then complete:** `_z_pick_lines --cached` draws the view from cached data only: the registry, the last `claude agents` result (`~/.cache/zse/activity/agents.json`), the stale cache, the request cache. The picker opens with it. A background job then runs `claude agents --json` (and writes the cache), the stale refresh and the zse-ci state, and sends `reload` through the fzf `--listen` socket when its data changed (the same path as the requests view). Rows keep their place (`--track`).
+- **Fewer subshells:** the registry is read once per call into associative arrays (no `$(_z_reg_get …)` per key); helpers that now print (`_z_sgr`, `_z_tint`, `_z_hex_*`, `_z_status_icon`, `_z_review_badge`, `_z_age`, `_z_repo_short`) set `REPLY` instead; one jq call for all review sessions (stack and ticket groups); the conversation file of each session is found with one glob per call, not one per session.
+- **Requests view:** no `sleep 0.1` (the status line reads the lock files after the jobs start; a source that has not made its lock yet shows its cache age); the same `REPLY` helpers per row.
+- **Check:** `zse_test.zsh` times both views on a fixed registry of 30 sessions; the sessions view with `--cached` must stay under 0.3 s.
 
 ### zse: status icons and SH in the sessions view (roadmap #52)
 
