@@ -276,16 +276,18 @@ Tools and config that EVERY host gets:
 
 **Goal:** one look at a row says whether you must act; no symbols to remember.
 
-**Columns:** `[status icon] [SH bar] STATUS  SESSION (author)  [activity icon] STATE  AGE  TITLE`
+**Columns:** `[SH bar][status icon] STATUS  SESSION (author)  [activity icon] STATE  AGE  TITLE`
 
 ```
-☐▊ 2 new commits · 1 new comment  rev-infra-7812-… (🤖 Matei)   input needed   3h  AGNT-5772 feat(…)
-☐  not reviewed                    rev-infra-7859-… (Katia)     idle          57m  PCS-16571 · [DO …
-☑  commented · 2h                  rev-infra-7907-… (Katia)     stopped        3h  [DO NOT MERGE] …
-✓  approved                        rev-infra-7862-… (Katia)     running       57m  PCS-15636 · …
+▊☐ 2 new commits · 1 new comment  rev-infra-7812-… (🤖 Matei)  🔔 input needed   3h  AGNT-5772 feat(…)
+ ☐ not reviewed                    rev-infra-7859-… (Katia)     💤 idle          57m  PCS-16571 · [DO …
+ ☑ commented · 2h                  rev-infra-7907-… (Katia)     🛑 stopped        3h  [DO NOT MERGE] …
+ ✓ approved                        rev-infra-7862-… (Katia)     ⚙ running        57m  PCS-15636 · …
 ```
 
-- **Status icon** (first column; one cell):
+Every column starts in the same cell on every row: a row without the SH bar has a blank cell there, and STATUS is padded to the width of the widest status, so all SESSION names start in the same column (left-aligned, never centred).
+
+- **Status icon** (second cell, after the SH bar):
 
 | Row | Icon |
 |---|---|
@@ -297,7 +299,7 @@ Tools and config that EVERY host gets:
 | ticket, project | the Linear state icon of #52 |
 | other use cases | the use-case icon |
 
-- **SH bar:** right after the status icon, wider: `▊` (U+258A, three quarters of a cell) instead of `▌`. Only for SH review sessions in your shift, as before.
+- **SH bar:** the first cell (far left), wider: `▊` (U+258A, the left three quarters of the cell) instead of `▌`. The free quarter of the cell is the gap to the status icon. Only for SH review sessions in your shift, as before.
 - **STATUS** moves left of SESSION. Its text, without the old marks (`✱ ↩ ✔ ✗ ⇥`):
   - `not reviewed`
   - `N new commit(s) · N new comment(s) · N new review(s)`: since your last review or comment; comments and reviews count only when someone else wrote them (the old `N by others`)
