@@ -51,10 +51,43 @@ _z_reg_file() { print -r -- "$ZSE_STATE_DIR/$1"; }
 
 # _z_reg_get NAME KEY — print the value; fails when the session is unregistered.
 _z_reg_get() {
-  local f
-  f=$(_z_reg_file "$1")
+  _z_rg "$1" "$2" || return 1
+  [[ -n $REPLY ]] && print -r -- "$REPLY"
+  return 0
+}
+
+# _z_rg NAME KEY — the value in REPLY, without a subshell; fails when the
+# session is unregistered. Uses the registry cache when _z_reg_load filled
+# it (one read for a whole picker view), else reads the file.
+_z_rg() {
+  REPLY=""
+  if [[ -n ${ZSE_REG_LOADED:-} ]]; then
+    [[ -n ${ZSE_REG[$1:]:-} ]] || return 1
+    REPLY=${ZSE_REG[$1:$2]:-}
+    return 0
+  fi
+  local f="$ZSE_STATE_DIR/$1" k v
   [[ -r $f ]] || return 1
-  sed -n "s/^$2=//p" "$f"
+  while IFS= read -r k; do
+    [[ $k == "$2="* ]] && { REPLY=${k#*=}; return 0; }
+  done <"$f"
+  return 0
+}
+
+# _z_reg_load — read every registry file once into ZSE_REG ("NAME:KEY" →
+# value; "NAME:" marks a registered session). Writes drop the cache.
+_z_reg_load() {
+  typeset -gA ZSE_REG
+  typeset -g ZSE_REG_LOADED=1
+  ZSE_REG=()
+  local f k n
+  for f in "$ZSE_STATE_DIR"/*(N); do
+    n=${f:t}
+    ZSE_REG[$n:]=1
+    while IFS= read -r k; do
+      [[ $k == *=* ]] && ZSE_REG[$n:${k%%=*}]=${k#*=}
+    done <"$f"
+  done
 }
 
 # _z_reg_write NAME USE_CASE DIR AWS_PROFILE [URL] — sets these keys and
@@ -62,6 +95,7 @@ _z_reg_get() {
 # other key (the name keys below). `url` is the PR of a `review` session or
 # the doc of a `review-doc` session; the claude panes read it (`zse-meta`).
 _z_reg_write() {
+  unset ZSE_REG_LOADED
   local f now created url
   f=$(_z_reg_file "$1")
   now=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
@@ -89,6 +123,7 @@ _z_reg_write() {
 #   lproj                           Linear project ID of a project session (found
 #                                   once by the stale refresh)
 _z_reg_set() {
+  unset ZSE_REG_LOADED
   local f rest
   f=$(_z_reg_file "$1")
   [[ -r $f ]] || return 1
@@ -296,20 +331,22 @@ _z_review_worktree() {
 # $ZSE_REPO_SHORT (a map from home/modules/zellij.nix), else: drop a
 # `taktile-` prefix; 3+ parts (split on - and _) become their initials;
 # otherwise the first 8 chars.
-_z_repo_short() {
+_z_repo_short() { _z_repo_short_r "$1"; print -r -- "$REPLY"; }
+# _z_repo_short_r REPO — the same in REPLY (no subshell).
+_z_repo_short_r() {
   emulate -L zsh
   local r=${1:l}
   if [[ -n ${ZSE_REPO_SHORT[$r]:-} ]]; then
-    print -r -- "${ZSE_REPO_SHORT[$r]}"
+    REPLY=${ZSE_REPO_SHORT[$r]}
     return
   fi
   r=${r#taktile-}
   local -a parts
   parts=(${(s:-:)${r//_/-}})
   if ((${#parts} >= 3)); then
-    print -r -- "${(j::)${(@M)parts#?}}"
+    REPLY=${(j::)${(@M)parts#?}}
   else
-    print -r -- "${${r//_/-}[1,8]%-}"
+    REPLY=${${r//_/-}[1,8]%-}
   fi
 }
 
@@ -504,16 +541,20 @@ typeset -g ZSE_CLIENT_DIR="${ZSE_CLIENT_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse
 # _z_mix NAME USE_CASE PCT — "r;g;b": PCT % of the session's shade colour
 # (shade 1 when none is stored yet) mixed into ZSE_TERM_BG; empty without a
 # use case or an RGB value for the shade.
-_z_mix() {
+_z_mix() { _z_mix_r "$@"; [[ -n $REPLY ]] && print -r -- "$REPLY"; return 0; }
+# _z_mix_r NAME USE_CASE PCT — the same in REPLY (no subshell).
+_z_mix_r() {
   emulate -L zsh
+  REPLY=""
   [[ -n $2 ]] || return 0
-  local sh rgb i
-  sh=$(_z_reg_get "$1" shade 2>/dev/null)
-  rgb=${ZSE_SHADE_RGB[$(_z_color_type "$2")-${sh:-1}]:-}
+  local rgb i
+  _z_rg "$1" shade
+  rgb=${ZSE_SHADE_RGB[${${2:-code}/#code-resume/code}-${REPLY:-1}]:-}
+  REPLY=""
   [[ -n $rgb ]] || return 0
   local -a c=(${(s:;:)rgb}) b=(${(s:;:)ZSE_TERM_BG}) out
   for i in 1 2 3; do out+=$((b[i] + (c[i] - b[i]) * $3 / 100)); done
-  print -r -- "${(j:;:)out}"
+  REPLY=${(j:;:)out}
 }
 
 # _z_term_hex NAME [USE_CASE] — "rr/gg/bb" for OSC 11; empty when the tint
@@ -699,7 +740,15 @@ _z_activity_load() {
   typeset -gA ZSE_ACT ZSE_AGENTS
   ZSE_ACT=() ZSE_AGENTS=()
   local json line name kind st cwd n dir
-  json=$(${ZSE_TIMEOUT:-timeout} 5 claude agents --json 2>/dev/null) || return 0
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/agents.json"
+  if [[ ${1:-} == --cached ]]; then
+    # The last result (written by a full load); none yet: no activity.
+    [[ -r $cache ]] && json=$(<"$cache")
+    [[ -n $json ]] || return 0
+  else
+    json=$(${ZSE_TIMEOUT:-timeout} 5 claude agents --json 2>/dev/null) || return 0
+    mkdir -p "${cache:h}" && print -r -- "$json" >"$cache.tmp" && mv "$cache.tmp" "$cache"
+  fi
   local -A rank=(busy 3 waiting 2 idle 1 '?' 0)
   for line in ${(f)"$(print -r -- "$json" | ${ZSE_JQ:-jq} -r '.[] | [.name // "", .kind // "", (if .waitingFor then "waiting" else (.status // "?") end), .cwd // ""] | join("\u001f")' 2>/dev/null)"}; do
     # \x1f, not a tab: read collapses a leading empty field (no name).
@@ -707,8 +756,8 @@ _z_activity_load() {
     [[ $st == (busy|waiting|idle) ]] || st='?'
     if [[ $kind == background ]]; then
       for n in $(_z_reg_names); do
-        [[ $(_z_reg_get "$n" use_case) == project ]] || continue
-        dir=$(_z_reg_get "$n" dir)
+        _z_rg "$n" use_case; [[ $REPLY == project ]] || continue
+        _z_rg "$n" dir; dir=$REPLY
         [[ -n $dir && $cwd == $dir* ]] && ((ZSE_AGENTS[$n]++))
       done
     elif [[ -n $name ]]; then
@@ -782,30 +831,37 @@ _z_shade() {
 
 # _z_sgr NAME USE_CASE — SGR foreground for the session: its shade as
 # 24-bit colour, else the type's 256 colour.
-_z_sgr() {
+_z_sgr() { _z_sgr_r "$@"; print -r -- "$REPLY"; }
+# _z_sgr_r NAME USE_CASE — the same in REPLY (no subshell).
+_z_sgr_r() {
   local sh rgb
-  sh=$(_z_reg_get "$1" shade 2>/dev/null)
-  rgb=${ZSE_SHADE_RGB[$(_z_color_type "$2")-$sh]:-}
+  _z_rg "$1" shade; sh=$REPLY
+  rgb=${ZSE_SHADE_RGB[${${2:-code}/#code-resume/code}-$sh]:-}
   if [[ -n $sh && -n $rgb ]]; then
-    print -r -- "38;2;$rgb"
+    REPLY="38;2;$rgb"
   else
-    print -r -- "38;5;${ZSE_COLOR[$2]:-250}"
+    REPLY="38;5;${ZSE_COLOR[$2]:-250}"
   fi
 }
 
 # ----- Picker -----
 
 # _z_age ISO_UTC — "5m", "3h", "2d" since the time.
-_z_age() {
+_z_age() { _z_age_r "$1"; print -r -- "$REPLY"; }
+# _z_age_r ISO — the same in REPLY (no subshell); REPLY_SECS holds the
+# age in seconds (-1 for a bad date).
+_z_age_r() {
   emulate -L zsh
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   local t s
+  REPLY_SECS=-1
   # strftime -r: no GNU / BSD `date` difference (Nix coreutils may come first).
-  TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$1" 2>/dev/null || { print -r -- "-"; return; }
+  TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$1" 2>/dev/null || { REPLY="-"; return; }
   s=$((EPOCHSECONDS - t))
-  if ((s < 3600)); then print -r -- "$((s / 60))m"
-  elif ((s < 86400)); then print -r -- "$((s / 3600))h"
-  else print -r -- "$((s / 86400))d"; fi
+  REPLY_SECS=$s
+  if ((s < 3600)); then REPLY="$((s / 60))m"
+  elif ((s < 86400)); then REPLY="$((s / 3600))h"
+  else REPLY="$((s / 86400))d"; fi
 }
 
 # Picker groups (one per colour type, in this order) and their labels;
@@ -826,11 +882,12 @@ _z_group() {
 
 # _z_tint NAME USE_CASE — SGR background for the session's picker row
 # (shade 1 when none is stored yet); empty without a use case or RGB.
-_z_tint() {
-  emulate -L zsh
-  local mix
-  mix=$(_z_mix "$1" "$2" "$ZSE_TINT_PCT")
-  [[ -n $mix ]] && print -r -- "48;2;$mix"
+_z_tint() { _z_tint_r "$@"; [[ -n $REPLY ]] && print -r -- "$REPLY"; return 0; }
+# _z_tint_r NAME USE_CASE — the same in REPLY (no subshell).
+_z_tint_r() {
+  _z_mix_r "$1" "$2" "$ZSE_TINT_PCT"
+  [[ -n $REPLY ]] && REPLY="48;2;$REPLY"
+  return 0
 }
 
 # _z_pick_width — the width of an fzf row: FZF_COLUMNS in a reload, else
@@ -874,16 +931,21 @@ _z_review() {
 # `✱ <summary>` inverse in the session colour (needs attention), `↩ <how>`
 # dim, `✔ approved` green, `✗ closed` / `⇥ merged` grey. A stopped session
 # adds the age of the state (`· 2d`): zse-ci only runs in running sessions.
-_z_review_badge() {
+_z_review_badge() { _z_review_badge_r "$@"; print -rn -- "$REPLY"; }
+# _z_review_badge_r NAME FG RUNNING — the same in REPLY (no subshell); the
+# review state stays in REPLY_STATE and the REPLY_* of _z_review.
+_z_review_badge_r() {
   emulate -L zsh
-  _z_review "$1" || return 0
-  local e=$'\e' text="${ZSE_REVIEW_MARK[$REPLY]:-?} ${${REPLY_SUMMARY:-$REPLY_LABEL}:-$REPLY}"
-  [[ $3 == running || -z $REPLY_AT ]] || text+=" · $(_z_age "$REPLY_AT")"
-  case $REPLY in
-    new) print -rn -- "${e}[1;7;${2}m ${text} ${e}[27;22;39m" ;;
-    submitted) print -rn -- "${e}[2m${text}${e}[22m" ;;
-    approved) print -rn -- "${e}[32m${text}${e}[39m" ;;
-    *) print -rn -- "${e}[90m${text}${e}[39m" ;;
+  REPLY_STATE=""
+  _z_review "$1" || { REPLY=""; return 0; }
+  local e=$'\e' st=$REPLY text="${ZSE_REVIEW_MARK[$REPLY]:-?} ${${REPLY_SUMMARY:-$REPLY_LABEL}:-$REPLY}"
+  REPLY_STATE=$st
+  if [[ $3 != running && -n $REPLY_AT ]]; then _z_age_r "$REPLY_AT"; text+=" · $REPLY"; fi
+  case $st in
+    new) REPLY="${e}[1;7;${2}m ${text} ${e}[27;22;39m" ;;
+    submitted) REPLY="${e}[2m${text}${e}[22m" ;;
+    approved) REPLY="${e}[32m${text}${e}[39m" ;;
+    *) REPLY="${e}[90m${text}${e}[39m" ;;
   esac
 }
 
@@ -903,11 +965,14 @@ typeset -gi ZSE_STALE_TTL_GH=${ZSE_STALE_TTL_GH:-3600}
 typeset -gi ZSE_STALE_TTL_LIN=${ZSE_STALE_TTL_LIN:-21600}
 
 # _z_stale_get NAME KEY — a value from the stale cache of NAME.
-_z_stale_get() {
+_z_stale_get() { _z_sg "$@" && print -r -- "$REPLY"; }
+# _z_sg NAME KEY — the same in REPLY (no subshell).
+_z_sg() {
   local f="$ZSE_STALE_DIR/$1" k v
+  REPLY=""
   [[ -r $f ]] || return 1
   while IFS== read -r k v; do
-    [[ $k == $2 ]] && { print -r -- "$v"; return 0; }
+    [[ $k == $2 ]] && { REPLY=$v; return 0; }
   done <"$f"
   return 1
 }
@@ -934,8 +999,9 @@ _z_stale() {
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   zmodload -F zsh/stat b:zstat
   local n=$1 uc gh lin rs
-  uc=$(_z_reg_get "$n" use_case 2>/dev/null) || uc=""
-  gh=$(_z_stale_get "$n" gh) lin=$(_z_stale_get "$n" lin)
+  _z_rg "$n" use_case; uc=$REPLY
+  _z_sg "$n" gh; gh=$REPLY
+  _z_sg "$n" lin; lin=$REPLY
   REPLY=""
   case $uc in
     review*)
@@ -955,9 +1021,10 @@ _z_stale() {
   local -i t=0
   local started conv
   local -a m
-  started=$(_z_reg_get "$n" last_started 2>/dev/null)
+  _z_rg "$n" last_started; started=$REPLY
   [[ -n $started ]] && TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$started" 2>/dev/null
-  conv=$(_z_conv_file "$n")
+  _z_conv_file_r "$n"; conv=$REPLY
+  REPLY=""
   [[ -n $conv ]] && zstat -A m +mtime -- "$conv" 2>/dev/null && ((m[1] > t)) && t=$m[1]
   if ((t > 0 && EPOCHSECONDS - t >= ZSE_IDLE_DAYS * 86400)); then
     REPLY="idle $(((EPOCHSECONDS - t) / 86400))d"
@@ -1064,7 +1131,25 @@ _z_stale_notify() {
     -d "transform:$ZSE_ZCALL _z_stale_on_update" >/dev/null 2>&1
 }
 _z_stale_on_update() {
-  [[ $FZF_PROMPT == requests* ]] || print -r -- "reload($ZSE_ZCALL _z_pick_lines)"
+  [[ $FZF_PROMPT == requests* ]] || print -r -- "reload($ZSE_ZCALL _z_pick_lines --cached)"
+}
+
+# _z_activity_refresh — the background half of the picker: one full
+# `claude agents` load (it writes the cache), then a reload of the sessions
+# view when the activity changed.
+_z_activity_refresh() {
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/agents.json" old=""
+  [[ -r $cache ]] && old=$(<"$cache")
+  _z_activity_load
+  [[ -r $cache && $(<"$cache") != "$old" ]] || return 0
+  # fzf may still be starting: wait up to 2 s for its socket.
+  local -i i
+  for i in {1..20}; do
+    [[ -z ${ZSE_FZF_SOCK:-} || -S $ZSE_FZF_SOCK ]] && break
+    sleep 0.1
+  done
+  _z_stale_notify
+  return 0
 }
 
 # _z_pick_lines — one tab-separated line per session for fzf: the name
@@ -1078,14 +1163,19 @@ _z_pick_lines() {
   emulate -L zsh
   setopt extended_glob
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
-  _z_activity_load
+  # --cached: only cached data (the last `claude agents` result); the picker
+  # shows this at once and reloads when the background refresh is done.
+  _z_activity_load ${1:-}
+  # One read of the registry and one glob for the transcripts (_z_stale).
+  _z_reg_load
+  local ZSE_CONV_MAP=1
   local -A live
   local l
   for l in ${(f)"$(zellij list-sessions --no-formatting --short 2>/dev/null)"}; do
     live[$l]=1
   done
   local n uc st act sort badge agents title fg bg icon age started g
-  local head plain row bar agec actcol u sicon
+  local head plain row bar agec agefg actcol u sicon rh rb rt ro rr rs
   # SH requests in your shift (the requests cache): PR URL → oldest request.
   local -A shurl shat
   local -a shl
@@ -1093,7 +1183,7 @@ _z_pick_lines() {
     "$ZSE_REQ_DIR/slack.json" 2>/dev/null)"})
   for l in $shl; do shurl[${l%%$'\t'*}]=${l#*$'\t'}; done
   local -i width=$(_z_pick_width) rest namew=0 badgew=0
-  local -A badges sorts authors trees tickets stales
+  local -A badges sorts authors trees tickets stales ucs
   local -a rows prs
   local -A order=(busy 1 waiting 2 idle 3 '?' 4)
   local -a names=($(_z_reg_names) ${(k)live})
@@ -1102,7 +1192,7 @@ _z_pick_lines() {
   # Pass 1: the review badges and sort keys; the name and badge columns get
   # the width of their widest value.
   for n in $names; do
-    uc=$(_z_reg_get "$n" use_case 2>/dev/null) || uc=""
+    _z_rg "$n" use_case; uc=$REPLY; ucs[$n]=$uc
     if [[ -n ${live[$n]:-} ]]; then
       st=running act=${ZSE_ACT[$n]:-?}
       sort=${order[$act]}
@@ -1110,10 +1200,10 @@ _z_pick_lines() {
       st=stopped act=""
       sort=5
     fi
-    badge=$(_z_review_badge "$n" "$(_z_sgr "$n" "$uc")" "$st")
-    _z_review "$n" # REPLY for the sort (the badge runs in a subshell)
+    _z_sgr_r "$n" "$uc"
+    _z_review_badge_r "$n" "$REPLY" "$st"; badge=$REPLY
     # Reviews that need attention first in their group, closed / merged last.
-    case $REPLY in
+    case $REPLY_STATE in
       new) sort=0 ;;
       closed | merged) sort=6 ;;
     esac
@@ -1126,20 +1216,21 @@ _z_pick_lines() {
     esac
     # SH review sessions first in reviews.
     if [[ $uc == review ]]; then
-      u=$(_z_reg_get "$n" url 2>/dev/null)
+      _z_rg "$n" url; u=$REPLY
       [[ -n $u && -n ${shurl[$u]:-} && -z ${stales[$n]:-} ]] && shat[$n]=${shurl[$u]} sort=-1
     fi
     _z_review "$n" # REPLY_* again for the groups below
     badges[$n]=$badge sorts[$n]=$sort
     # The PR author after a review's name: `rev-… (theo)`
     [[ -n $REPLY_AUTHOR ]] && authors[$n]=" ($REPLY_AUTHOR)"
-    # Review sessions: stacks and ticket groups (pr_groups, below)
+    # Review sessions: stacks and ticket groups (pr_groups, below); one jq
+    # call for all of them.
     if [[ $uc == review ]]; then
-      prs+=("$(${ZSE_JQ:-jq} -nc --arg n "$n" --arg repo "$(_z_reg_get "$n" owner 2>/dev/null)/$(_z_reg_get "$n" repo 2>/dev/null)" \
-        --arg head "$REPLY_HEAD" --arg base "$REPLY_BASE" --arg ticket "$REPLY_TICKET" --argjson g "$sort" \
-        --arg started "$(_z_reg_get "$n" last_started 2>/dev/null)" \
-        '{url: $n, repo: $repo, head: $head, base: $base, ticket: $ticket, g: $g,
-          at: (0 - ($started | try fromdate catch 0))}')")
+      rh=$REPLY_HEAD rb=$REPLY_BASE rt=$REPLY_TICKET
+      _z_rg "$n" owner; ro=$REPLY
+      _z_rg "$n" repo; rr=$REPLY
+      _z_rg "$n" last_started; rs=$REPLY
+      prs+=("$(_z_json_str "$n")	$(_z_json_str "$ro/$rr")	$(_z_json_str "$rh")	$(_z_json_str "$rb")	$(_z_json_str "$rt")	$sort	$(_z_json_str "$rs")")
     fi
     plain=${badge//$e\[[0-9;]#m/}
     ((${(m)#plain} > badgew)) && badgew=${(m)#plain}
@@ -1152,8 +1243,11 @@ _z_pick_lines() {
       sorts[$pn]=$pos
       [[ $tr != . ]] && trees[$pn]=$tr
       [[ $tk != . ]] && tickets[$pn]=$tk
-    done < <(print -rl -- $prs | ${ZSE_JQ:-jq} -rs "$ZSE_GROUP_JQ"'
-      pr_groups | to_entries[]
+    done < <(print -rl -- $prs | ${ZSE_JQ:-jq} -Rrs "$ZSE_GROUP_JQ"'
+      [split("\n")[] | select(. != "") | split("\t") | map(fromjson? // .)
+       | {url: .[0], repo: .[1], head: .[2], base: .[3], ticket: .[4], g: (.[5] | tonumber),
+          at: (0 - (.[6] | try fromdate catch 0))}]
+      | pr_groups | to_entries[]
       | [.value.url, .key, (if .value.tree == "" then "." else .value.tree end),
          (if .value.tshow == "" then "." else .value.tshow end)] | @tsv' 2>/dev/null)
   fi
@@ -1162,7 +1256,7 @@ _z_pick_lines() {
     ((${(m)#l} > namew)) && namew=${(m)#l}
   done
   for n in $names; do
-    uc=$(_z_reg_get "$n" use_case 2>/dev/null) || uc=""
+    uc=${ucs[$n]}
     if [[ -n ${live[$n]:-} ]]; then
       st=running act=${ZSE_ACT[$n]:-?}
     else
@@ -1170,35 +1264,39 @@ _z_pick_lines() {
     fi
     badge=${badges[$n]} sort=${sorts[$n]}
     agents=${ZSE_AGENTS[$n]:-0}
-    title=$(_z_reg_get "$n" title 2>/dev/null)
-    [[ -z $title ]] && title=$(_z_reg_get "$n" url 2>/dev/null)
-    fg=$(_z_sgr "$n" "$uc") bg=$(_z_tint "$n" "$uc") icon=${ZSE_ICON[$uc]:-·}
-    started=$(_z_reg_get "$n" last_started 2>/dev/null)
-    age=$(_z_age "$started")
-    g=$(_z_group "$uc")
+    _z_rg "$n" title; title=$REPLY
+    [[ -z $title ]] && { _z_rg "$n" url; title=$REPLY; }
+    _z_sgr_r "$n" "$uc"; fg=$REPLY
+    _z_tint_r "$n" "$uc"; bg=$REPLY
+    icon=${ZSE_ICON[$uc]:-·}
+    _z_rg "$n" last_started; started=$REPLY
+    _z_age_r "$started"; age=$REPLY
+    g=${${uc:-code}/#code-resume/code}
+    [[ -n $uc && -n ${ZSE_GROUP_LABEL[$g]:-} ]] || g=other
     # Only foreground / weight resets inside the row: a full reset would
     # end the background before the padding.
     l=${trees[$n]:-}
     # The status icon (grey on a stale row); other use cases keep their icon.
-    if sicon=$(_z_status_icon "$n" "$uc" "${stales[$n]:-}"); then
-      icon=$sicon
+    if _z_status_icon_r "$n" "$uc" "${stales[$n]:-}"; then
+      icon=$REPLY
     else
       icon="${e}[${fg}m${icon}${e}[39m"
     fi
     # SH review sessions: the red bar, and the age of the SH request.
     bar=" " agec=""
     if [[ -n ${shat[$n]:-} ]]; then
-      bar="$(_z_hex_fg ${ZSE_REQ_TIER_COLOR[sh]})▌${e}[39m"
-      age=$(_z_age "${shat[$n]}")
-      local -i secs=$((EPOCHSECONDS - $(TZ=UTC strftime -r '%Y-%m-%dT%H:%M:%SZ' "${shat[$n]}" 2>/dev/null || print $EPOCHSECONDS)))
-      ((secs > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((secs > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
+      _z_hex_fg_r ${ZSE_REQ_TIER_COLOR[sh]}; bar="${REPLY}▌${e}[39m"
+      _z_age_r "${shat[$n]}"; age=$REPLY
+      ((REPLY_SECS > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((REPLY_SECS > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
     fi
     if [[ $st == stopped ]]; then
       actcol="${e}[90m${ZSE_STOP_ICON}${e}[39m"
     else
       actcol=${ZSE_ACT_ICON[$act]:-·}
     fi
-    head="${actcol}${bar}${icon} ${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${authors[$n]:+${e}[2m${authors[$n]}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)} $(printf '%-7s ' "$st")${agec:+$(_z_hex_fg $agec)}$(printf '%4s' "$age")${agec:+${e}[39m}"
+    agefg=""
+    [[ -n $agec ]] && { _z_hex_fg_r $agec; agefg=$REPLY; }
+    head="${actcol}${bar}${icon} ${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${authors[$n]:+${e}[2m${authors[$n]}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)} ${(r:7:: :)st} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
     [[ -n ${tickets[$n]:-} ]] && title="${tickets[$n]} · $title"
     if ((badgew)); then
       plain=${badge//$e\[[0-9;]#m/}
@@ -1206,10 +1304,12 @@ _z_pick_lines() {
     fi
     ((agents)) && head+="  [$agents agents]"
     plain=${head//$e\[[0-9;]#m/}
-    rest=$((width - $(_z_width "$plain") - 2))
+    _z_width_r "$plain"
+    rest=$((width - REPLY - 2))
     ((rest > 0)) && head+="  ${e}[2m${title[1,rest]}${e}[22m"
     plain=${head//$e\[[0-9;]#m/}
-    rest=$((width - $(_z_width "$plain")))
+    _z_width_r "$plain"
+    rest=$((width - REPLY))
     ((rest > 0)) && head+=${(l:rest:: :)}
     # A stopped session: the whole row dimmed (keep dim through the parts
     # that end their own dim or bold).
@@ -1224,14 +1324,15 @@ _z_pick_lines() {
     rows+=("${ZSE_GROUPS[(ie)$g]} $sort ${started:-0}	$n	$row")
   done
   # Column header (fzf --header-lines=1: fixed, not selectable)
-  head="    ${(r:namew:: :):-SESSION} $(printf '%-7s %4s' STATE AGE)"
+  head="    ${(r:namew:: :):-SESSION} ${(r:7:: :):-STATE} ${(l:4:: :):-AGE}"
   ((badgew)) && head+="  ${(r:badgew:: :):-STATUS}"
   print -r -- "	${e}[2m${head}  TITLE${e}[22m"
   (($#rows)) || return 0
   # Rows are "group activity last_started<TAB>name<TAB>display": sort by
   # group, activity, then newest first; drop the sort key; a separator
   # before each group.
-  local last="" gi label line
+  local last="" gi label line ul
+  _z_hex_ul_r ${ZSE_REQ_UL_COLOR[other]}; ul=$REPLY
   for line in ${(f)"$(print -rl -- $rows | sort -k1,1n -k2,2n -k3,3r)"}; do
     gi=${line%% *}
     if [[ $gi != $last ]]; then
@@ -1241,8 +1342,16 @@ _z_pick_lines() {
       print -r -- "	${e}[38;5;${ZSE_COLOR[$g]:-245}m${label}${e}[0m"
       last=$gi
     fi
-    print -r -- "${${line#*	}/	/	$(_z_hex_ul ${ZSE_REQ_UL_COLOR[other]})}"
+    print -r -- "${${line#*	}/	/	$ul}"
   done
+}
+
+# _z_json_str TEXT — TEXT as a JSON string (for one jq call over many rows).
+_z_json_str() {
+  local t=${1//\\/\\\\}
+  t=${t//\"/\\\"}
+  t=${t//$'\t'/ }
+  print -rn -- "\"${t//$'\n'/ }\""
 }
 
 # _z_pick_preview NAME — details for the fzf preview.
@@ -1302,21 +1411,21 @@ _z_pick_preview() {
 # socket in that user-only directory). One lock directory per source stops
 # a second run while one runs.
 typeset -g ZSE_REQ_DIR="${ZSE_REQ_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests}"
-typeset -ga ZSE_REQ_SOURCES=(github team rereview slack)
-typeset -gA ZSE_REQ_LABEL=(github 'requested from you' team 'platform-team' rereview 'new commits' slack 'Slack')
+typeset -ga ZSE_REQ_SOURCES=(github team bot rereview slack)
+typeset -gA ZSE_REQ_LABEL=(github 'requested from you' team 'platform-team' bot 'Claudius' rereview 'new commits' slack 'Slack')
 typeset -gA ZSE_REQ_TAG=(github gh team team slack slack)
 # The requests view: one icon per source (Nerd Font: Slack, GitHub), in
 # this order; the rows sort by their score (ZSE_REQ_WEIGHT), then oldest
 # first.
 # Linear (no logo in the Nerd Font: a circled L), "new commits since my
 # review" (a clock with an arrow) and SH requests in your shift (a siren).
-typeset -gA ZSE_REQ_ICON=(sh $'\U000f078f' slack $'\uf198' linear $'\U000f0c0d' github $'\uf09b' rereview $'\U000f02da' team '#')
-typeset -ga ZSE_REQ_RANK=(sh slack linear github rereview team)
+typeset -gA ZSE_REQ_ICON=(sh $'\U000f078f' slack $'\uf198' linear $'\U000f0c0d' github $'\uf09b' rereview $'\U000f02da' team '#' bot $'\U000f06a9')
+typeset -ga ZSE_REQ_RANK=(sh slack linear github rereview team bot)
 # Colours (truecolor, for a dark background): one per source icon (none:
 # the default colour), and one per tier for the bar in the first cell. A
 # row's tier is its source with the highest weight: sh, slack (DM/@),
 # direct (GitHub, Linear) or other (no bar).
-typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 github a8b8d8 rereview 5fd7d7 team 808080)
+typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 github a8b8d8 rereview 5fd7d7 team 808080 bot 808080)
 typeset -gA ZSE_REQ_TIER_COLOR=(sh ff5f5f slack ffaf00 direct d7d787)
 # The underline of the current row (fzf underlines it; SGR 58 in the row
 # sets its colour): by tier, muted; grey for dimmed rows and sessions.
@@ -1329,13 +1438,18 @@ typeset -gi ZSE_REQ_SH_WARN=$((4 * 3600)) ZSE_REQ_SH_LATE=86400
 # ones, so SH requests in your shift come first (the shift's duty), then
 # Slack (DMs, mentions), then the direct requests (Linear, GitHub), then new commits since your review,
 # then the team; inside each level, more sources come first.
-typeset -gA ZSE_REQ_WEIGHT=(sh 32 slack 16 linear 4 github 4 rereview 2 team 1)
+typeset -gA ZSE_REQ_WEIGHT=(sh 32 slack 16 linear 4 github 4 rereview 2 team 1 bot 1)
 # Platform Support (incident.io): SH requests count only in your shifts.
 typeset -g ZSE_REQ_SCHEDULE=${ZSE_REQ_SCHEDULE:-01KY4FJZ1S64RZPPN1JR95R9TQ}
 typeset -gA ZSE_REQ_QUERY=(
   github 'user-review-requested:@me'
   team 'team-review-requested:taktile-org/platform-team draft:false -author:app/taktile-claudius -author:app/eng-automations'
+  bot 'team-review-requested:taktile-org/platform-team draft:false author:app/taktile-claudius'
 )
+# Claudius PRs (source `bot`) count only when one of these people is an
+# assignee (Claudius assigns the person who asked for the PR): the infra
+# squad, Matei, Robin.
+typeset -ga ZSE_REQ_BOT_OWNERS=(${=ZSE_REQ_BOT_OWNERS:-katia-recard-taktile tplessas GabrielScinteie ivaylostaykov-work mateimicu r-raymond})
 typeset -gi ZSE_REQ_DAYS=7
 typeset -gi ZSE_REQ_SLACK_TIMEOUT=${ZSE_REQ_SLACK_TIMEOUT:-300}
 # The Slack and Linear search (claude -p, Haiku, only the tools below). The
@@ -1455,12 +1569,14 @@ _z_req_fetch() {
     return 0
   fi
   q=${ZSE_REQ_QUERY[$src]:-}
-  [[ $src == team ]] && q+=" updated:>=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))"
+  [[ $src == (team|bot) ]] && q+=" updated:>=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))"
   if [[ -n $q ]] \
     && json=$(${ZSE_TIMEOUT:-timeout} 30 gh search prs --state=open --limit 100 \
-      --json url,repository,number,title,author,createdAt -- ${=q} 2>/dev/null) \
-    && json=$(print -r -- "$json" | ${ZSE_JQ:-jq} -c --arg s "$src" \
-      '[.[] | {url, repo: .repository.nameWithOwner, number, title,
+      --json url,repository,number,title,author,createdAt,assignees -- ${=q} 2>/dev/null) \
+    && json=$(print -r -- "$json" | ${ZSE_JQ:-jq} -c --arg s "$src" --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" \
+      '($owners | split(" ")) as $o
+       | [.[] | select($s != "bot" or ([.assignees[]?.login] | any(. as $a | $o | index($a))))
+       | {url, repo: .repository.nameWithOwner, number, title,
                author: (.author.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "")), at: .createdAt, source: $s}]' \
       | _z_req_prinfo); then
     print -r -- "$json" >"$lock/out" && mv "$lock/out" "$ZSE_REQ_DIR/$src.json"
@@ -1702,7 +1818,7 @@ _z_req_on_update() {
 }
 _z_req_toggle() {
   if [[ $FZF_PROMPT == requests* ]]; then
-    print -r -- "change-prompt(> )+reload($ZSE_ZCALL _z_pick_lines)+change-header:$(_z_pick_header)"
+    print -r -- "change-prompt(> )+reload($ZSE_ZCALL _z_pick_lines --cached)+change-header:$(_z_pick_header)"
   else
     print -r -- "change-prompt(requests> )+reload($ZSE_ZCALL _z_req_lines --fetch)+change-header:$(_z_req_header)"
   fi
@@ -1732,20 +1848,22 @@ _z_req_lines() {
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   zmodload -F zsh/stat b:zstat
   local src n u e=$'\e'
+  # Sources started here count as searching before their lock appears.
+  local -A started
   if [[ ${1:-} == --fetch ]]; then
     mkdir -p "$ZSE_REQ_DIR"
     for src in $ZSE_REQ_SOURCES; do
       ( _z_req_fetch "$src" ) </dev/null >/dev/null 2>&1 &!
-      # Let the lock appear before the status line reads it.
+      started[$src]=1
     done
-    sleep 0.1
   fi
+  _z_reg_load
   local -i width=$(_z_pick_width) rest
   # Review sessions by PR URL.
   local -A sess
   for n in $(_z_reg_names); do
-    [[ $(_z_reg_get "$n" use_case 2>/dev/null) == review ]] || continue
-    u=$(_z_reg_get "$n" url 2>/dev/null)
+    _z_rg "$n" use_case; [[ $REPLY == review ]] || continue
+    _z_rg "$n" url; u=$REPLY
     [[ -n $u ]] && sess[$u]=$n
   done
 
@@ -1753,13 +1871,14 @@ _z_req_lines() {
   local -a st
   local -a mt
   for src in $ZSE_REQ_SOURCES; do
-    if [[ -d $ZSE_REQ_DIR/$src.lock ]]; then
+    if [[ -n ${started[$src]:-} || -d $ZSE_REQ_DIR/$src.lock ]]; then
       st+="${ZSE_REQ_LABEL[$src]} … searching"
     elif [[ -r $ZSE_REQ_DIR/$src.error ]]; then
       st+="${ZSE_REQ_LABEL[$src]} ✗ failed $(<"$ZSE_REQ_DIR/$src.error")"
     elif [[ -r $ZSE_REQ_DIR/$src.json ]]; then
       zstat -A mt +mtime "$ZSE_REQ_DIR/$src.json"
-      st+="${ZSE_REQ_LABEL[$src]} ✓ $(_z_age "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $mt[1])")"
+      _z_age_r "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $mt[1])"
+      st+="${ZSE_REQ_LABEL[$src]} ✓ $REPLY"
     else
       st+="${ZSE_REQ_LABEL[$src]} —"
     fi
@@ -1808,6 +1927,7 @@ _z_req_lines() {
   ((tw && tw < 6)) && tw=6
   local gi head plain repo num title author at key note age reviewed icons tree ticket sh_at
   local tier bar agec fg
+  local -i secs
   local -a srcs out
   local -A count
   for line in $rows; do
@@ -1823,7 +1943,7 @@ _z_req_lines() {
       key=${sess[$u]}
       note="  → ${sess[$u]} (Enter switches)"
     elif [[ -n $reviewed ]]; then
-      note="  reviewed $(_z_age "$reviewed") ago"
+      _z_age_r "$reviewed"; note="  reviewed $REPLY ago"
     fi
     # The tier: the source with the highest weight (srcs come in rank order).
     case $srcs[1] in
@@ -1834,9 +1954,9 @@ _z_req_lines() {
     # A dimmed row (a note) gets no colours and does not count.
     [[ -z $note ]] && ((count[$tier]++))
     # An SH row shows the age of its oldest SH request (in your shift).
-    age=$(_z_age "${sh_at:-$at}") agec=""
+    _z_age_r "${sh_at:-$at}"; age=$REPLY agec=""
     if [[ -z $note && -n $sh_at ]]; then
-      local -i secs=$((EPOCHSECONDS - $(TZ=UTC strftime -r '%Y-%m-%dT%H:%M:%SZ' "$sh_at" 2>/dev/null || print $EPOCHSECONDS)))
+      secs=$REPLY_SECS
       ((secs > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((secs > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
     fi
     # Each icon is one cell (Nerd Font Mono); zsh counts the Nerd Font ones
@@ -1845,9 +1965,10 @@ _z_req_lines() {
     for src in $srcs; do
       fg=${ZSE_REQ_COLOR[$src]:-}
       # A dimmed row: the same hue, darker.
-      [[ -n $fg && -n $note ]] && fg=$(_z_hex_mute $fg)
+      [[ -n $fg && -n $note ]] && { _z_hex_mute_r $fg; fg=$REPLY; }
       if [[ -n $fg ]]; then
-        icons+="$(_z_hex_fg $fg)${ZSE_REQ_ICON[$src]:-?}${e}[39m "
+        _z_hex_fg_r $fg
+        icons+="${REPLY}${ZSE_REQ_ICON[$src]:-?}${e}[39m "
       else
         icons+="${ZSE_REQ_ICON[$src]:-?} "
       fi
@@ -1856,20 +1977,22 @@ _z_req_lines() {
     fg=${ZSE_REQ_TIER_COLOR[$tier]:-}
     # A dimmed row keeps its bar, in grey.
     [[ -n $fg && -n $note ]] && fg=${ZSE_REQ_UL_COLOR[dim]}
-    [[ -n $fg ]] && bar="$(_z_hex_fg $fg)▌${e}[39m"
+    [[ -n $fg ]] && { _z_hex_fg_r $fg; bar="${REPLY}▌${e}[39m"; }
     # First part of the login: katia-recard-taktile → katia
     author=${${${author%-taktile}#taktile-}%%[-._]*}
-    head="$bar ${icons}${(l:iconw - 2 * $#srcs:: :)} $(printf '%-16s ' "$(_z_repo_short "${repo#*/}")#$num")"
+    _z_repo_short_r "${repo#*/}"
+    head="$bar ${icons}${(l:iconw - 2 * $#srcs:: :)} ${(r:16:: :):-$REPLY#$num} "
     if [[ -n $agec ]]; then
-      head+="$(_z_hex_fg $agec)$(printf '%4s' "$age")${e}[39m"
+      _z_hex_fg_r $agec
+      head+="${REPLY}${(l:4:: :)age}${e}[39m"
     else
-      head+=$(printf '%4s' "$age")
+      head+=${(l:4:: :)age}
     fi
-    head+="  $(printf '%-14s' "${author[1,14]}")"
+    head+="  ${(r:14:: :)${author[1,14]}}"
     ((tw)) && head+=" ${(r:tw:: :)ticket}"
     title="$tree$title"
     plain=${head//$e\[[0-9;]#m/}
-    rest=$((width - ${(m)#plain} - ${(m)#note} - 2 - ${#${(M)srcs:#(sh|slack|linear|github|rereview)}}))
+    rest=$((width - ${(m)#plain} - ${(m)#note} - 2 - ${#${(M)srcs:#(sh|slack|linear|github|rereview|bot)}}))
     if ((rest > 0)); then
       if [[ -z $note && ( $tier == sh || $tier == slack ) ]]; then
         head+="  ${e}[1m${title[1,rest]}${e}[22m"
@@ -1879,9 +2002,11 @@ _z_req_lines() {
     fi
     head+=$note
     if [[ -n $note ]]; then
-      out+="$key	$(_z_hex_ul ${ZSE_REQ_UL_COLOR[dim]})${e}[2m${head//$e\[22m/}${e}[22m"
+      _z_hex_ul_r ${ZSE_REQ_UL_COLOR[dim]}
+      out+="$key	${REPLY}${e}[2m${head//$e\[22m/}${e}[22m"
     else
-      out+="$key	$(_z_hex_ul ${ZSE_REQ_UL_COLOR[$tier]})$head"
+      _z_hex_ul_r ${ZSE_REQ_UL_COLOR[$tier]}
+      out+="$key	${REPLY}$head"
     fi
   done
   # Column header (fzf --header-lines=1), then the status line: the rows
@@ -1898,40 +2023,51 @@ _z_req_lines() {
 # _z_status_icon NAME USE_CASE [STALE] — the coloured status icon of a
 # review, ticket or project session (grey when STALE is set; `·` when the
 # state is unknown); fails for other use cases.
-_z_status_icon() {
-  local k="" gh lin e=$'\e'
+_z_status_icon() { _z_status_icon_r "$@" || return 1; print -rn -- "$REPLY"; }
+# _z_status_icon_r NAME USE_CASE [STALE] — the same in REPLY (no subshell).
+_z_status_icon_r() {
+  local k="" gh e=$'\e'
   case $2 in
     review)
-      gh=$(_z_stale_get "$1" gh)
+      _z_sg "$1" gh; gh=$REPLY
       if [[ -z $gh ]]; then _z_review "$1" && [[ $REPLY == (merged|closed) ]] && gh=$REPLY; fi
       [[ -n $gh ]] && k=pr-$gh
       ;;
-    ticket | project) k=$(_z_stale_get "$1" lin) ;;
-    *) return 1 ;;
+    ticket | project) _z_sg "$1" lin; k=$REPLY ;;
+    *) REPLY=""; return 1 ;;
   esac
   if [[ -z ${ZSE_STATUS_ICON[$k]:-} ]]; then
-    print -rn -- "${e}[90m·${e}[39m"
+    REPLY="${e}[90m·${e}[39m"
   elif [[ -n $3 ]]; then
-    print -rn -- "${e}[90m${ZSE_STATUS_ICON[$k]}${e}[39m"
+    REPLY="${e}[90m${ZSE_STATUS_ICON[$k]}${e}[39m"
   else
-    print -rn -- "$(_z_hex_fg ${ZSE_STATUS_COLOR[$k]})${ZSE_STATUS_ICON[$k]}${e}[39m"
+    _z_hex_fg_r ${ZSE_STATUS_COLOR[$k]}
+    REPLY="${REPLY}${ZSE_STATUS_ICON[$k]}${e}[39m"
   fi
 }
 
 # _z_hex_ul RRGGBB — the SGR sequence for a truecolor underline colour.
+_z_hex_ul_r() { REPLY=$'\e'"[58;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 _z_hex_ul() { print -rn -- $'\e'"[58;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 
 # _z_width TEXT — the width in cells of plain TEXT: zsh counts a Nerd Font
 # glyph (Private Use Area) as zero cells; in the font it is one.
+# _z_width_r TEXT — the same in REPLY (no subshell).
+_z_width_r() {
+  local pua=${1//[^$'\ue000'-$'\uf8ff'$'\U000f0000'-$'\U000ffffd']/}
+  REPLY=$((${(m)#1} + ${#pua}))
+}
 _z_width() {
   local pua=${1//[^$'\ue000'-$'\uf8ff'$'\U000f0000'-$'\U000ffffd']/}
   print -r -- $((${(m)#1} + ${#pua}))
 }
 
 # _z_hex_mute RRGGBB — the colour at 55 % brightness (for dimmed rows).
+_z_hex_mute_r() { printf -v REPLY '%02x%02x%02x' $((16#${1[1,2]} * 55 / 100)) $((16#${1[3,4]} * 55 / 100)) $((16#${1[5,6]} * 55 / 100)); }
 _z_hex_mute() { printf '%02x%02x%02x' $((16#${1[1,2]} * 55 / 100)) $((16#${1[3,4]} * 55 / 100)) $((16#${1[5,6]} * 55 / 100)); }
 
 # _z_hex_fg RRGGBB — the SGR sequence for a truecolor foreground.
+_z_hex_fg_r() { REPLY=$'\e'"[38;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 _z_hex_fg() { print -rn -- $'\e'"[38;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 
 # zse pick — fzf over all sessions (Ctrl Space in Zellij); Enter switches
@@ -1947,8 +2083,11 @@ _zse_pick() {
   rm -f "$ZSE_REQ_DIR"/fzf-*.sock(N=mh+12)
   local -x ZSE_FZF_SOCK="$ZSE_REQ_DIR/fzf-$$.sock"
   rm -f "$ZSE_FZF_SOCK"
+  # The list comes from cached data at once; the background jobs reload it
+  # through the --listen socket when their data is in.
   (_z_stale_refresh) &>/dev/null &!
-  choice=$(COLUMNS=${COLUMNS:-$(tput cols 2>/dev/null)} _z_pick_lines \
+  (_z_activity_refresh) &>/dev/null &!
+  choice=$(COLUMNS=${COLUMNS:-$(tput cols 2>/dev/null)} _z_pick_lines --cached \
     | fzf --ansi --delimiter=$'\t' --with-nth=2.. --layout=reverse --cycle \
     --color='fg+:underline,bg+:-1,pointer:#8a8a8a' \
     --listen-unsafe="$ZSE_FZF_SOCK" --track --id-nth=1 --header-lines=1 \
@@ -2480,7 +2619,8 @@ _zse_kill() {
   fi
   [[ -n $rm_wt ]] && _z_cleanup_worktree "$worktree" $review
   [[ -n $rm_conv ]] && _z_conv_remove "$conv"
-  rm -f "$ZSE_CACHE_DIR/$name.env" "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$(_z_reg_file "$name")" \
+  unset ZSE_REG_LOADED
+  rm -f "$ZSE_CACHE_DIR/$name.env" "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$ZSE_CACHE_DIR/$name.convid" "$(_z_reg_file "$name")" \
     "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$name.pr" "$ZSE_STALE_DIR/$name"
   print -r "zse: killed '$name'."
 }
@@ -2599,16 +2739,43 @@ _zse_restart() {
 
 # _z_conv_file NAME — the transcript of the session's own Claude
 # conversation (the `conv` key, else _z_conv_id), or nothing.
-_z_conv_file() {
+_z_conv_file() { _z_conv_file_r "$1"; [[ -n $REPLY ]] && print -r -- "$REPLY"; return 0; }
+# _z_conv_file_r NAME — the same in REPLY. With ZSE_CONV_MAP=1 (set by the
+# picker) one glob finds all transcripts for the whole call.
+_z_conv_file_r() {
   emulate -L zsh
   local id dir
-  id=$(_z_reg_get "$1" conv 2>/dev/null)
+  REPLY=""
+  _z_rg "$1" conv; id=$REPLY
   if [[ -z $id ]]; then
-    dir=$(_z_reg_get "$1" dir 2>/dev/null) || return 0
-    id=$(_z_conv_id "$1" "$dir")
+    _z_rg "$1" dir || { REPLY=""; return 0; }
+    dir=$REPLY
+    # The derived ID costs a shasum: keep it next to the session cache.
+    local idf="$ZSE_CACHE_DIR/$1.convid"
+    [[ -r $idf ]] && id=$(<"$idf")
+    if [[ ${id%% *} != *-* || ${id#* } != "$dir" ]]; then
+      id=$(_z_conv_id "$1" "$dir")
+      mkdir -p "$ZSE_CACHE_DIR" && print -r -- "$id $dir" >"$idf"
+    else
+      id=${id%% *}
+    fi
+  fi
+  REPLY=""
+  if [[ -n ${ZSE_CONV_MAP:-} ]]; then
+    if [[ -z ${ZSE_CONV_LOADED:-} ]]; then
+      typeset -gA ZSE_CONV
+      typeset -g ZSE_CONV_LOADED=1
+      local p
+      for p in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/*.jsonl(N); do
+        [[ -z ${ZSE_CONV[${p:t:r}]:-} ]] && ZSE_CONV[${p:t:r}]=$p
+      done
+    fi
+    REPLY=${ZSE_CONV[$id]:-}
+    return 0
   fi
   local -a f=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl(N))
-  ((${#f})) && print -r -- "$f[1]"
+  ((${#f})) && REPLY=$f[1]
+  return 0
 }
 
 # _z_conv_remove FILE — remove a transcript, its sub-agent folder and the
@@ -2751,6 +2918,7 @@ _zse_migrate() {
     fi
     [[ $(_z_session_state "$n") == exited ]] && zellij delete-session "$n" >/dev/null 2>&1
 
+    unset ZSE_REG_LOADED
     mv "$(_z_reg_file "$n")" "$(_z_reg_file "$new")" || continue
     [[ -e $ZSE_CACHE_DIR/$n.env ]] && mv "$ZSE_CACHE_DIR/$n.env" "$ZSE_CACHE_DIR/$new.env"
     [[ -e $ZSE_CACHE_DIR/$n.welcomed ]] && mv "$ZSE_CACHE_DIR/$n.welcomed" "$ZSE_CACHE_DIR/$new.welcomed"

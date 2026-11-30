@@ -234,6 +234,7 @@ ZSE_REQ_DIR=$(mktemp -d)
 gh() {
   case "$*" in
     *user-review-requested*) print -r '[{"url":"https://github.com/o/r1/pull/1","repository":{"nameWithOwner":"o/r1"},"number":1,"title":"Fix A","author":{"login":"theo"},"createdAt":"2026-11-20T10:00:00Z"},{"url":"https://github.com/o/r2/pull/2","repository":{"nameWithOwner":"o/r2"},"number":2,"title":"Add B","author":{"login":"app/bot[bot]"},"createdAt":"2026-11-25T10:00:00Z"}]' ;;
+    *" author:app/taktile-claudius"*) print -r '[{"url":"https://github.com/o/r20/pull/20","repository":{"nameWithOwner":"o/r20"},"number":20,"title":"Bot for Matei","author":{"login":"app/taktile-claudius"},"assignees":[{"login":"mateimicu"}],"createdAt":"2026-11-27T10:00:00Z"},{"url":"https://github.com/o/r21/pull/21","repository":{"nameWithOwner":"o/r21"},"number":21,"title":"Bot for others","author":{"login":"app/taktile-claudius"},"assignees":[{"login":"someone"}],"createdAt":"2026-11-27T10:00:00Z"}]' ;;
     *team-review-requested*) print -r '[{"url":"https://github.com/o/r2/pull/2","repository":{"nameWithOwner":"o/r2"},"number":2,"title":"Add B","author":{"login":"app/bot[bot]"},"createdAt":"2026-11-25T10:00:00Z"},{"url":"https://github.com/o/r3/pull/3","repository":{"nameWithOwner":"o/r3"},"number":3,"title":"Team C","author":{"login":"ann"},"createdAt":"2026-11-10T10:00:00Z"}]' ;;
     *) return 1 ;;
   esac
@@ -257,7 +258,11 @@ check "req no lock left"  "${#locks}" 0
 ZSE_REQ_QUERY[github]='broken'
 _z_req_fetch github
 check "req error kept"    "$([[ -r $ZSE_REQ_DIR/github.error && -r $ZSE_REQ_DIR/github.json ]] && print 1)" 1
-check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	2 direct │ requested from you ✗ failed ${$(<$ZSE_REQ_DIR/github.error)} · platform-team ✓ 0m · new commits — · Slack —"
+check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	2 direct │ requested from you ✗ failed ${$(<$ZSE_REQ_DIR/github.error)} · platform-team ✓ 0m · Claudius — · new commits — · Slack —"
+_z_req_fetch bot
+check "bot owners only"   "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/bot.json")" "https://github.com/o/r20/pull/20"
+check "bot icon"          "$([[ $(FZF_COLUMNS=100 _z_req_lines) == *$'\U000f06a9'* ]] && print 1)" 1
+rm -f "$ZSE_REQ_DIR/bot.json"
 # Score: the sum of the source weights, highest first, then oldest first
 () {
   local ZSE_REQ_DIR=$(mktemp -d) n src
@@ -596,6 +601,34 @@ unfunction claude
   _z_reg_write r-exists code /tmp ""
   check "resume existing"   "$(_zse_start -r $id r-exists 2>&1)" "zse: session 'r-exists' already exists; -r only works for a new session."
   rm -rf "$CLAUDE_CONFIG_DIR" "$d" "$ZSE_STATE_DIR/r-exists"
+}
+
+# Speed (#53): the cached sessions view uses no `claude agents` call and
+# stays under 0.3 s with 30 sessions; a fetch shows its sources as searching
+() {
+  local ZSE_STATE_DIR=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d) ZSE_STALE_DIR=$(mktemp -d)
+  local ZSE_REQ_DIR=$(mktemp -d) i
+  for i in {1..30}; do
+    _z_reg_write rev-t$i review /tmp "" https://github.com/o/r/pull/$i
+    _z_reg_set rev-t$i conv 11111111-2222-3333-4444-$(printf '%012d' $i)
+  done
+  mkdir -p "$XDG_CACHE_HOME/zse/activity"
+  print -r -- '[{"name":"rev-t1","kind":"interactive","status":"busy","cwd":"/tmp"}]' >"$XDG_CACHE_HOME/zse/activity/agents.json"
+  zellij() { print -r -- rev-t1; }
+  claude() { print -r -- called >>"$XDG_CACHE_HOME/claude-calls"; print '[]'; }
+  local -F t0=$EPOCHREALTIME
+  local out=$(FZF_COLUMNS=100 _z_pick_lines --cached)
+  local -F dt=$((EPOCHREALTIME - t0))
+  check "cached no claude"  "$([[ -e $XDG_CACHE_HOME/claude-calls ]] && print called)" ""
+  local row3=${${${(f)out}[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
+  check "cached activity"   "${row3[1]} ${${(f)out}[3]%%$'\t'*}" "● rev-t1"
+  check "cached fast"       "$((dt < 0.3))" 1
+  ((dt < 0.3)) || print -r -- "     (took ${dt}s)"
+  gh() { sleep 1; return 1; }
+  local -a lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines --fetch)}")
+  check "fetch searching"   "$([[ ${lines[2]} == *"requested from you … searching"* ]] && print 1)" 1
+  unfunction zellij claude gh
+  rm -rf "$ZSE_STATE_DIR" "$XDG_CACHE_HOME" "$ZSE_STALE_DIR" "$ZSE_REQ_DIR"
 }
 
 # Only ever remove temporary directories.
