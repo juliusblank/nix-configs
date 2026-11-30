@@ -3,6 +3,9 @@
 # Run: zsh home/modules/zse_test.zsh
 
 emulate -L zsh
+# Never touch the real zse state: every zse directory defaults to these
+# temporary roots, also when a test sources zse.zsh again.
+export XDG_STATE_HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
 typeset -gA ZSE_REPO_SHORT=(workspace-services ws taktile-infra infra claude_code_fleet fleet nix-configs nix)
 source "${0:A:h}/zse.zsh"
 zmodload zsh/datetime
@@ -488,7 +491,56 @@ unfunction claude
   rm -rf "$CLAUDE_CONFIG_DIR" "$ZSE_STATE_DIR/conv-a"
 }
 
-rm -rf "$ZSE_STATE_DIR"
+# Stale rules, refresh and display
+() {
+  local ZSE_STALE_DIR=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d) CLAUDE_CONFIG_DIR=$(mktemp -d)
+  local old=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 20 * 86400)))
+  local now=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $EPOCHSECONDS)
+  _z_reg_write rev-s1 review /tmp "" https://github.com/o/r/pull/1
+  _z_reg_write tkt-s2 ticket /tmp ""
+  _z_reg_set tkt-s2 ticket T-2
+  _z_reg_write proj-s3 project /tmp ""
+  _z_reg_set proj-s3 slug s3
+  _z_reg_write code-s4 code /tmp ""
+  _z_reg_set code-s4 last_started "$old"
+  _z_reg_set rev-s1 last_started "$now"; _z_reg_set tkt-s2 last_started "$now"; _z_reg_set proj-s3 last_started "$now"
+  mkdir -p "$XDG_CACHE_HOME/zse/activity"
+  print -l state=approved >"$XDG_CACHE_HOME/zse/activity/rev-s1.pr"
+  _z_stale rev-s1; check "stale approved"   "$? $REPLY" "0 ✓ approved"
+  _z_stale_set rev-s1 gh merged gh_at 1
+  _z_stale rev-s1; check "stale merged wins" "$? $REPLY" "0 ✓ merged"
+  _z_stale tkt-s2; check "ticket not stale" "$?" 1
+  _z_stale_set tkt-s2 lin completed
+  _z_stale tkt-s2; check "ticket done"      "$? $REPLY" "0 ✓ done"
+  _z_stale_set proj-s3 lin canceled
+  _z_stale proj-s3; check "project canceled" "$? $REPLY" "0 ⊘ canceled"
+  _z_stale code-s4; check "idle"            "$? $REPLY" "2 idle 20d"
+  _z_stale_set rev-s1 gh_at 0
+  rm -f "$ZSE_STALE_DIR/tkt-s2" "$ZSE_STALE_DIR/proj-s3"
+  # Refresh: stubbed GraphQL and Linear answers
+  gh_stub() { print -r -- '{"data":{"p0":{"state":"CLOSED"}}}'; }
+  local _t_claude_p=$functions[_z_claude_p]
+  _z_claude_p() { print -r -- $'issue T-2\tCompleted\nproject s3\tstarted'; }
+  ZSE_GH=gh_stub _z_stale_refresh
+  check "refresh gh"        "$(_z_stale_get rev-s1 gh)" closed
+  check "refresh issue"     "$(_z_stale_get tkt-s2 lin)" completed
+  check "refresh project"   "$(_z_stale_get proj-s3 lin)" started
+  check "refresh lock gone" "$([[ -e $ZSE_STALE_DIR/.lock ]] && print left)" ""
+  # Display: struck-through name, stale rows last in their group
+  zellij() { :; }
+  claude() { print '[]'; }
+  local out=$(FZF_COLUMNS=100 _z_pick_lines)
+  check "struck through"    "$([[ $out == *$'\e[9;2m'tkt-s2$'\e[29;22m'* ]] && print yes)" yes
+  check "status header"     "$([[ ${${(f)out}[1]} == *STATUS* ]] && print yes)" yes
+  unfunction gh_stub zellij claude
+  functions[_z_claude_p]=$_t_claude_p
+  rm -rf "$ZSE_STALE_DIR" "$XDG_CACHE_HOME" "$CLAUDE_CONFIG_DIR" "$ZSE_STATE_DIR"/{rev-s1,tkt-s2,proj-s3,code-s4}
+}
+
+# Only ever remove temporary directories.
+[[ $ZSE_STATE_DIR == ${TMPDIR:-/tmp}* || $ZSE_STATE_DIR == /tmp/* || $ZSE_STATE_DIR == /private/* ]] \
+  && rm -rf "$ZSE_STATE_DIR"
+rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
 print
 ((fails)) && { print -r "$fails check(s) failed"; exit 1; }

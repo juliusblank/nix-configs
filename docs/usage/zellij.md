@@ -372,6 +372,20 @@ sessions: stop them with `zse stop --all` before you change it, and run
   confirmation line lists what goes, for example `kill tkt-SEC-3045-…:
   session, worktree, conversation (2.1M)? [y/N]`; then `zse kill
   --yes-safe`), the preview shows the registry keys and the worktree.
+  - Stale: a session whose work is done has its name struck through and
+    dimmed, a reason in the STATUS column (`✓ merged`, `⊘ closed`,
+    `✓ approved`, `✓ done`, `⊘ canceled`; a review's own badge already
+    says it) and sorts to the bottom of its group. Reviews: the PR is
+    merged or closed, or your latest review approves and nothing is new
+    since. Tickets: the PR from the worktree's branch is merged, or the
+    Linear issue is completed or canceled. Projects: the Linear project is
+    completed or canceled. A session without activity (last start or the
+    conversation's last write) for `ZSE_IDLE_DAYS` (14) days shows
+    `idle <n>d` only: it is not stale. The picker reads
+    `~/.cache/zse/stale/<name>` and refreshes it in the background (one
+    GraphQL call after `ZSE_STALE_TTL_GH` = 1 h, one `claude -p` Linear
+    call after `ZSE_STALE_TTL_LIN` = 6 h), then reloads. The preview says
+    the reason and the check time. `zse ls` has a STALE column.
   - Activity: `●` busy, `◐` waiting for you (a permission prompt or a
     question), `○` idle, `·` no Claude or unknown. It comes from
     `claude agents --json` (about 0.2 s), which lists every running Claude

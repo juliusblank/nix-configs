@@ -16,8 +16,8 @@
 # record of which sessions exist; each session is always (re)created from the
 # current layout file, and `zse-claude --own` resumes its own conversation.
 
-typeset -g ZSE_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions"
-typeset -g ZSE_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zse/sessions"
+typeset -g ZSE_STATE_DIR="${ZSE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions}"
+typeset -g ZSE_CACHE_DIR="${ZSE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/sessions}"
 # Repo short names for session names; filled by home/modules/zellij.nix
 # before this file is sourced.
 (( ${+ZSE_REPO_SHORT} )) || typeset -gA ZSE_REPO_SHORT
@@ -497,7 +497,7 @@ _z_cleanup_worktree() {
 # manager does not change the tint.
 typeset -g ZSE_TERM_BG=${ZSE_TERM_BG:-38;36;39}
 typeset -gi ZSE_TERM_TINT_PCT=${ZSE_TERM_TINT_PCT:-5}
-typeset -g ZSE_CLIENT_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zse/clients"
+typeset -g ZSE_CLIENT_DIR="${ZSE_CLIENT_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/clients}"
 
 # _z_mix NAME USE_CASE PCT — "r;g;b": PCT % of the session's shade colour
 # (shade 1 when none is stored yet) mixed into ZSE_TERM_BG; empty without a
@@ -872,6 +872,173 @@ _z_review_badge() {
   esac
 }
 
+# ----- Stale sessions (roadmap #49) -----
+#
+# A session is stale when its work is done: review — the PR is merged or
+# closed, or my latest review approves and nothing is new since; ticket —
+# its PR is merged, or the Linear issue is completed or canceled; project —
+# the Linear project is completed or canceled. Any session without activity
+# for ZSE_IDLE_DAYS days is `idle`: a marker only, not stale. The picker
+# reads ~/.cache/zse/stale/<name> only; _z_stale_refresh updates it in the
+# background (GitHub after ZSE_STALE_TTL_GH s, Linear after
+# ZSE_STALE_TTL_LIN s).
+typeset -g ZSE_STALE_DIR="${ZSE_STALE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/stale}"
+typeset -gi ZSE_IDLE_DAYS=${ZSE_IDLE_DAYS:-14}
+typeset -gi ZSE_STALE_TTL_GH=${ZSE_STALE_TTL_GH:-3600}
+typeset -gi ZSE_STALE_TTL_LIN=${ZSE_STALE_TTL_LIN:-21600}
+
+# _z_stale_get NAME KEY — a value from the stale cache of NAME.
+_z_stale_get() {
+  local f="$ZSE_STALE_DIR/$1" k v
+  [[ -r $f ]] || return 1
+  while IFS== read -r k v; do
+    [[ $k == $2 ]] && { print -r -- "$v"; return 0; }
+  done <"$f"
+  return 1
+}
+
+# _z_stale_set NAME KEY VALUE [KEY VALUE...] — update the stale cache of NAME.
+_z_stale_set() {
+  emulate -L zsh
+  local f="$ZSE_STALE_DIR/$1" k v
+  shift
+  mkdir -p "$ZSE_STALE_DIR"
+  local -A kv
+  if [[ -r $f ]]; then
+    while IFS== read -r k v; do kv[$k]=$v; done <"$f"
+  fi
+  while (($# >= 2)); do kv[$1]=$2; shift 2; done
+  for k v in ${(kv)kv}; do print -r -- "$k=$v"; done >"$f.$$" && mv "$f.$$" "$f"
+}
+
+# _z_stale NAME — sets REPLY to the reason (`✓ merged`, `⊘ closed`,
+# `✓ approved`, `✓ done`, `⊘ canceled`) and returns 0 when the session is
+# stale; sets REPLY to `idle <n>d` and returns 2 when it is idle; else 1.
+_z_stale() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  zmodload -F zsh/stat b:zstat
+  local n=$1 uc gh lin rs
+  uc=$(_z_reg_get "$n" use_case 2>/dev/null) || uc=""
+  gh=$(_z_stale_get "$n" gh) lin=$(_z_stale_get "$n" lin)
+  REPLY=""
+  case $uc in
+    review*)
+      _z_review "$n"
+      rs=$REPLY
+      if [[ $rs == merged || $gh == merged ]]; then REPLY='✓ merged'; return 0; fi
+      if [[ $rs == closed || $gh == closed ]]; then REPLY='⊘ closed'; return 0; fi
+      if [[ $rs == approved ]]; then REPLY='✓ approved'; return 0; fi
+      ;;
+    ticket | project)
+      if [[ $gh == merged ]]; then REPLY='✓ merged'; return 0; fi
+      if [[ $lin == completed ]]; then REPLY='✓ done'; return 0; fi
+      if [[ $lin == canceled ]]; then REPLY='⊘ canceled'; return 0; fi
+      ;;
+  esac
+  # Idle: the newest of the last start and the conversation's last write.
+  local -i t=0
+  local started conv
+  local -a m
+  started=$(_z_reg_get "$n" last_started 2>/dev/null)
+  [[ -n $started ]] && TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$started" 2>/dev/null
+  conv=$(_z_conv_file "$n")
+  [[ -n $conv ]] && zstat -A m +mtime -- "$conv" 2>/dev/null && ((m[1] > t)) && t=$m[1]
+  if ((t > 0 && EPOCHSECONDS - t >= ZSE_IDLE_DAYS * 86400)); then
+    REPLY="idle $(((EPOCHSECONDS - t) / 86400))d"
+    return 2
+  fi
+  return 1
+}
+
+# _z_stale_refresh — update the stale cache entries older than their TTL:
+# one GraphQL call for all PR states (reviews: the PR; tickets: a merged PR
+# from the worktree's branch), one `claude -p` call for all Linear issues
+# and projects. Then reload the picker's sessions view. One run at a time.
+_z_stale_refresh() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  mkdir -p "$ZSE_STALE_DIR"
+  local lock="$ZSE_STALE_DIR/.lock"
+  rm -rf "$lock"(N/mm+10)
+  mkdir "$lock" 2>/dev/null || return 0
+  {
+    local n uc at url root wt branch remote o r id slug q="" line k v
+    local -i i=0
+    local -A alias_of
+    local -a lin_in lin_of
+    for n in $(_z_reg_names); do
+      uc=$(_z_reg_get "$n" use_case 2>/dev/null)
+      at=$(_z_stale_get "$n" gh_at)
+      if ((EPOCHSECONDS - ${at:-0} >= ZSE_STALE_TTL_GH)); then
+        case $uc in
+          review*)
+            url=$(_z_reg_get "$n" url 2>/dev/null)
+            if [[ $url == https://github.com/*/*/pull/<-> ]]; then
+              q+="p$i: resource(url: \"$url\") { ... on PullRequest { state } } "
+              alias_of[p$i]=$n
+              ((i++))
+            fi
+            ;;
+          ticket)
+            root=$(git -C "$(_z_reg_get "$n" dir 2>/dev/null)" rev-parse --show-toplevel 2>/dev/null)
+            wt="$root/.claude/worktrees/$(_z_worktree_name "$n")"
+            branch=$([[ -n $root && -d $wt ]] && git -C "$wt" symbolic-ref --short -q HEAD)
+            remote=$(git -C "${root:-/nonexistent}" remote get-url origin 2>/dev/null)
+            remote=${${remote%.git}#*github.com[:/]}
+            o=${remote%%/*} r=${remote#*/}
+            if [[ -n $branch && -n $o && -n $r && $o != $r ]]; then
+              q+="p$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(headRefName: \"$branch\", states: MERGED, first: 1) { totalCount } } "
+              alias_of[p$i]=$n
+              ((i++))
+            fi
+            ;;
+        esac
+      fi
+      at=$(_z_stale_get "$n" lin_at)
+      if ((EPOCHSECONDS - ${at:-0} >= ZSE_STALE_TTL_LIN)); then
+        case $uc in
+          ticket) id=$(_z_reg_get "$n" ticket 2>/dev/null); [[ -n $id ]] && lin_in+=("issue $id") lin_of+=("$n") ;;
+          project) slug=$(_z_reg_get "$n" slug 2>/dev/null); [[ -n $slug ]] && lin_in+=("project $slug") lin_of+=("$n") ;;
+        esac
+      fi
+    done
+    if [[ -n $q ]]; then
+      while IFS=$'\t' read -r k v; do
+        [[ -n ${alias_of[$k]:-} ]] && _z_stale_set "${alias_of[$k]}" gh "$v" gh_at "$EPOCHSECONDS"
+      done < <(${ZSE_GH:-gh} api graphql -f query="query { $q}" 2>/dev/null | ${ZSE_JQ:-jq} -r '
+        .data // {} | to_entries[] | select(.value != null)
+        | [.key, (if .value.state then (.value.state | ascii_downcase)
+                  elif (.value.pullRequests.totalCount // 0) > 0 then "merged" else "open" end)] | @tsv')
+    fi
+    if (($#lin_in)); then
+      local answer
+      answer=$(_z_claude_p "mcp__claude_ai_Linear__get_issue mcp__claude_ai_Linear__get_project" \
+        "Look up each line below in Linear: \`issue <ID>\` with get_issue, \`project <name>\` with get_project (the name may be a slug: try it as the query). Reply with one line per input line, in the same order and nothing else: the input line, a tab, then the status type in lower case — for an issue its state type (triage, backlog, unstarted, started, completed, canceled), for a project its status (planned, started, paused, completed, canceled); unknown when you cannot read it.
+$(print -rl -- $lin_in)")
+      for line in ${(f)answer}; do
+        k=${line%%$'\t'*} v=${${line#*$'\t'}:l}
+        [[ $line == *$'\t'* ]] || continue
+        i=${lin_in[(ie)$k]}
+        ((i <= $#lin_in)) && _z_stale_set "${lin_of[i]}" lin "${v//[^a-z]/}" lin_at "$EPOCHSECONDS"
+      done
+    fi
+  } always {
+    rmdir "$lock" 2>/dev/null
+  }
+  _z_stale_notify
+}
+
+# _z_stale_notify — reload the picker's sessions view (no-op without one).
+_z_stale_notify() {
+  [[ -n ${ZSE_FZF_SOCK:-} && -S $ZSE_FZF_SOCK ]] || return 0
+  curl -s --max-time 2 --unix-socket "$ZSE_FZF_SOCK" -X POST http://localhost \
+    -d "transform:$ZSE_ZCALL _z_stale_on_update" >/dev/null 2>&1
+}
+_z_stale_on_update() {
+  [[ $FZF_PROMPT == requests* ]] || print -r -- "reload($ZSE_ZCALL _z_pick_lines)"
+}
+
 # _z_pick_lines — one tab-separated line per session for fzf: the name
 # (hidden, for the action), then the display: activity, type icon in the
 # type colour, name, state, age, new-on-PR badge, agents, title, on a
@@ -891,7 +1058,7 @@ _z_pick_lines() {
   local n uc st act sort badge agents title fg bg icon age started g
   local head plain row
   local -i width=$(_z_pick_width) rest namew=0 badgew=0
-  local -A badges sorts authors trees tickets
+  local -A badges sorts authors trees tickets stales
   local -a rows prs
   local -A order=(busy 1 waiting 2 idle 3 '?' 4)
   local -a names=($(_z_reg_names) ${(k)live})
@@ -915,6 +1082,14 @@ _z_pick_lines() {
       new) sort=0 ;;
       closed | merged) sort=6 ;;
     esac
+    # Stale sessions last in their group, with the name struck through; the
+    # reason in the badge column when the review badge does not say it.
+    _z_stale "$n"
+    case $? in
+      0) stales[$n]=1 sort=7; [[ $uc == review* && -n $badge ]] || badge="${e}[90m$REPLY${e}[39m" ;;
+      2) [[ -n $badge ]] || badge="${e}[90m$REPLY${e}[39m" ;;
+    esac
+    _z_review "$n" # REPLY_* again for the groups below
     badges[$n]=$badge sorts[$n]=$sort
     # The PR author after a review's name: `rev-… (theo)`
     [[ -n $REPLY_AUTHOR ]] && authors[$n]=" ($REPLY_AUTHOR)"
@@ -964,7 +1139,7 @@ _z_pick_lines() {
     # Only foreground / weight resets inside the row: a full reset would
     # end the background before the padding.
     l=${trees[$n]:-}
-    head="${${act:+${ZSE_ACT_ICON[$act]:-·}}:- } ${e}[${fg}m${icon}${e}[39m ${l:+${e}[2m$l${e}[22m}$n${authors[$n]:+${e}[2m${authors[$n]}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)} $(printf '%-7s %4s' "$st" "$age")"
+    head="${${act:+${ZSE_ACT_ICON[$act]:-·}}:- } ${e}[${fg}m${icon}${e}[39m ${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${authors[$n]:+${e}[2m${authors[$n]}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)} $(printf '%-7s %4s' "$st" "$age")"
     [[ -n ${tickets[$n]:-} ]] && title="${tickets[$n]} · $title"
     if ((badgew)); then
       plain=${badge//$e\[[0-9;]#m/}
@@ -983,7 +1158,7 @@ _z_pick_lines() {
   done
   # Column header (fzf --header-lines=1: fixed, not selectable)
   head="    ${(r:namew:: :):-SESSION} $(printf '%-7s %4s' STATE AGE)"
-  ((badgew)) && head+="  ${(r:badgew:: :):-REVIEW}"
+  ((badgew)) && head+="  ${(r:badgew:: :):-STATUS}"
   print -r -- "	${e}[2m${head}  TITLE${e}[22m"
   (($#rows)) || return 0
   # Rows are "group activity last_started<TAB>name<TAB>display": sort by
@@ -1035,6 +1210,20 @@ _z_pick_preview() {
     print
     print -r -- "review: ${ZSE_REVIEW_MARK[$REPLY]:-?} $REPLY${REPLY_LABEL:+ ($REPLY_LABEL)}${REPLY_SUMMARY:+ · $REPLY_SUMMARY since your last review}${REPLY_AT:+ · checked $(_z_age "$REPLY_AT") ago}"
   fi
+  zmodload -F zsh/datetime b:strftime
+  local rc ghat linat when=""
+  _z_stale "$n"; rc=$?
+  if ((rc != 1)); then
+    ghat=$(_z_stale_get "$n" gh_at) linat=$(_z_stale_get "$n" lin_at)
+    ((${ghat:-0} > ${linat:-0})) && linat=$ghat
+    [[ -n $linat ]] && when=" · checked $(_z_age "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' "$linat")") ago"
+    print
+    if ((rc == 0)); then
+      print -r -- "stale: $REPLY$when (Ctrl-X kills it)"
+    else
+      print -r -- "no activity: $REPLY"
+    fi
+  fi
 }
 
 # ----- Review requests (roadmap #47) -----
@@ -1045,7 +1234,7 @@ _z_pick_preview() {
 # requests, reloads it through the fzf socket (`--listen-unsafe` on a
 # socket in that user-only directory). One lock directory per source stops
 # a second run while one runs.
-typeset -g ZSE_REQ_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests"
+typeset -g ZSE_REQ_DIR="${ZSE_REQ_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests}"
 typeset -ga ZSE_REQ_SOURCES=(github team rereview slack)
 typeset -gA ZSE_REQ_LABEL=(github 'requested from you' team 'platform-team' rereview 'new commits' slack 'Slack')
 typeset -gA ZSE_REQ_TAG=(github gh team team slack slack)
@@ -1435,7 +1624,7 @@ _z_req_refresh() {
   fi
 }
 _z_pick_header() {
-  print -r -- 'Enter switch · Tab review requests · Ctrl-R reload · Ctrl-X kill · Esc close   ● busy ◐ waiting ○ idle · review: ✱ new ↩ submitted ✔ approved ✗ closed ⇥ merged'
+  print -r -- 'Enter switch · Tab review requests · Ctrl-R reload · Ctrl-X kill · Esc close   ● busy ◐ waiting ○ idle · review: ✱ new ↩ submitted ✔ approved ✗ closed ⇥ merged · struck through: done (stale)'
 }
 _z_req_header() {
   print -r -- 'Enter start the review (dim: switch to its session) · Tab sessions · Ctrl-R search again · Esc close'
@@ -1577,6 +1766,7 @@ _zse_pick() {
   rm -f "$ZSE_REQ_DIR"/fzf-*.sock(N=mh+12)
   local -x ZSE_FZF_SOCK="$ZSE_REQ_DIR/fzf-$$.sock"
   rm -f "$ZSE_FZF_SOCK"
+  (_z_stale_refresh) &>/dev/null &!
   choice=$(COLUMNS=${COLUMNS:-$(tput cols 2>/dev/null)} _z_pick_lines \
     | fzf --ansi --delimiter=$'\t' --with-nth=2.. --layout=reverse --cycle \
     --listen-unsafe="$ZSE_FZF_SOCK" --track --id-nth=1 --header-lines=1 \
@@ -1874,9 +2064,9 @@ _zse_ls() {
   done
 
   _z_activity_load
-  local fmt='%-40s %-12s %-10s %-16s %-14s %-4s %s\n'
-  printf "$fmt" NAME USE_CASE STATE ACTIVITY REVIEW AWS DIR
-  local n uc dir aws state act review
+  local fmt='%-40s %-12s %-10s %-16s %-14s %-12s %-4s %s\n'
+  printf "$fmt" NAME USE_CASE STATE ACTIVITY REVIEW STALE AWS DIR
+  local n uc dir aws state act review stale
   for n in $(_z_reg_names); do
     uc=$(_z_reg_get "$n" use_case)
     dir=$(_z_reg_get "$n" dir)
@@ -1892,10 +2082,12 @@ _zse_ls() {
     [[ $state == running ]] && act="${ZSE_ACT_ICON[${ZSE_ACT[$n]:-?}]} $(_z_activity_word "$n")"
     review=""
     _z_review "$n" && review="${ZSE_REVIEW_MARK[$REPLY]:-?} $REPLY"
+    stale=""
+    _z_stale "$n"; (($? != 1)) && stale=$REPLY
     # The name in the session's colour, padded first (escapes have no width).
     local shown=${(r:40:)n}
     [[ -t 1 ]] && shown=$'\e['"$(_z_sgr "$n" "$uc")m$shown"$'\e[0m'
-    printf "%s ${fmt#%-40s }" "$shown" "$uc" "$state" "$act" "$review" "${aws:+yes}" "${dir/#$HOME/~}"
+    printf "%s ${fmt#%-40s }" "$shown" "$uc" "$state" "$act" "$review" "$stale" "${aws:+yes}" "${dir/#$HOME/~}"
     unset "zstate[$n]"
   done
   # Sessions Zellij knows but the registry does not: started without zse,
@@ -1908,7 +2100,7 @@ _zse_ls() {
     fi
     act=""
     [[ $state == untracked ]] && act="${ZSE_ACT_ICON[${ZSE_ACT[$n]:-?}]} $(_z_activity_word "$n")"
-    printf "$fmt" "$n" "-" "$state" "$act" "" "" ""
+    printf "$fmt" "$n" "-" "$state" "$act" "" "" "" ""
   done
 }
 
@@ -2057,7 +2249,7 @@ _zse_kill() {
   [[ -n $rm_wt ]] && _z_cleanup_worktree "$worktree" $review
   [[ -n $rm_conv ]] && _z_conv_remove "$conv"
   rm -f "$ZSE_CACHE_DIR/$name.env" "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$(_z_reg_file "$name")" \
-    "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$name.pr"
+    "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$name.pr" "$ZSE_STALE_DIR/$name"
   print -r "zse: killed '$name'."
 }
 
@@ -2333,6 +2525,7 @@ _zse_migrate() {
     rm -f "$ZSE_CACHE_DIR/$n.claude-pane"
     local act_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity"
     [[ -e $act_dir/$n.pr ]] && mv "$act_dir/$n.pr" "$act_dir/$new.pr"
+    [[ -e $ZSE_STALE_DIR/$n ]] && mv "$ZSE_STALE_DIR/$n" "$ZSE_STALE_DIR/$new"
     for k in ${(k)meta}; do
       [[ -n ${meta[$k]} ]] && _z_reg_set "$new" "$k" "${meta[$k]}"
     done
