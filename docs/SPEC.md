@@ -91,6 +91,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 51 | zse: colors in the requests view | Done — icon colors per source, a color bar per priority tier, age colors for SH, counts per tier in the status line, bold titles for SH and DM/`@`. Spec in *zse: review requests in the picker* (*Colors*) below. |
 | 52 | zse: status icons, SH and stopped sessions in the sessions view | Done — a status icon per row (PR, Linear issue, Linear project), the use-case icon in the section heading, SH review sessions with a red bar and first in *reviews*, the SH age colors, a stop icon and dim rows for stopped sessions, grey status icons for stale rows; muted icon colors for dimmed rows in the requests view. Spec in *zse: status icons and SH in the sessions view* below. |
 | 53 | zse: fast pickers, list first, then complete; Claudius PRs of my team | Done — the sessions view shows in under 0.3 s from cached data and completes itself in the background; fewer subshells in both views; Claudius PRs that ask platform-team for review show when a chosen person is the assignee. Spec in *zse: picker speed and Claudius PRs* below. |
+| 54 | zse: sessions view layout: action icons, clear wording, activity icons | Planned — the first column says whether you need to act; STATUS moves left of SESSION; clear words for what is new; activity as icons next to STATE (`input needed`); Claudius PRs show the requester; a red stop sign for stopped sessions. Spec in *zse: sessions view layout* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -270,6 +271,52 @@ Tools and config that EVERY host gets:
 - **Fewer subshells:** the registry is read once per call into associative arrays (no `$(_z_reg_get …)` per key); helpers that now print (`_z_sgr`, `_z_tint`, `_z_hex_*`, `_z_status_icon`, `_z_review_badge`, `_z_age`, `_z_repo_short`) set `REPLY` instead; one jq call for all review sessions (stack and ticket groups); the conversation file of each session is found with one glob per call, not one per session.
 - **Requests view:** no `sleep 0.1` (the status line reads the lock files after the jobs start; a source that has not made its lock yet shows its cache age); the same `REPLY` helpers per row.
 - **Check:** `zse_test.zsh` times both views on a fixed registry of 30 sessions; the sessions view with `--cached` must stay under 0.3 s.
+
+### zse: sessions view layout (roadmap #54)
+
+**Goal:** one look at a row says whether you must act; no symbols to remember.
+
+**Columns:** `[SH bar][status icon] STATUS  SESSION (author)  [activity icon] STATE  AGE  TITLE`
+
+```
+▊☐ 2 new commits · 1 new comment  rev-infra-7812-… (🤖 Matei)  🔔 input needed   3h  AGNT-5772 feat(…)
+ ☐ not reviewed                    rev-infra-7859-… (Katia)     💤 idle          57m  PCS-16571 · [DO …
+ ☑ commented · 2h                  rev-infra-7907-… (Katia)     🛑 stopped        3h  [DO NOT MERGE] …
+ ✓ approved                        rev-infra-7862-… (Katia)     ⚙ running        57m  PCS-15636 · …
+```
+
+Every column starts in the same cell on every row: a row without the SH bar has a blank cell there, and STATUS is padded to the width of the widest status, so all SESSION names start in the same column (left-aligned, never centred).
+
+- **Status icon** (second cell, after the SH bar):
+
+| Row | Icon |
+|---|---|
+| review, you need to act (`new`: not reviewed, or new commits / comments since your review) | `☐` (U+2610), white |
+| review, nothing to do (`submitted`: you commented or asked for changes, nothing new) | `☑` (U+2611), grey |
+| review, approved by you | `✓` (`md-check_bold`, U+F0E1E), green |
+| review, merged | `` (`oct-git_merge`, U+F419), violet |
+| review, closed | `✗`, grey |
+| ticket, project | the Linear state icon of #52 |
+| other use cases | the use-case icon |
+
+- **SH bar:** the first cell (far left), wider: `▊` (U+258A, the left three quarters of the cell) instead of `▌`. The free quarter of the cell is the gap to the status icon. Only for SH review sessions in your shift, as before.
+- **STATUS** moves left of SESSION. Its text, without the old marks (`✱ ↩ ✔ ✗ ⇥`):
+  - `not reviewed`
+  - `N new commit(s) · N new comment(s) · N new review(s)`: since your last review or comment; comments and reviews count only when someone else wrote them (the old `N by others`)
+  - `commented`, `changes requested`, `approved`, `merged`, `closed`, with `· <age>` for a stopped session as before
+- **Highlight:** a row where you need to act (`☐`) is bold as a whole; no reverse video any more. Other rows keep their normal weight; stale rows stay struck through and dim.
+- **Author:** the first name, capitalised (`Katia`). A Claudius PR shows the person who asked for it (the first assignee): `(🤖 Matei)`, in italics. No assignee: `(🤖 Claudius)`.
+- **Activity** (left of STATE, one cell, coloured), and the STATE word:
+
+| Activity | Icon | STATE |
+|---|---|---|
+| busy | cog (`md-cog`, U+F0493), yellow | `running` |
+| waiting for you | bell (`md-bell_ring`, U+F009E), red | `input needed` (bold) |
+| idle | sleep (`md-sleep`, U+F04B2), grey | `idle` |
+| stopped | stop sign (`md-octagon`, U+F03C3), red | `stopped` (the row dimmed, as before) |
+| unknown | `·`, grey | `running` |
+
+- **Tab names and `zse ls`:** the review marks in tab names change to the same icons (`☐ ☑ ✓ ✗` and the merge icon).
 
 ### zse: status icons and SH in the sessions view (roadmap #52)
 
