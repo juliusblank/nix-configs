@@ -171,12 +171,13 @@ One row per PR (merged by URL): sources (`sh`, `gh`, `team`, `dm`, `@`), age of 
 
 A PR that already has a review session, or that you reviewed after the latest request, stays in the list, dimmed, with a note (`session rev-… — Enter switches`, `reviewed 2d ago`).
 
-**Colors** (truecolor SGR, for a dark terminal background; a dimmed row keeps its dim style and gets none of these):
+**Colors** (truecolor SGR, for a dark terminal background; a dimmed row keeps its dim style and gets none of these, except a grey tier bar and underline):
 
 - **Icons:** each source icon has its color: SH siren red (`#ff5f5f`), Slack amber (`#ffaf00`), Linear violet (`#5e6ad2`), GitHub the default color, new commits cyan (`#5fd7d7`), team `#` grey (`#808080`).
 - **Tier bar:** the source with the highest weight in a row sets its tier: SH, DM/`@` (Slack), direct (GitHub or Linear), or other (new commits, team). The first cell of a row is a `▌` in the tier color: SH red, DM/`@` amber, direct pale yellow (`#d7d787`); other tiers have a blank cell. Only a bar, not a background tint: a background color in the line would hide fzf's cursor line.
 - **Age:** in an SH row, the age is yellow when the oldest request in your shift is older than 4 hours, and red when it is older than 1 day.
 - **Title:** bold in an SH or DM/`@` row.
+- **Current row:** fzf underlines it (`--color=fg+:underline,bg+:-1`, no background band); each row sets its underline color with SGR 58, muted by tier (SH `#d75f5f`, DM/`@` `#d7af5f`, direct `#afaf87`, other and session rows `#8a8a8a`, dimmed rows `#6c6c6c`). The fzf pointer is grey (`#8a8a8a`), so that it does not look like an SH bar.
 - **Counts:** the status line starts with the number of rows per tier that are not dimmed, for example `2 SH · 5 DM/@ · 3 direct · 12 other`; tiers without rows are left out.
 
 **Enter:** `zse -l review <url>` (a new session starts in the background, then the picker switches to it), or `zse switch <name>` when a session exists. Preview: `gh pr view` (title, author, size, CI, review decision) and the Slack message text.
