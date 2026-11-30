@@ -353,7 +353,9 @@ _t_stream() {
     "$(_t_msg '#proj-y' Ann U8 2026-11-25T10:00:00Z 'group mention <!subteam^S1> <https://github.com/o/r13/pull/13|x>')"
   _t_search "in:#team-platform github.com/ pull $w" "" "$end" \
     "$(_t_msg '#team-platform' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
-    "$(_t_msg '#team-platform' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')"
+    "$(_t_msg '#team-platform' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
+    "$(_t_msg '#team-platform' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
+    "$(_t_msg '#team-platform' Fay U12 2026-11-24T12:00:00Z 'SH: ping in my shift <https://github.com/o/r12/pull/12|x>')"
   _t_call mcp__claude_ai_Linear__get_notifications '{"limit":50}' '{"notifications":[
     {"type":"pullRequestReviewRequested","title":"Ten","subtitle":"Katia Recard requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null},
     {"type":"pullRequestReviewRequested","title":"Gone","subtitle":"Katia Recard requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":"2026-11-24T10:00:00.000Z"},
@@ -385,11 +387,12 @@ gh() {
     "p5":{"pullRequest":{"url":"https://github.com/o/r7/pull/7","title":"Mine","state":"OPEN","author":{"login":"me"},"reviews":{"nodes":[]}}},
     "p6":{"pullRequest":{"url":"https://github.com/o/r8/pull/8","title":"Eight","state":"OPEN","author":{"login":"dan"},"reviews":{"nodes":[]}}},
     "p7":{"pullRequest":{"url":"https://github.com/o/r9/pull/9","title":"Nine","state":"OPEN","author":{"login":"eve"},"reviews":{"nodes":[]}}},
+    "p9":{"pullRequest":{"url":"https://github.com/o/r12/pull/12","title":"Twelve","state":"OPEN","author":{"login":"fay"},"reviews":{"nodes":[]}}},
     "p8":{"pullRequest":{"url":"https://github.com/o/r10/pull/10","title":"Ten","state":"OPEN","author":{"login":"katia-recard-taktile"},"reviews":{"nodes":[]}}}}}'
 }
 parsed=$(_t_stream | _z_req_slack_parse)
 check "slack parse error" "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.error')" null
-check "slack parse urls"  "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '[.items[] | "\(.url | sub(".*github.com/"; "")) \(.via)"] | join(",")')" "o/r1/pull/1 dm,o/r4/pull/4 @,o/r5/pull/5 dm,o/r6/pull/6 dm,o/r7/pull/7 dm,o/r8/pull/8 sh,o/r9/pull/9 sh,o/ws/pull/26 dm,o/ws/pull/31 dm,o/ws/pull/32 dm"
+check "slack parse urls"  "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '[.items[] | "\(.url | sub(".*github.com/"; "")) \(.via)"] | join(",")')" "o/r1/pull/1 dm,o/r12/pull/12 sh,o/r12/pull/12 sh,o/r4/pull/4 @,o/r5/pull/5 dm,o/r6/pull/6 dm,o/r7/pull/7 dm,o/r8/pull/8 sh,o/r9/pull/9 sh,o/ws/pull/26 dm,o/ws/pull/31 dm,o/ws/pull/32 dm"
 check "slack parse text"  "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.items[0].text')" "stamp? https://github.com/o/r1/pull/1/files#diff"
 check "slack parse at"    "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.items[0].at')" 2026-11-26T10:00:00Z
 check "linear parse"      "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -c '[.linear[] | [.title, .from]]')" '[["Ten","Katia Recard"]]'
@@ -397,30 +400,31 @@ check "slack page missing" "$(_t_stream | ${ZSE_JQ:-jq} -c 'select(.message.cont
 check "slack query missing" "$(_t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.query? // "") | startswith("to:me") | not)' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "missing searches: to:me "
 rm -f "$ZSE_REQ_DIR"/*.json(N) "$ZSE_REQ_DIR"/*.error(N)
 _z_req_fetch slack
-check "slack urls"        "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/slack.json")" "https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10,https://github.com/o/r4/pull/4,https://github.com/o/r8/pull/8"
+check "slack urls"        "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/slack.json")" "https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r8/pull/8"
 check "slack shifts"      "$(${ZSE_JQ:-jq} -c . "$ZSE_REQ_DIR/shifts.json")" '[{"start":"2026-11-24T00:00:00","end":"2026-11-25T00:00:00"}]'
+check "sh ping in shift"   "$(${ZSE_JQ:-jq} -r '.[] | select(.number == 12) | .at' "$ZSE_REQ_DIR/slack.json")" 2026-11-24T12:00:00Z
 check "shifts current"    "$([[ $(<$ZSE_REQ_DIR/shift-prompt) == *current_shifts* ]] && print 1)" 1
 check "slack window"      "$([[ $(<$ZSE_REQ_DIR/prompt) =~ 'after:([0-9-]+)' ]] && print $match[1])" "$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - 8 * 86400)))"
 check "slack last search" "$(( $(<$ZSE_REQ_DIR/last-slack-search) >= EPOCHSECONDS - 5 ))" 1
 lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
-check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r8/pull/8,https://github.com/o/r4/pull/4,https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10"
-plain=${${lines[6]#*$'\t'}//$'\e'\[[0-9;]#m/}
+check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r8/pull/8,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10"
+plain=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "linear icon"       "${plain[(w)1]}"                  $'\U000f0c0d'
 check "linear author"     "${plain[(w)4]}"                  "katia"
 check "sh icon"           "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)1]}" $'\U000f078f'
 check "slack icon"        "${${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)1]}" $'\uf198'
-plain=${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}
+plain=${${lines[6]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "slack reviewed"    "${plain##*reviewed }"            "$(_z_age 2026-11-26T12:00:00Z) ago"
 check "slack preview via" "$(_z_pick_preview https://github.com/o/r4/pull/4 | head -n 1)" "@ · Ann · 2026-11-25 10:00: review please <@U1|me> https://github.com/o/r4/pull/4"
 # A failed search keeps the earlier entries and gives the reason
 claude() { _t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.query? // "") | startswith("to:me") | not)'; }
 _z_req_fetch slack
-check "slack keeps old"   "$(${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/slack.json")" 4
+check "slack keeps old"   "$(${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/slack.json")" 5
 check "slack why"         "$(<$ZSE_REQ_DIR/slack.why)" "missing searches: to:me "
 check "shifts cached"     "$(wc -l <"$ZSE_REQ_DIR/shift-calls" | tr -d ' ')" 1
 claude() { print ERROR; }
 _z_req_fetch slack
-check "slack error"       "$([[ -r $ZSE_REQ_DIR/slack.error ]] && ${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/slack.json")" 4
+check "slack error"       "$([[ -r $ZSE_REQ_DIR/slack.error ]] && ${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/slack.json")" 5
 # New commits since my review: kept only with a commit after my latest
 # review; a row from this source alone is hidden when a session exists.
 rm -f "$ZSE_REQ_DIR"/*.json(N) "$ZSE_REQ_DIR"/*.error(N)
