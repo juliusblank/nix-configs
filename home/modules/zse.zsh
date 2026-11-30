@@ -420,28 +420,44 @@ _z_name() {
   print -r -- "$base${hint:+-$hint}"
 }
 
-# Remove a `.claude/worktrees/<name>` worktree if it is safe: no uncommitted
-# changes, no unpushed commits. Prints why it skipped. Also deletes the
-# `worktree-<name>` branch that `claude --worktree` leaves behind.
-_z_cleanup_worktree() {
+# _z_worktree_safe WORKTREE [--review] — true when removing the worktree
+# loses no work: no uncommitted changes and no commits that are on no remote
+# branch. A squash-merged PR whose remote branch is gone counts as safe when
+# its merged head is HEAD. --review (a reviewer does not commit): only the
+# uncommitted-changes check. Otherwise prints why it is not safe.
+_z_worktree_safe() {
   emulate -L zsh
-  local worktree="$1" wt_name="${1:t}"
-  [[ -d $worktree ]] || return 0
-
-  local dirty
-  dirty=$(cd -q "$worktree" 2>/dev/null && git status --porcelain 2>/dev/null)
-  if [[ -n $dirty ]]; then
-    print -u2 -r "zse: worktree $worktree has uncommitted changes — skipping removal."
+  local worktree="$1"
+  if [[ -n $(cd -q "$worktree" 2>/dev/null && git status --porcelain 2>/dev/null) ]]; then
+    print -r -- "it has uncommitted changes"
     return 1
   fi
-  local upstream unpushed
-  upstream=$(cd -q "$worktree" && git rev-parse --abbrev-ref '@{u}' 2>/dev/null)
-  if [[ -n $upstream ]]; then
-    unpushed=$(cd -q "$worktree" && git rev-list "${upstream}..HEAD" 2>/dev/null)
-    if [[ -n $unpushed ]]; then
-      print -u2 -r "zse: worktree $worktree has unpushed commits on $upstream — skipping removal."
-      return 1
-    fi
+  [[ ${2:-} == --review ]] && return 0
+  local -a own
+  own=(${(f)"$(cd -q "$worktree" && git rev-list HEAD --not --remotes 2>/dev/null)"})
+  ((${#own})) || return 0
+  local branch head merged
+  branch=$(cd -q "$worktree" && git symbolic-ref --short -q HEAD)
+  head=$(cd -q "$worktree" && git rev-parse HEAD)
+  if [[ -n $branch ]]; then
+    merged=$(cd -q "$worktree" && ${ZSE_GH:-gh} pr list --head "$branch" --state merged \
+      --json headRefOid -q '.[].headRefOid' 2>/dev/null)
+    [[ -n $head && ${(f)merged} == *$head* ]] && return 0
+  fi
+  print -r -- "it has ${#own} commit$( ((${#own} > 1)) && print s) on no remote branch"
+  return 1
+}
+
+# Remove a `.claude/worktrees/<name>` worktree if it is safe
+# (_z_worktree_safe; --review passes on). Prints why it skipped. Also
+# deletes the `worktree-<name>` branch that `claude --worktree` leaves behind.
+_z_cleanup_worktree() {
+  emulate -L zsh
+  local worktree="$1" wt_name="${1:t}" why
+  [[ -d $worktree ]] || return 0
+  if ! why=$(_z_worktree_safe "$worktree" ${2:-}); then
+    print -u2 -r "zse: keeping worktree $worktree — $why."
+    return 1
   fi
 
   local common_dir repo_root
@@ -1419,7 +1435,7 @@ _z_req_refresh() {
   fi
 }
 _z_pick_header() {
-  print -r -- 'Enter switch · Tab review requests · Ctrl-R reload · Esc close   ● busy ◐ waiting ○ idle · review: ✱ new ↩ submitted ✔ approved ✗ closed ⇥ merged'
+  print -r -- 'Enter switch · Tab review requests · Ctrl-R reload · Ctrl-X kill · Esc close   ● busy ◐ waiting ○ idle · review: ✱ new ↩ submitted ✔ approved ✗ closed ⇥ merged'
 }
 _z_req_header() {
   print -r -- 'Enter start the review (dim: switch to its session) · Tab sessions · Ctrl-R search again · Esc close'
@@ -1576,7 +1592,8 @@ _zse_pick() {
     --bind="ctrl-p:up+transform:$skip up" \
     --bind='enter:transform:[ -n {1} ] && echo accept' \
     --bind="tab:transform:$ZSE_ZCALL _z_req_toggle" \
-    --bind="ctrl-r:transform:$ZSE_ZCALL _z_req_refresh")
+    --bind="ctrl-r:transform:$ZSE_ZCALL _z_req_refresh" \
+    --bind="ctrl-x:execute($ZSE_ZCALL _z_pick_kill {1})+transform:$ZSE_ZCALL _z_req_refresh")
   rm -f "$ZSE_FZF_SOCK"
   key=${choice%%$'\t'*}
   [[ -n $key ]] || return 0
@@ -1598,7 +1615,7 @@ usage:
   zse pick                                   pick a session with fzf (Ctrl Space)
   zse color [--all | NAME]                   set Claude's colour in running sessions
   zse stop [NAME | --all [--force]]          stop a session, keep it registered
-  zse kill [NAME]                            end a session and clean up
+  zse kill [--yes-safe] [NAME]               end a session; asks for worktree and conversation
   zse restore [NAME...]                      start stopped sessions in the background
   zse restart --all | NAME...                stop running sessions, start them again
   zse switch NAME                            switch to NAME (start it if stopped)
@@ -1955,18 +1972,40 @@ _zse_stop() {
   zellij kill-session "$name"
 }
 
+# zse kill [--yes-safe] [NAME] — end a session and clean up: the Zellij
+# session, the registry entry and caches, the worktree (only when
+# _z_worktree_safe; kept when another registered session uses it) and the
+# session's own Claude conversation. Asks for the worktree and the
+# conversation; --yes-safe does not ask (the picker asks first), and then
+# refuses the current session and a busy / waiting session or one with
+# running agents.
 _zse_kill() {
   emulate -L zsh
+  local yes=""
+  [[ ${1:-} == --yes-safe ]] && { yes=1; shift; }
   local name
   name=$(_z_target "${1:-}") || return 1
   if ! _z_reg_get "$name" use_case >/dev/null && [[ $(_z_session_state "$name") == none ]]; then
     print -u2 -r "zse: no running or registered session '$name'."
     return 1
   fi
+  if [[ -n $yes ]]; then
+    if [[ $name == ${ZELLIJ_SESSION_NAME:-} ]]; then
+      print -u2 -r "zse: '$name' is the current session — not killed."
+      return 1
+    fi
+    _z_activity_load
+    if _z_is_active "$name"; then
+      print -u2 -r "zse: '$name' is active ($(_z_activity_word "$name")) — not killed."
+      return 1
+    fi
+  fi
 
   # Repo root: the registered start dir, else the current repo.
-  local root worktree reg_dir
+  local root worktree reg_dir uc review=""
   reg_dir=$(_z_reg_get "$name" dir 2>/dev/null)
+  uc=$(_z_reg_get "$name" use_case 2>/dev/null)
+  [[ $uc == review* ]] && review=--review
   root=$(git -C "${reg_dir:-$PWD}" rev-parse --show-toplevel 2>/dev/null)
   [[ -n $root ]] && worktree="$root/.claude/worktrees/$(_z_worktree_name "$name")"
 
@@ -1987,24 +2026,69 @@ _zse_kill() {
     done
   fi
 
-  if [[ -n $worktree && -d $worktree ]]; then
-    printf 'zse: remove worktree %s? [y/N] ' "$worktree"
-    local reply
-    read -r reply
-    if [[ $reply == [yY]* ]]; then
-      _z_cleanup_worktree "$worktree" || return 1
+  # Ask first, then remove: the session ends before its worktree and its
+  # transcript go, so Claude does not write to them again.
+  local reply rm_wt="" rm_conv="" conv
+  [[ -n $worktree && ! -d $worktree ]] && worktree=""
+  if [[ -n $worktree ]]; then
+    if [[ -n $yes ]]; then
+      rm_wt=1
     else
-      print -r "zse: keeping worktree $worktree."
+      printf 'zse: remove worktree %s? [y/N] ' "$worktree"
+      read -r reply
+      [[ $reply == [yY]* ]] && rm_wt=1 || print -r "zse: keeping worktree $worktree."
+    fi
+  fi
+  conv=$(_z_conv_file "$name")
+  if [[ -n $conv ]]; then
+    if [[ -n $yes ]]; then
+      rm_conv=1
+    else
+      printf 'zse: remove Claude conversation %s (%s)? [y/N] ' "${conv:t:r}" "$(du -h "$conv" | cut -f1 | tr -d ' ')"
+      read -r reply
+      [[ $reply == [yY]* ]] && rm_conv=1 || print -r "zse: keeping conversation ${conv:t:r}."
     fi
   fi
 
-  rm -f "$ZSE_CACHE_DIR/$name.env" "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$(_z_reg_file "$name")" \
-    "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$name.pr"
   # --force kills a running session first; also removes a leftover exited one.
   if [[ $(_z_session_state "$name") != none ]]; then
     zellij delete-session --force "$name" >/dev/null
   fi
+  [[ -n $rm_wt ]] && _z_cleanup_worktree "$worktree" $review
+  [[ -n $rm_conv ]] && _z_conv_remove "$conv"
+  rm -f "$ZSE_CACHE_DIR/$name.env" "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$(_z_reg_file "$name")" \
+    "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$name.pr"
   print -r "zse: killed '$name'."
+}
+
+# _z_pick_kill NAME — Ctrl-X in zse pick: say what goes, ask, then
+# `zse kill --yes-safe`. Rows without a session name (group separators,
+# requests) do nothing.
+_z_pick_kill() {
+  emulate -L zsh
+  local name=${1:-} reply what="session" wt root why conv uc review=""
+  [[ -n $name && $name != https://* ]] || return 0
+  root=$(git -C "$(_z_reg_get "$name" dir 2>/dev/null || print /nonexistent)" rev-parse --show-toplevel 2>/dev/null)
+  uc=$(_z_reg_get "$name" use_case 2>/dev/null)
+  [[ $uc == review* ]] && review=--review
+  wt="$root/.claude/worktrees/$(_z_worktree_name "$name")"
+  if [[ -n $root && -d $wt ]]; then
+    if why=$(_z_worktree_safe "$wt" $review); then
+      what+=", worktree"
+    else
+      what+=" (worktree stays: $why)"
+    fi
+  fi
+  conv=$(_z_conv_file "$name")
+  [[ -n $conv ]] && what+=", conversation ($(du -h "$conv" | cut -f1 | tr -d ' '))"
+  printf 'kill %s: %s? [y/N] ' "$name" "$what"
+  read -rk1 reply </dev/tty
+  print
+  if [[ $reply == [yY] ]]; then
+    _zse_kill --yes-safe "$name"
+    printf 'press a key '
+    read -rsk1 reply </dev/tty
+  fi
 }
 
 _zse_restore() {
@@ -2087,6 +2171,28 @@ _zse_restart() {
     return 0
   fi
   _zse_restore $todo
+}
+
+# _z_conv_file NAME — the transcript of the session's own Claude
+# conversation (the `conv` key, else _z_conv_id), or nothing.
+_z_conv_file() {
+  emulate -L zsh
+  local id dir
+  id=$(_z_reg_get "$1" conv 2>/dev/null)
+  if [[ -z $id ]]; then
+    dir=$(_z_reg_get "$1" dir 2>/dev/null) || return 0
+    id=$(_z_conv_id "$1" "$dir")
+  fi
+  local -a f=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl(N))
+  ((${#f})) && print -r -- "$f[1]"
+}
+
+# _z_conv_remove FILE — remove a transcript, its sub-agent folder and the
+# project folder when it is then empty.
+_z_conv_remove() {
+  rm -f -- "$1" && rm -rf -- "${1%.jsonl}"
+  rmdir -- "${1:h}" 2>/dev/null
+  print -r "zse: removed conversation ${1:t:r}"
 }
 
 # _z_conv_id NAME DIR — the conversation ID zse-claude derives for a session
