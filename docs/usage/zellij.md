@@ -202,12 +202,12 @@ owner), `zse` stops with an error instead of resuming that review. No tig pane �
 
 | State | When | Marker |
 |---|---|---|
-| new (needs attention) | you have not reviewed or commented yet, or there are new commits, or reviews / comments by others, since your last review or comment | `✱` |
-| submitted | your latest review comments or requests changes (or you only commented), nothing new since | `↩` |
-| approved | your latest review approves, nothing new since | `✔` |
-| closed / merged | the PR is closed or merged | `✗` / `⇥` |
+| new (you need to act) | you have not reviewed or commented yet, or there are new commits, or reviews / comments by others, since your last review or comment | `☐` |
+| submitted | your latest review comments or requests changes (or you only commented), nothing new since | `☑` |
+| approved | your latest review approves, nothing new since | `󰸞` (md-check_bold) |
+| closed / merged | the PR is closed or merged | `✗` / `` (oct-git_merge) |
 
-New commits after an approval make the state `new` again. The pane only runs in a running session: a stopped session keeps its last state, and the picker shows its age (`↩ commented · 2d`). `zse kill` removes the state file; `zse migrate` moves it. Keys: `r` refreshes at once; `t` shows the status of the Linear ticket named in the PR title or branch (one `claude -p` call with Haiku through the Linear connector, about 10 s; on demand only); `q` quits (Enter restarts the pane). To have Claude look at new commits, run `/tktl-eng-delivery:review <PR URL>` again. `zse kill` in a review
+New commits after an approval make the state `new` again. The pane only runs in a running session: a stopped session keeps its last state, and the picker shows its age (`commented · 2d`). `zse kill` removes the state file; `zse migrate` moves it. Keys: `r` refreshes at once; `t` shows the status of the Linear ticket named in the PR title or branch (one `claude -p` call with Haiku through the Linear connector, about 10 s; on demand only); `q` quits (Enter restarts the pane). To have Claude look at new commits, run `/tktl-eng-delivery:review <PR URL>` again. `zse kill` in a review
 session offers to remove `.claude/worktrees/pr-<n>`.
 
 ### review-doc
@@ -359,13 +359,22 @@ sessions: stop them with `zse stop --all` before you change it, and run
   busy or waits for you, or that has background agents running, and says
   why (`zse: skipped 'x': busy, 2 agents.`); `--force` stops them too.
 - **`zse pick`** — fzf over all registered and running sessions (a fixed
-  first line names the columns in both views), one line
-  each: activity, type icon in the type colour, name (a review adds the PR
-  author's first name: `rev-… (theo)`), state, age since the
-  last start, the review state (from the `zse-ci` pane: `✱ <what is new>`
-  inverse in the session colour, `↩ commented` / `↩ changes requested`
-  dim, `✔ approved` green, `✗ closed` / `⇥ merged` grey), background
-  agents, title. Reviews that need attention (`✱`) come first in their
+  first line names the columns in both views), one line each, every
+  column in the same cell on every row:
+  `[SH bar][status icon] STATUS  SESSION (author)  [activity] STATE  AGE  TITLE`.
+  The SH bar (`▊`, red) marks a review requested from Support Hero in
+  your shift. The status icon of a review says whether you need to act:
+  `☐` white (not reviewed, or something new), `☑` grey (you commented or
+  requested changes), `󰸞` green (approved), `` violet (merged), `✗` grey
+  (closed); tickets and projects show their Linear status, other use
+  cases their use-case colour. STATUS is the review state from the
+  `zse-ci` pane: `not reviewed`, `2 new commits · 1 new comment ·
+  1 new review` (comments and reviews by others only), `commented`,
+  `changes requested`, `approved`, `merged`, `closed`; a stopped session
+  adds the age. A row that needs you (`☐`) is bold as a whole. A review
+  adds the PR author's first name: `rev-… (Theo)`; a Claudius PR shows the
+  person who asked for it in italics: `(🤖 Matei)`. Then background
+  agents and the title. Reviews that need attention come first in their
   group, closed and merged ones last. `zse ls` has a REVIEW column. Sessions are
   grouped by type, each group under a separator line (`reviews ───`):
   reviews, doc reviews, tickets, projects, explorations, code, daily, other
@@ -394,8 +403,10 @@ sessions: stop them with `zse stop --all` before you change it, and run
     GraphQL call after `ZSE_STALE_TTL_GH` = 1 h, one `claude -p` Linear
     call after `ZSE_STALE_TTL_LIN` = 6 h), then reloads. The preview says
     the reason and the check time. `zse ls` has a STALE column.
-  - Activity: `●` busy, `◐` waiting for you (a permission prompt or a
-    question), `○` idle, `·` no Claude or unknown. It comes from
+  - Activity, left of STATE: `󰒓 running` (md-cog, yellow), `󰂞 input
+    needed` (md-bell_ring, red, bold: a permission prompt or a question),
+    `󰒲 idle` (md-sleep, grey), `󰏃 stopped` (md-octagon, red; the row is
+    dimmed), `· running` (no data yet). It comes from
     `claude agents --json` (about 0.2 s), which lists every running Claude
     session with its `--name` (zse sets it to the session name) and
     state; background sessions below a `project` session's directory

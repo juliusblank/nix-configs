@@ -785,20 +785,26 @@ typeset -gA ZSE_ICON=(ticket '◆' project '▲' review '✓' review-doc '¶' ex
 # ANSI 256 colours: ticket yellow, project orange, review green, review-doc
 # teal, explore purple, code blue, daily grey.
 typeset -gA ZSE_COLOR=(ticket 178 project 208 review 70 review-doc 37 explore 134 code 69 code-resume 69 daily 245)
-typeset -gA ZSE_ACT_ICON=(busy '●' waiting '◐' idle '○' '?' '·')
+# Activity per running session (Nerd Font): icon, colour and the STATE
+# word in the picker. `?` (no `claude agents` data yet) counts as running.
+typeset -gA ZSE_ACT_ICON=(busy $'\U000f0493' waiting $'\U000f009e' idle $'\U000f04b2' '?' '·')
+typeset -gA ZSE_ACT_COLOR=(busy f2c94c waiting f85149 idle 8a8a8a '?' 8a8a8a)
+typeset -gA ZSE_ACT_WORD=(busy running waiting 'input needed' idle idle '?' running)
 # Status icons (Nerd Font) and colours per state: a review's PR state, a
 # ticket's Linear issue state type, a project's Linear project status (the
 # stale cache: gh, lin). Other use cases keep their use-case icon.
 typeset -gA ZSE_STATUS_ICON=(
   pr-open $'\uf407' pr-draft $'\uf4dd' pr-merged $'\uf419' pr-closed $'\uf4dc'
   triage $'\uf41b' backlog $'\uf4aa' unstarted $'\uf4aa' planned $'\uf4aa'
-  started $'\U000f1396' paused $'\U000f03e6' completed $'\U000f05e0' canceled $'\U000f015a')
+  started $'\U000f1396' paused $'\U000f03e6' completed $'\U000f05e0' canceled $'\U000f015a'
+  rv-new '☐' rv-submitted '☑' rv-approved $'\U000f0e1e' rv-merged $'\uf419' rv-closed '✗')
 typeset -gA ZSE_STATUS_COLOR=(
   pr-open 3fb950 pr-draft 8b949e pr-merged a371f7 pr-closed f85149
   triage f2994a backlog 8a8a8a unstarted e2e2e2 planned 8a8a8a
-  started f2c94c paused f2994a completed 5e6ad2 canceled 8a8a8a)
+  started f2c94c paused f2994a completed 5e6ad2 canceled 8a8a8a
+  rv-new e2e2e2 rv-submitted 8a8a8a rv-approved 3fb950 rv-merged a371f7 rv-closed 8a8a8a)
 # A stopped session: this icon in the activity column, the row dimmed.
-typeset -g ZSE_STOP_ICON=$'\U000f0667'
+typeset -g ZSE_STOP_ICON=$'\U000f03c3' ZSE_STOP_COLOR=f85149
 
 # _z_color_type USE_CASE — the colour type: code-resume shares code.
 _z_color_type() { print -r -- "${${1:-code}/#code-resume/code}"; }
@@ -899,7 +905,7 @@ _z_pick_width() {
 
 # Review states from the `zse-ci` pane (zse-ci.jq), with the markers that
 # the pane also puts at the end of the tab name.
-typeset -gA ZSE_REVIEW_MARK=(new '✱' submitted '↩' approved '✔' closed '✗' merged '⇥')
+typeset -gA ZSE_REVIEW_MARK=(new '☐' submitted '☑' approved $'\U000f0e1e' closed '✗' merged $'\uf419')
 
 # _z_review NAME — read ~/.cache/zse/activity/NAME.pr: sets REPLY (state),
 # REPLY_LABEL, REPLY_SUMMARY and REPLY_AT (ISO UTC of the last poll).
@@ -907,7 +913,7 @@ typeset -gA ZSE_REVIEW_MARK=(new '✱' submitted '↩' approved '✔' closed '�
 _z_review() {
   emulate -L zsh
   local f="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$1.pr" k v
-  REPLY="" REPLY_LABEL="" REPLY_SUMMARY="" REPLY_AT="" REPLY_AUTHOR=""
+  REPLY="" REPLY_LABEL="" REPLY_SUMMARY="" REPLY_AT="" REPLY_AUTHOR="" REPLY_BOT=""
   REPLY_HEAD="" REPLY_BASE="" REPLY_TICKET=""
   [[ -r $f ]] || return 1
   while IFS== read -r k v; do
@@ -917,6 +923,7 @@ _z_review() {
       summary) REPLY_SUMMARY=$v ;;
       at) REPLY_AT=$v ;;
       author) REPLY_AUTHOR=$v ;;
+      bot) REPLY_BOT=$v ;;
       head) REPLY_HEAD=$v ;;
       base) REPLY_BASE=$v ;;
       ticket) REPLY_TICKET=$v ;;
@@ -927,10 +934,11 @@ _z_review() {
   [[ -n $REPLY ]]
 }
 
-# _z_review_badge NAME FG RUNNING — the review state for a picker row:
-# `✱ <summary>` inverse in the session colour (needs attention), `↩ <how>`
-# dim, `✔ approved` green, `✗ closed` / `⇥ merged` grey. A stopped session
-# adds the age of the state (`· 2d`): zse-ci only runs in running sessions.
+# _z_review_badge NAME FG RUNNING — the review state text for the STATUS
+# column (the icon is in its own column, _z_status_icon_r): `new` bold
+# (`not reviewed`, `2 new commits · 1 new comment`), `commented` dim,
+# `approved` green, `closed` / `merged` grey. A stopped session adds the age
+# of the state (`· 2d`): zse-ci only runs in running sessions.
 _z_review_badge() { _z_review_badge_r "$@"; print -rn -- "$REPLY"; }
 # _z_review_badge_r NAME FG RUNNING — the same in REPLY (no subshell); the
 # review state stays in REPLY_STATE and the REPLY_* of _z_review.
@@ -938,11 +946,11 @@ _z_review_badge_r() {
   emulate -L zsh
   REPLY_STATE=""
   _z_review "$1" || { REPLY=""; return 0; }
-  local e=$'\e' st=$REPLY text="${ZSE_REVIEW_MARK[$REPLY]:-?} ${${REPLY_SUMMARY:-$REPLY_LABEL}:-$REPLY}"
+  local e=$'\e' st=$REPLY text="${${REPLY_SUMMARY:-$REPLY_LABEL}:-$REPLY}"
   REPLY_STATE=$st
   if [[ $3 != running && -n $REPLY_AT ]]; then _z_age_r "$REPLY_AT"; text+=" · $REPLY"; fi
   case $st in
-    new) REPLY="${e}[1;7;${2}m ${text} ${e}[27;22;39m" ;;
+    new) REPLY="${e}[1m${text}${e}[22m" ;;
     submitted) REPLY="${e}[2m${text}${e}[22m" ;;
     approved) REPLY="${e}[32m${text}${e}[39m" ;;
     *) REPLY="${e}[90m${text}${e}[39m" ;;
@@ -1175,7 +1183,7 @@ _z_pick_lines() {
     live[$l]=1
   done
   local n uc st act sort badge agents title fg bg icon age started g
-  local head plain row bar agec agefg actcol u sicon rh rb rt ro rr rs
+  local head plain row bar agec agefg actcol u sicon rh rb rt ro rr rs stw au
   # SH requests in your shift (the requests cache): PR URL → oldest request.
   local -A shurl shat
   local -a shl
@@ -1183,7 +1191,7 @@ _z_pick_lines() {
     "$ZSE_REQ_DIR/slack.json" 2>/dev/null)"})
   for l in $shl; do shurl[${l%%$'\t'*}]=${l#*$'\t'}; done
   local -i width=$(_z_pick_width) rest namew=0 badgew=0
-  local -A badges sorts authors trees tickets stales ucs
+  local -A badges sorts authors bots news trees tickets stales ucs
   local -a rows prs
   local -A order=(busy 1 waiting 2 idle 3 '?' 4)
   local -a names=($(_z_reg_names) ${(k)live})
@@ -1221,8 +1229,13 @@ _z_pick_lines() {
     fi
     _z_review "$n" # REPLY_* again for the groups below
     badges[$n]=$badge sorts[$n]=$sort
-    # The PR author after a review's name: `rev-… (theo)`
-    [[ -n $REPLY_AUTHOR ]] && authors[$n]=" ($REPLY_AUTHOR)"
+    # A review that needs me: the whole row bold.
+    [[ $REPLY == new && -z ${stales[$n]:-} ]] && news[$n]=1
+    # The PR author after a review's name: `rev-… (Theo)`; a Claudius PR:
+    # `(🤖 Matei)` in italics. (C): state files from before the capitals.
+    [[ $REPLY_AUTHOR == claudius ]] && REPLY_AUTHOR="🤖 claudius" REPLY_BOT=1
+    [[ -n $REPLY_AUTHOR ]] && authors[$n]=" (${(C)REPLY_AUTHOR})"
+    [[ -n $REPLY_BOT ]] && bots[$n]=1
     # Review sessions: stacks and ticket groups (pr_groups, below); one jq
     # call for all of them.
     if [[ $uc == review ]]; then
@@ -1282,26 +1295,37 @@ _z_pick_lines() {
     else
       icon="${e}[${fg}m${icon}${e}[39m"
     fi
-    # SH review sessions: the red bar, and the age of the SH request.
+    # SH review sessions: the red bar in the first cell, and the age of the
+    # SH request. Other rows: a blank cell, so all columns line up.
     bar=" " agec=""
     if [[ -n ${shat[$n]:-} ]]; then
-      _z_hex_fg_r ${ZSE_REQ_TIER_COLOR[sh]}; bar="${REPLY}▌${e}[39m"
+      _z_hex_fg_r ${ZSE_REQ_TIER_COLOR[sh]}; bar="${REPLY}▊${e}[39m"
       _z_age_r "${shat[$n]}"; age=$REPLY
       ((REPLY_SECS > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((REPLY_SECS > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
     fi
+    # The activity icon and the STATE word: running / input needed / idle /
+    # stopped.
     if [[ $st == stopped ]]; then
-      actcol="${e}[90m${ZSE_STOP_ICON}${e}[39m"
+      _z_hex_fg_r $ZSE_STOP_COLOR; actcol="${REPLY}${ZSE_STOP_ICON}${e}[39m" stw=stopped
     else
-      actcol=${ZSE_ACT_ICON[$act]:-·}
+      _z_hex_fg_r ${ZSE_ACT_COLOR[$act]:-8a8a8a}; actcol="${REPLY}${ZSE_ACT_ICON[$act]:-·}${e}[39m"
+      stw=${ZSE_ACT_WORD[$act]:-running}
     fi
     agefg=""
     [[ -n $agec ]] && { _z_hex_fg_r $agec; agefg=$REPLY; }
-    head="${actcol}${bar}${icon} ${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${authors[$n]:+${e}[2m${authors[$n]}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)} ${(r:7:: :)st} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
-    [[ -n ${tickets[$n]:-} ]] && title="${tickets[$n]} · $title"
+    # [bar][icon] STATUS  SESSION (author)  [activity] STATE  AGE  TITLE
+    head="${bar}${icon} "
     if ((badgew)); then
       plain=${badge//$e\[[0-9;]#m/}
-      head+="  ${badge}${(l:badgew - ${(m)#plain}:: :)}"
+      head+="${badge}${(l:badgew - ${(m)#plain}:: :)}  "
     fi
+    au=${authors[$n]:-}
+    [[ -n $au && -n ${bots[$n]:-} ]] && au=" ${e}[3m${au# }${e}[23m"
+    head+="${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${au:+${e}[2m${au}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)}"
+    [[ $stw == 'input needed' ]] && stw="${e}[1m${stw}${e}[22m" plain=$stw || plain=$stw
+    plain=${plain//$e\[[0-9;]#m/}
+    head+="  ${actcol} ${stw}${(l:12 - ${#plain}:: :)} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
+    [[ -n ${tickets[$n]:-} ]] && title="${tickets[$n]} · $title"
     ((agents)) && head+="  [$agents agents]"
     plain=${head//$e\[[0-9;]#m/}
     _z_width_r "$plain"
@@ -1313,7 +1337,13 @@ _z_pick_lines() {
     ((rest > 0)) && head+=${(l:rest:: :)}
     # A stopped session: the whole row dimmed (keep dim through the parts
     # that end their own dim or bold).
-    if [[ $st == stopped ]]; then
+    if [[ $st != stopped && -n ${news[$n]:-} ]]; then
+      # A review that needs me: the whole row bold (a dim part ends with
+      # 22, which also ends bold: turn bold on again after it).
+      head=${head//$e\[22m/${e}[22;1m}
+      head=${head//;22m/;22;1m}
+      head="${e}[1m${head}${e}[22m"
+    elif [[ $st == stopped ]]; then
       head=${head//$e\[22m/}
       head=${head//;22m/m}
       head=${head//;22;/;}
@@ -1324,8 +1354,9 @@ _z_pick_lines() {
     rows+=("${ZSE_GROUPS[(ie)$g]} $sort ${started:-0}	$n	$row")
   done
   # Column header (fzf --header-lines=1: fixed, not selectable)
-  head="    ${(r:namew:: :):-SESSION} ${(r:7:: :):-STATE} ${(l:4:: :):-AGE}"
-  ((badgew)) && head+="  ${(r:badgew:: :):-STATUS}"
+  head="   "
+  ((badgew)) && head+="${(r:badgew:: :):-STATUS}  "
+  head+="${(r:namew:: :):-SESSION}    ${(r:12:: :):-STATE} ${(l:4:: :):-AGE}"
   print -r -- "	${e}[2m${head}  TITLE${e}[22m"
   (($#rows)) || return 0
   # Rows are "group activity last_started<TAB>name<TAB>display": sort by
@@ -2026,12 +2057,14 @@ _z_req_lines() {
 _z_status_icon() { _z_status_icon_r "$@" || return 1; print -rn -- "$REPLY"; }
 # _z_status_icon_r NAME USE_CASE [STALE] — the same in REPLY (no subshell).
 _z_status_icon_r() {
-  local k="" gh e=$'\e'
+  local k="" gh rv e=$'\e'
   case $2 in
     review)
+      # The review state (do I need to act?); a merged or closed PR wins.
+      _z_review "$1"; rv=$REPLY
       _z_sg "$1" gh; gh=$REPLY
-      if [[ -z $gh ]]; then _z_review "$1" && [[ $REPLY == (merged|closed) ]] && gh=$REPLY; fi
-      [[ -n $gh ]] && k=pr-$gh
+      [[ $gh == (merged|closed) ]] && rv=$gh
+      if [[ -n $rv ]]; then k=rv-$rv; elif [[ -n $gh ]]; then k=pr-$gh; fi
       ;;
     ticket | project) _z_sg "$1" lin; k=$REPLY ;;
     *) REPLY=""; return 1 ;;

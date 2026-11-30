@@ -166,14 +166,14 @@ lines=("${(@f)$(FZF_COLUMNS=83 _z_pick_lines)}")
 check "pick names"        "${(j:,:)${lines[@]%%$'\t'*}}"     ",,tkt-PCS-1-x,,proj-plat,,code-x"
 hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
 row=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "pick header"       "${hdr[1,11]}"                     "    SESSION"
+check "pick header"       "${hdr[1,10]}"                     "   SESSION"
 check "pick header align" "${#${hdr%%STATE*}}"               "${#${row%%running*}}"
 check "pick sep label"    "${${lines[2]#*$'\t'}//$'\e'\[[0-9;]#m/}" "◆ tickets ${(l:70::─:)}"
 plain=${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "pick row width"    "$(_z_width "$plain")"               80
 # The state column starts at the same place for short and long names
-s1=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}; s1=${s1%%running*}
-s2=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}; s2=${s2%%running*}
+s1=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}; s1=${s1%% (running|idle|input needed|stopped) *}
+s2=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}; s2=${s2%% (running|idle|input needed|stopped) *}
 check "pick name column"  "$(_z_width "$s1")"                "$(_z_width "$s2")"
 unfunction zellij
 
@@ -184,8 +184,8 @@ printf 'state=submitted\nlabel=changes requested\nauthor=theo\nat=2026-11-01T10:
 _z_review rev-a
 check "review state"      "$REPLY"                           submitted
 check "review label"      "$REPLY_LABEL"                     "changes requested"
-check "review badge run"  "${$(_z_review_badge rev-a 32 running)//$'\e'\[[0-9;]#m/}" "↩ changes requested"
-check "review badge age"  "${${$(_z_review_badge rev-a 32 stopped)//$'\e'\[[0-9;]#m/}% · *}" "↩ changes requested"
+check "review badge run"  "${$(_z_review_badge rev-a 32 running)//$'\e'\[[0-9;]#m/}" "changes requested"
+check "review badge age"  "${${$(_z_review_badge rev-a 32 stopped)//$'\e'\[[0-9;]#m/}% · *}" "changes requested"
 printf 'new=2\nsummary=2 commits\n' >"$XDG_CACHE_HOME/zse/activity/rev-b.pr"
 _z_review rev-b
 check "review old file"   "$REPLY/$REPLY_SUMMARY"            "new/2 commits"
@@ -197,7 +197,7 @@ lines=("${(@f)$(FZF_COLUMNS=120 _z_pick_lines)}")
 picked=(${lines[@]%%$'\t'*})
 row_a=${(M)lines:#rev-a$'\t'*}; row_a=${${row_a#*$'\t'}//$'\e'\[[0-9;]#m/}
 row_b=${(M)lines:#rev-b$'\t'*}; row_b=${${row_b#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "pick author"       "${${row_a#*rev-a }%% *}"          "(theo)"
+check "pick author"       "${${row_a#*rev-a }%% *}"          "(Theo)"
 check "pick author align" "${#${row_a%%running*}}"           "${#${row_b%%running*}}"
 check "pick new first"    "${(j:,:)${(@M)picked:#rev-*}}"     "rev-b,rev-a"
 unfunction zellij
@@ -575,8 +575,8 @@ unfunction claude
   check "status header"     "$([[ ${${(f)out}[1]} == *STATUS* ]] && print yes)" yes
   local -a ol=("${(@f)out}")
   check "sh first"          "${ol[3]%%$'\t'*}" rev-s5
-  check "sh bar"            "$([[ ${ol[3]} == *"$(_z_hex_fg ff5f5f)▌"* ]] && print yes)" yes
-  check "stopped icon dim"  "$([[ ${ol[3]} == *$'\e[2m'*$'\e[90m'$ZSE_STOP_ICON* ]] && print yes)" yes
+  check "sh bar"            "$([[ ${ol[3]} == *"$(_z_hex_fg ff5f5f)▊"* ]] && print yes)" yes
+  check "stopped icon dim"  "$([[ ${ol[3]} == *$'\e[2m'*"$(_z_hex_fg f85149)"$ZSE_STOP_ICON*stopped* ]] && print yes)" yes
   plain=${${ol[2]#*$'\t'}//$'\e'\[[0-9;]#m/}
   check "heading icon"      "${plain[1,9]}" "✓ reviews"
   unfunction gh_stub zellij claude
@@ -621,7 +621,7 @@ unfunction claude
   local -F dt=$((EPOCHREALTIME - t0))
   check "cached no claude"  "$([[ -e $XDG_CACHE_HOME/claude-calls ]] && print called)" ""
   local row3=${${${(f)out}[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
-  check "cached activity"   "${row3[1]} ${${(f)out}[3]%%$'\t'*}" "● rev-t1"
+  check "cached activity"   "$([[ $row3 == *"${ZSE_ACT_ICON[busy]} running"* ]] && print yes) ${${(f)out}[3]%%$'\t'*}" "yes rev-t1"
   check "cached fast"       "$((dt < 0.3))" 1
   ((dt < 0.3)) || print -r -- "     (took ${dt}s)"
   gh() { sleep 1; return 1; }

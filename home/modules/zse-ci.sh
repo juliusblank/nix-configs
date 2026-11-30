@@ -11,7 +11,7 @@
 # by others). The review state (zse-ci.jq: new, submitted, approved, closed,
 # merged) goes to ~/.cache/zse/activity/<session>.pr on every poll, for the
 # zse picker and `zse ls`, and as a marker at the end of the tab name:
-# ✱ new · ↩ submitted · ✔ approved · ✗ closed · ⇥ merged.
+# ☐ new (you need to act) · ☑ submitted · 󰸞 approved · ✗ closed ·  merged.
 #
 # Keys: r refresh, t ticket status (Linear, through `claude -p`), q quit.
 
@@ -43,7 +43,9 @@ tab_id=$(zellij action list-panes --tab --json 2>/dev/null \
     '.[] | select((.is_plugin | not) and ((.id | tostring) == $id)) | .tab_id' | head -n 1)
 
 # Tab-name markers per review state (the same in zse.zsh, ZSE_REVIEW_MARK).
-declare -A mark=([new]='✱' [submitted]='↩' [approved]='✔' [closed]='✗' [merged]='⇥')
+declare -A mark=([new]='☐' [submitted]='☑' [approved]=$'\U000f0e1e' [closed]='✗' [merged]=$'\uf419')
+# The marks of older versions, removed from tab names too.
+old_marks=('✱' '↩' '✔' '⇥')
 
 # set_badge STATE|off — put the state's marker at the end of the tab name
 # (" ✱"), replacing any marker from before.
@@ -54,7 +56,7 @@ set_badge() {
     | "$JQ" -r --argjson id "$tab_id" '.[] | select(.tab_id == $id) | .name')
   [[ -n $name ]] || return 0
   want=$name
-  for m in "${mark[@]}"; do want=${want% "$m"}; done
+  for m in "${mark[@]}" "${old_marks[@]}"; do want=${want% "$m"}; done
   [[ -n ${mark[$1]:-} ]] && want="$want ${mark[$1]}"
   [[ $want == "$name" ]] || zellij action rename-tab-by-id "$tab_id" "$want" >/dev/null 2>&1
 }
@@ -65,6 +67,7 @@ write_state() {
     printf 'state=%s\n' "$1"
     printf 'label=%s\n' "$2"
     [[ -n $author ]] && printf 'author=%s\n' "$author"
+    [[ $bot == true ]] && printf 'bot=1\n'
     # For the stacks and ticket groups of the picker (SPEC #47)
     [[ -n $branch ]] && printf 'head=%s\n' "$branch"
     [[ -n $base ]] && printf 'base=%s\n' "$base"
@@ -93,7 +96,7 @@ ticket_status() {
 render() {
   local json s
   if ! json=$(gh pr view "$pr" "${repo_args[@]}" --json \
-    title,body,author,state,isDraft,reviewDecision,mergeable,headRefName,baseRefName,headRefOid,commits,reviews,comments,statusCheckRollup 2>&1); then
+    title,body,author,assignees,state,isDraft,reviewDecision,mergeable,headRefName,baseRefName,headRefOid,commits,reviews,comments,statusCheckRollup 2>&1); then
     clear
     printf 'PR #%s\n%s\n\n%s · every %ss · r refresh · q quit\n' "$pr" "$json" "$(date '+%H:%M:%S')" "$interval"
     return
@@ -113,6 +116,7 @@ render() {
   mergeable=$(q '.mergeable | ascii_downcase')
   branch=$(q .branch) base=$(q '.base_branch // ""') ticket=$(q '.ticket // ""')
   author=$(q .author)
+  bot=$(q '.bot // false')
 
   clear
   printf '%sPR #%s%s  %s\n' "$bold" "$pr" "$reset" "$title"
@@ -147,17 +151,22 @@ render() {
       ;;
     new)
       if [[ $(q '.base == null') == true ]]; then
-        printf '%s ✱ not reviewed yet %s\n' "$hl" "$reset"
+        printf '%s ☐ not reviewed yet %s\n' "$hl" "$reset"
         write_state new "not reviewed" "not reviewed"
       else
-        local nc no summary
+        local nc ncm nrv summary
         nc=$(q '.new_commits | length')
-        no=$(q '.new_others | length')
+        ncm=$(q '[.new_others[] | select(.kind == "comment")] | length')
+        nrv=$(q '[.new_others[] | select(.kind != "comment")] | length')
+        # Comments and reviews count only when someone else wrote them.
         local parts=()
-        ((nc)) && parts+=("$nc commit$( ((nc > 1)) && echo s)")
-        ((no)) && parts+=("$no by others")
-        summary=$(IFS=,; echo "${parts[*]}" | sed 's/,/, /g')
-        printf '%s ✱ new since your %s (%s UTC): %s %s\n' "$hl" "$(q .base.kind)" "$(q .base.at)" "$summary" "$reset"
+        ((nc)) && parts+=("$nc new commit$( ((nc > 1)) && echo s)")
+        ((ncm)) && parts+=("$ncm new comment$( ((ncm > 1)) && echo s)")
+        ((nrv)) && parts+=("$nrv new review$( ((nrv > 1)) && echo s)")
+        summary=${parts[0]}
+        local pt
+        for pt in "${parts[@]:1}"; do summary+=" · $pt"; done
+        printf '%s ☐ new since your %s (%s UTC): %s %s\n' "$hl" "$(q .base.kind)" "$(q .base.at)" "$summary" "$reset"
         q '.new_commits[-5:][] | "  + " + .oid + " " + .line'
         ((nc > 5)) && printf '  … %s more\n' "$((nc - 5))"
         q '.new_others[-3:][] | "  @" + .author + " (" + .kind + ", " + .at + "): " + .line'
@@ -165,11 +174,11 @@ render() {
       fi
       ;;
     approved)
-      printf '%s✔ approved by you · nothing new since your %s (%s UTC)%s\n' "$green" "$(q .base.kind)" "$(q .base.at)" "$reset"
+      printf '%s✓ approved by you · nothing new since your %s (%s UTC)%s\n' "$green" "$(q .base.kind)" "$(q .base.at)" "$reset"
       write_state approved approved
       ;;
     *)
-      printf '%s↩ submitted (%s) · nothing new since your %s (%s UTC)%s\n' "$dim" "${my_review:-comment}" "$(q .base.kind)" "$(q .base.at)" "$reset"
+      printf '%s☑ submitted (%s) · nothing new since your %s (%s UTC)%s\n' "$dim" "${my_review:-comment}" "$(q .base.kind)" "$(q .base.at)" "$reset"
       write_state submitted "${my_review:-commented}"
       ;;
   esac
