@@ -1241,16 +1241,16 @@ typeset -gA ZSE_REQ_TAG=(github gh team team slack slack)
 # The requests view: one icon per source (Nerd Font: Slack, GitHub), in
 # this order; the rows sort by their score (ZSE_REQ_WEIGHT), then oldest
 # first.
-# Linear (no logo in the Nerd Font: a circled L) and "new commits since my
-# review" (a clock with an arrow).
-typeset -gA ZSE_REQ_ICON=(slack $'\uf198' linear $'\U000f0c0d' github $'\uf09b' rereview $'\U000f02da' team '#')
-typeset -ga ZSE_REQ_RANK=(slack linear github rereview team)
+# Linear (no logo in the Nerd Font: a circled L), "new commits since my
+# review" (a clock with an arrow) and SH requests in your shift (a siren).
+typeset -gA ZSE_REQ_ICON=(sh $'\U000f078f' slack $'\uf198' linear $'\U000f0c0d' github $'\uf09b' rereview $'\U000f02da' team '#')
+typeset -ga ZSE_REQ_RANK=(sh slack linear github rereview team)
 # The order of the rows: a row's score is the sum of the weights of its
 # sources, highest first. Each weight is larger than the sum of all lower
-# ones, so Slack (DMs, mentions, SH in your shift) comes first, then the
-# direct requests (Linear, GitHub), then new commits since your review,
+# ones, so SH requests in your shift come first (the shift's duty), then
+# Slack (DMs, mentions), then the direct requests (Linear, GitHub), then new commits since your review,
 # then the team; inside each level, more sources come first.
-typeset -gA ZSE_REQ_WEIGHT=(slack 16 linear 4 github 4 rereview 2 team 1)
+typeset -gA ZSE_REQ_WEIGHT=(sh 32 slack 16 linear 4 github 4 rereview 2 team 1)
 # Platform Support (incident.io): SH requests count only in your shifts.
 typeset -g ZSE_REQ_SCHEDULE=${ZSE_REQ_SCHEDULE:-01KY4FJZ1S64RZPPN1JR95R9TQ}
 typeset -gA ZSE_REQ_QUERY=(
@@ -1398,14 +1398,15 @@ _z_req_fetch() {
 typeset -g ZSE_REQ_SHIFT_PROMPT='Call the incident.io identity_show tool, then schedule_show with id SCHEDULE, from FROM, until UNTIL. Reply with one line of compact JSON and nothing else: {"me":"<user.id from identity_show>","shifts":[<every item of shifts and next_shifts as {"user_id":…,"start_at":…,"end_at":…}>]}. Copy the values exactly; do not filter or merge. If a tool fails, reply ERROR.'
 
 # _z_req_shifts — your Platform Support shifts from ZSE_REQ_DAYS days ago
-# to tomorrow in shifts.json ([{start, end}]), looked up at most once a day.
+# to tomorrow in shifts.json ([{start, end}]), looked up at most once an
+# hour (a swap made during the day shows up the same day).
 # Fails (and keeps the old file) when incident.io cannot be read.
 _z_req_shifts() {
   emulate -L zsh
   setopt extended_glob
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   local f="$ZSE_REQ_DIR/shifts.json" out json p
-  [[ -n $f(#qN.mh-24) ]] && return 0
+  [[ -n $f(#qN.mh-1) ]] && return 0
   p=${ZSE_REQ_SHIFT_PROMPT//SCHEDULE/$ZSE_REQ_SCHEDULE}
   p=${p//FROM/$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))}
   p=${p//UNTIL/$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS + 86400)))}
@@ -1567,7 +1568,7 @@ _z_req_slack() {
               or any($shifts[]; .start <= ($r.at[0:19]) and ($r.at[0:19]) < .end))
      | ($r.url | capture("^https://github\\.com/(?<o>[^/]+)/(?<n>[^/]+)/pull/(?<num>[0-9]+)$")) as $m
      | {url, repo: "\($m.o)/\($m.n)", number: ($m.num | tonumber), title: $p.title, author: $p.author,
-        at, source: .via, group: (if .via == "linear" then "linear" else "slack" end),
+        at, source: .via, group: (if .via == "linear" or .via == "sh" then .via else "slack" end),
         from, text, reviewed: $p.reviewed}]' >"$lock/out" || return 1
   mv "$lock/out" "$ZSE_REQ_DIR/slack.json"
   print -r -- "$now" >"$ZSE_REQ_DIR/last-slack-search"
@@ -1742,7 +1743,7 @@ _z_req_lines() {
       note="  reviewed $(_z_age "$reviewed") ago"
     fi
     plain=${head//$e\[[0-9;]#m/}
-    rest=$((width - ${(m)#plain} - ${(m)#note} - 2 - ${#${(M)srcs:#(slack|linear|github|rereview)}}))
+    rest=$((width - ${(m)#plain} - ${(m)#note} - 2 - ${#${(M)srcs:#(sh|slack|linear|github|rereview)}}))
     ((rest > 0)) && head+="  ${title[1,rest]}"
     head+=$note
     if [[ -n $note ]]; then

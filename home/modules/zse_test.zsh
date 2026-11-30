@@ -262,6 +262,7 @@ check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0
     ${ZSE_JQ:-jq} -nc --arg n $2 --arg at $3 --arg g $4 \
       '{url: "https://github.com/o/s/pull/\($n)", repo: "o/s", number: ($n | tonumber), title: "T\($n)", author: "a", at: $at, source: $g, group: $g}' >>"$ZSE_REQ_DIR/$1.tmp"
   }
+  _t_req slack 8 2026-11-23T00:00:00Z sh               # 32
   _t_req slack 1 2026-11-20T00:00:00Z slack            # 16
   _t_req slack 2 2026-11-21T00:00:00Z slack; _t_req github 2 2026-11-21T00:00:00Z github   # 20
   _t_req github 3 2026-11-19T00:00:00Z github; _t_req team 3 2026-11-19T00:00:00Z team; _t_req slack 3 2026-11-22T00:00:00Z linear   # 9
@@ -274,7 +275,7 @@ check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0
   done
   lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
   local -a keys=("${(@)${(@)lines[3,-1]%%$'\t'*}##*/}")
-  check "req score order" "${(j:,:)keys}" "2,1,3,7,4,6,5"
+  check "req score order" "${(j:,:)keys}" "8,2,1,3,7,4,6,5"
   rm -rf "$ZSE_REQ_DIR"
   unfunction _t_req
 }
@@ -404,7 +405,8 @@ check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o
 plain=${${lines[6]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "linear icon"       "${plain[(w)1]}"                  $'\U000f0c0d'
 check "linear author"     "${plain[(w)4]}"                  "katia"
-check "slack icon"        "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)1]}" $''
+check "sh icon"           "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)1]}" $'\U000f078f'
+check "slack icon"        "${${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)1]}" $'\uf198'
 plain=${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "slack reviewed"    "${plain##*reviewed }"            "$(_z_age 2026-11-26T12:00:00Z) ago"
 check "slack preview via" "$(_z_pick_preview https://github.com/o/r4/pull/4 | head -n 1)" "@ · Ann · 2026-11-25 10:00: review please <@U1|me> https://github.com/o/r4/pull/4"
@@ -413,7 +415,7 @@ claude() { _t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.query
 _z_req_fetch slack
 check "slack keeps old"   "$(${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/slack.json")" 4
 check "slack why"         "$(<$ZSE_REQ_DIR/slack.why)" "missing searches: to:me "
-check "shifts once a day" "$(wc -l <"$ZSE_REQ_DIR/shift-calls" | tr -d ' ')" 1
+check "shifts cached"     "$(wc -l <"$ZSE_REQ_DIR/shift-calls" | tr -d ' ')" 1
 claude() { print ERROR; }
 _z_req_fetch slack
 check "slack error"       "$([[ -r $ZSE_REQ_DIR/slack.error ]] && ${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/slack.json")" 4
