@@ -436,6 +436,58 @@ rm -f "$ZSE_STATE_DIR/rev-r13-13-x"
 unfunction gh
 rm -rf "$ZSE_REQ_DIR" "$ZSE_STATE_DIR/rev-r3-3-x"
 unfunction claude
+# Worktree safety, conversation file and kill guards
+() {
+  local t=$(mktemp -d) wt
+  git -c init.defaultBranch=main init -q --bare "$t/remote.git"
+  git -c init.defaultBranch=main init -q "$t/repo"
+  cd -q "$t/repo"
+  git config user.email t@t; git config user.name t; git config commit.gpgsign false
+  git commit -q --allow-empty -m base
+  git remote add origin "$t/remote.git"; git push -q origin main 2>/dev/null
+  git fetch -q origin
+  wt="$t/repo/.claude/worktrees/T-1"
+  git worktree add -q -b u/T-1 "$wt" origin/main 2>/dev/null
+  check "wt safe clean"     "$(_z_worktree_safe "$wt" && print ok)" ok
+  : >"$wt/new"
+  check "wt dirty"          "$(_z_worktree_safe "$wt")" "it has uncommitted changes"
+  check "wt dirty review"   "$(_z_worktree_safe "$wt" --review)" "it has uncommitted changes"
+  (cd -q "$wt" && git add new && git -c commit.gpgsign=false commit -q -m one)
+  ZSE_GH=false
+  check "wt local commit"   "$(_z_worktree_safe "$wt")" "it has 1 commit on no remote branch"
+  check "wt review commit"  "$(_z_worktree_safe "$wt" --review && print ok)" ok
+  local head=$(git -C "$wt" rev-parse HEAD)
+  gh_merged() { print -r -- "$head"; }
+  ZSE_GH=gh_merged
+  check "wt squash merged"  "$(_z_worktree_safe "$wt" && print ok)" ok
+  ZSE_GH=false
+  (cd -q "$wt" && git push -q origin u/T-1 2>/dev/null)
+  check "wt pushed"         "$(_z_worktree_safe "$wt" && print ok)" ok
+  unset ZSE_GH; unfunction gh_merged
+  cd -q /
+  rm -rf "$t"
+}
+
+() {
+  local CLAUDE_CONFIG_DIR=$(mktemp -d) id f
+  _z_reg_write conv-a code /tmp/conv-a ""
+  id=$(_z_conv_id conv-a /tmp/conv-a)
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects/-tmp-conv-a/$id" "$CLAUDE_CONFIG_DIR/projects/-tmp-other"
+  : >"$CLAUDE_CONFIG_DIR/projects/-tmp-conv-a/$id.jsonl"
+  : >"$CLAUDE_CONFIG_DIR/projects/-tmp-other/keep.jsonl"
+  f=$(_z_conv_file conv-a)
+  check "conv file"         "$f" "$CLAUDE_CONFIG_DIR/projects/-tmp-conv-a/$id.jsonl"
+  _z_conv_remove "$f" >/dev/null
+  check "conv removed"      "$([[ -e $CLAUDE_CONFIG_DIR/projects/-tmp-conv-a ]] && print left || print gone)" gone
+  check "conv other kept"   "$([[ -e $CLAUDE_CONFIG_DIR/projects/-tmp-other/keep.jsonl ]] && print kept)" kept
+  check "conv none"         "$(_z_conv_file conv-a)" ""
+  check "kill current"      "$(ZELLIJ_SESSION_NAME=conv-a _zse_kill --yes-safe conv-a 2>&1)" "zse: 'conv-a' is the current session — not killed."
+  claude() { print -r -- '[{"name":"conv-a","kind":"interactive","status":"busy"}]'; }
+  check "kill active"       "$(ZELLIJ_SESSION_NAME=x _zse_kill --yes-safe conv-a 2>&1)" "zse: 'conv-a' is active (busy) — not killed."
+  unfunction claude
+  rm -rf "$CLAUDE_CONFIG_DIR" "$ZSE_STATE_DIR/conv-a"
+}
+
 rm -rf "$ZSE_STATE_DIR"
 
 print

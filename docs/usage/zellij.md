@@ -272,7 +272,7 @@ zse ls                                      list registered and running sessions
 zse pick                                    pick a session with fzf (Ctrl Space)
 zse color [--all | NAME]                    set Claude's colour in running sessions
 zse stop [NAME | --all [--force]]           stop a session, keep it registered
-zse kill [NAME]                             end a session and clean up
+zse kill [--yes-safe] [NAME]                end a session and clean up
 zse restore [NAME...]                       start stopped sessions in the background
 zse restart --all | NAME...                 stop running sessions, start them again
 zse switch NAME                             switch to NAME (start it if stopped)
@@ -368,8 +368,10 @@ sessions: stop them with `zse stop --all` before you change it, and run
   0x96f). The list cycles: down on the last row goes to the first, up on
   the first to the last; the cursor skips the separators. Enter switches
   (`zse switch`: a stopped session starts first; Enter on a separator does
-  nothing), `Ctrl-R` reloads, the preview shows the registry keys and the
-  worktree.
+  nothing), `Ctrl-R` reloads, `Ctrl-X` kills the session on the row (one
+  confirmation line lists what goes, for example `kill tkt-SEC-3045-…:
+  session, worktree, conversation (2.1M)? [y/N]`; then `zse kill
+  --yes-safe`), the preview shows the registry keys and the worktree.
   - Activity: `●` busy, `◐` waiting for you (a permission prompt or a
     question), `○` idle, `·` no Claude or unknown. It comes from
     `claude agents --json` (about 0.2 s), which lists every running Claude
@@ -450,15 +452,28 @@ look different. The shade shows in:
   sends `/color <c>` as the first prompt of a new conversation; a layout's
   own first prompt (review, review-doc, explore) follows once the pane
   shows "Session color set to". `--resume` keeps the colour.
-- **`zse kill [NAME]`** — end the session. If the repo of its start
-  directory has a `.claude/worktrees/<name>` worktree (review sessions:
-  `pr-<n>`), it asks to remove it; it refuses when the worktree has
-  uncommitted or unpushed changes. On removal it unlocks, removes, prunes,
-  and deletes Claude's default `worktree-<name>` branch (a
-  `$ZSE_BRANCH_USER/<name>` branch stays). Then it removes the AWS
-  side-car, the welcome sentinel and the registry entry, and deletes the
-  Zellij session (`zellij delete-session --force`). Default NAME: the
-  current session.
+- **`zse kill [--yes-safe] [NAME]`** — end the session. It asks first,
+  then removes:
+  - the `.claude/worktrees/<name>` worktree of the start directory's repo
+    (review sessions: `pr-<n>`), only when removing it loses no work: no
+    uncommitted changes, and no commits that are on no remote branch (a
+    squash-merged PR whose branch is gone counts as safe when its merged
+    head is the worktree's HEAD; review worktrees: only the uncommitted
+    check). Otherwise it keeps the worktree, says why and goes on. On
+    removal it unlocks, removes, prunes, and deletes Claude's default
+    `worktree-<name>` branch (a `$ZSE_BRANCH_USER/<name>` branch stays). A
+    worktree that another registered session uses stays.
+  - the session's own Claude conversation
+    (`~/.claude/projects/*/<conversation id>.jsonl`, its sub-agent folder,
+    and the project folder when it is then empty). Other conversations
+    stay; Claude Code removes them after `cleanupPeriodDays` (30).
+  - the AWS side-car, the welcome sentinel, the review state and the
+    registry entry, and the Zellij session (`zellij delete-session
+    --force`, before the worktree and the transcript go).
+
+  `--yes-safe` does not ask (the picker's `Ctrl-X` asks first), and refuses
+  the current session and a busy or waiting session or one with running
+  agents. Default NAME: the current session.
 - **`zse restore [NAME...]`** — start the given (default: all) registered,
   stopped sessions in the background (`zellij attach --create-background`).
   It skips orphans, and sessions with an AWS profile (`assume` needs the
