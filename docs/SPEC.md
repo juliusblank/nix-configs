@@ -89,6 +89,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 49 | zse: stale sessions, kill from the picker, conversation cleanup | Done — PR 1 (`zse kill` worktree guard and conversation cleanup, `--yes-safe`, `Ctrl-x`) in #248; PR 2 (stale rules, display) in #249. Spec in *zse: stale sessions and kill from the picker* below. `zse pick` marks sessions whose work is done (PR merged / closed or approved with nothing new, ticket or project done) with strikethrough and a reason, and `Ctrl-x` kills the selected session; `zse kill` also removes the session's own Claude conversation and only removes a worktree that is safe to remove. `Alt-x` (kill all stale sessions) is dropped: one `Ctrl-x` per session is enough for now. |
 | 50 | zse: SH requests as a source of their own | Done — SH requests (`#team-platform` in your shift) get their own group `sh`, icon (siren) and the highest weight (32), so that they are easy to see in the requests view; the shifts are read at most once an hour, not once a day. Spec in *zse: review requests in the picker* below. |
 | 51 | zse: colors in the requests view | Done — icon colors per source, a color bar per priority tier, age colors for SH, counts per tier in the status line, bold titles for SH and DM/`@`. Spec in *zse: review requests in the picker* (*Colors*) below. |
+| 52 | zse: status icons, SH and stopped sessions in the sessions view | Planned — a status icon per row (PR, Linear issue, Linear project), the use-case icon in the section heading, SH review sessions with a red bar and first in *reviews*, the SH age colors, a stop icon and dim rows for stopped sessions, grey status icons for stale rows; muted icon colors for dimmed rows in the requests view. Spec in *zse: status icons and SH in the sessions view* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -256,6 +257,30 @@ Tools and config that EVERY host gets:
 - **serenity**: macOS Tahoe 26.7.2 (upgraded from 15.7.3 on 2026-11-09, with the full installer: `softwareupdate --fetch-full-installer --full-installer-version <v>`), Homebrew casks (GUI apps), personal SSH keys, personal AWS credentials, Firefox (multi-account-containers, open-url-in-container, onepassword-password-manager, granted), Google Chrome (Homebrew cask; Claude in Chrome extension via `programs.google-chrome.extensions`, enabled by hand once on first start), AusweisApp (Homebrew cask; the nixpkgs package is Linux-only; needs Rosetta 2; see *Security-relevant casks*), macOS updates installed by hand only (`system.defaults.SoftwareUpdate.AutomaticallyInstallMacOSUpdates = false`; security responses stay automatic) — upgrade after a backup and a rekordbox / driver compatibility check
 - **concinnity**: Work CLI tools, work SSH keys, work git identity override for repos under `~/github/taktile-org/`, `~/github/jbl-taktile/` (and legacy `~/work/`), company-managed GUI apps (not in nix). See host isolation section below.
 - **pi-moodpi**: NixOS system config, moodpi service definition
+
+### zse: status icons and SH in the sessions view (roadmap #52)
+
+**Goal:** the sessions view (`zse pick`) shows the state of each session's PR, ticket or project at a glance, and SH review sessions stand out as in the requests view.
+
+**Row layout:** `[activity or stop] [bar] [status icon] name … STATE AGE STATUS title`.
+
+- **Section heading:** the use-case icon moves from the rows to the heading, for example `✓ reviews ────`, `◆ tickets ────`.
+- **Status icon** (in place of the use-case icon; Nerd Font, colored):
+
+| Use case | Source | Icon and color |
+|---|---|---|
+| review | the PR state (`gh`, the stale cache) | open `U+F407` green · draft `U+F4DD` grey · merged `U+F419` violet · closed `U+F4DC` red |
+| ticket | the Linear issue state type (the stale cache, `lin`) | triage `U+F41B` orange · backlog `U+F4AA` grey · unstarted (Todo) `U+F4AA` white · started `U+F1396` yellow · completed `U+F05E0` violet · canceled `U+F015A` grey |
+| project | the Linear project status (the stale cache, `lin`) | planned / backlog `U+F4AA` grey · started `U+F1396` yellow · paused `U+F03E6` orange · completed `U+F05E0` violet · canceled `U+F015A` grey |
+| review-doc, explore, code, daily | — | the use-case icon stays (no status) |
+
+  An unknown state shows `·` in grey. The approval state of a review stays in the STATUS column (the badge).
+- **Linear projects:** the lookup by slug finds no project today (`lin=unknown` for every project session). The stale refresh resolves a project once with `list_projects` (query: the slug with spaces for `-`) and stores its ID in the registry (`lproj`) when exactly one project matches; later lookups use the ID. No match or more than one: the icon stays `·`.
+- **SH review sessions:** a review session whose PR is an SH request in your shift (in `~/.cache/zse/requests/slack.json`, group `sh`) gets the red `▌` bar (as in the requests view), sorts first in *reviews*, and its AGE is the age of the oldest SH request, yellow after 4 hours and red after 1 day. Other rows have no bar, and their AGE has no color (no background bar: it would hide fzf's cursor row).
+- **Stale rows** (strikethrough): the status icon is grey.
+- **Stopped sessions:** the activity column shows a stop icon (`U+F0667`, grey), and the whole row is dimmed.
+
+**Requests view:** dimmed rows show the source icons in muted colors (the same hue, darker) instead of no color; the GitHub icon gets a soft color (`#a8b8d8`) in all rows.
 
 ### Security-relevant casks (serenity)
 
