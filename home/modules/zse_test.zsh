@@ -537,6 +537,25 @@ unfunction claude
   rm -rf "$ZSE_STALE_DIR" "$XDG_CACHE_HOME" "$CLAUDE_CONFIG_DIR" "$ZSE_STATE_DIR"/{rev-s1,tkt-s2,proj-s3,code-s4}
 }
 
+# -r: resume an existing conversation
+() {
+  local CLAUDE_CONFIG_DIR=$(mktemp -d) id=11111111-2222-3333-4444-555555555555 d=$(mktemp -d)
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects/x"
+  print -r -- '{"type":"mode","cwd":null}' >"$CLAUDE_CONFIG_DIR/projects/x/$id.jsonl"
+  print -r -- "{\"type\":\"user\",\"cwd\":\"$d\"}" >>"$CLAUDE_CONFIG_DIR/projects/x/$id.jsonl"
+  claude() { print '[]'; }
+  check "resume bad id"     "$(_z_resume_check nope "$d" 2>&1)" "zse: 'nope' is not a Claude session ID (see /status in that session)."
+  check "resume no file"    "$(_z_resume_check ${id/1/9} "$d" 2>&1)" "zse: no transcript for conversation ${id/1/9}."
+  check "resume ok"         "$(_z_resume_check $id "$d" 2>&1 && print ok)" ok
+  check "resume other dir"  "$(_z_resume_check $id /tmp 2>&1)" "zse: conversation $id ran in $d, not in /tmp. Start the session there."
+  claude() { print -r -- "[{\"pid\":42,\"name\":\"x\",\"sessionId\":\"$id\"}]"; }
+  check "resume open"       "$(_z_resume_check $id "$d" 2>&1)" "zse: conversation $id is open in Claude pid 42 (x). Quit it first (/exit)."
+  unfunction claude
+  _z_reg_write r-exists code /tmp ""
+  check "resume existing"   "$(_zse_start -r $id r-exists 2>&1)" "zse: session 'r-exists' already exists; -r only works for a new session."
+  rm -rf "$CLAUDE_CONFIG_DIR" "$d" "$ZSE_STATE_DIR/r-exists"
+}
+
 # Only ever remove temporary directories.
 [[ $ZSE_STATE_DIR == ${TMPDIR:-/tmp}* || $ZSE_STATE_DIR == /tmp/* || $ZSE_STATE_DIR == /private/* ]] \
   && rm -rf "$ZSE_STATE_DIR"
