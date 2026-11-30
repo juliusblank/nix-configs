@@ -68,9 +68,16 @@ def outcome:
    | group_by([.wf, .name]) | map(max_by(.at))) as $ci
 | {
     title,
-    # The author's first name in lower case (the login without a name)
-    author: ((.author.name // "" | split(" ") | .[0] // "") as $f
-      | if $f != "" then $f else (.author.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | sub("-taktile$"; "") | sub("^taktile-"; "") | split("-")[0] | split(".")[0] | split("_")[0]) end | ascii_downcase),
+    # The author's first name, capitalised (the login without a name). A
+    # Claudius PR: the person who asked for it (the first assignee), with a
+    # robot: "🤖 Matei"; no assignee: "🤖 Claudius".
+    author: (def first_name: ((.name // "" | split(" ") | .[0] // "") as $f
+               | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | sub("-taktile$"; "") | sub("^taktile-"; "") | split("-")[0] | split(".")[0] | split("_")[0]) end
+               | ascii_downcase | (.[0:1] | ascii_upcase) + .[1:]);
+      if (.author.login // "") | test("taktile-claudius")
+      then "🤖 " + ((.assignees // [])[0] // {login: "claudius"} | first_name)
+      else (.author | first_name) end),
+    bot: ((.author.login // "") | test("taktile-claudius")),
     state, draft: .isDraft, decision: (.reviewDecision // ""), mergeable: (.mergeable // ""),
     branch: .headRefName, base_branch: (.baseRefName // ""), head: (.headRefOid[0:7]),
     ticket: ([(.headRefName // "" | tickets), (.title // "" | tickets), (.body // "" | tickets)] | map(first // empty) | first),
