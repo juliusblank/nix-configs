@@ -364,7 +364,8 @@ old_iso=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 9 * 86400)))
 claude() {
   if [[ $* == *schedule_show* ]]; then
     print -r -- x >>"$ZSE_REQ_DIR/shift-calls"
-    print -r -- '{"me":"U1","shifts":[{"user_id":"U1","start_at":"2026-11-24T00:00:00Z","end_at":"2026-11-25T00:00:00Z"},{"user_id":"U2","start_at":"2026-11-25T00:00:00Z","end_at":"2026-11-26T00:00:00Z"}]}'
+    print -r -- "$*" >"$ZSE_REQ_DIR/shift-prompt"
+    print -r -- '{"me":"U1","shifts":[{"user_id":"U1","start_at":"2026-11-24T00:00:04Z","end_at":"2026-11-25T00:00:00Z"},{"user_id":"U1","start_at":"2026-11-24T00:00:00Z","end_at":"2026-11-24T00:00:04Z"},{"user_id":"U1","start_at":"2026-11-24T00:00:04Z","end_at":"2026-11-25T00:00:00Z"},{"user_id":"U2","start_at":"2026-11-25T00:00:00Z","end_at":"2026-11-26T00:00:00Z"}]}'
     return
   fi
   print -r -- "$*" >"$ZSE_REQ_DIR/prompt"
@@ -398,6 +399,7 @@ rm -f "$ZSE_REQ_DIR"/*.json(N) "$ZSE_REQ_DIR"/*.error(N)
 _z_req_fetch slack
 check "slack urls"        "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/slack.json")" "https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10,https://github.com/o/r4/pull/4,https://github.com/o/r8/pull/8"
 check "slack shifts"      "$(${ZSE_JQ:-jq} -c . "$ZSE_REQ_DIR/shifts.json")" '[{"start":"2026-11-24T00:00:00","end":"2026-11-25T00:00:00"}]'
+check "shifts current"    "$([[ $(<$ZSE_REQ_DIR/shift-prompt) == *current_shifts* ]] && print 1)" 1
 check "slack window"      "$([[ $(<$ZSE_REQ_DIR/prompt) =~ 'after:([0-9-]+)' ]] && print $match[1])" "$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - 8 * 86400)))"
 check "slack last search" "$(( $(<$ZSE_REQ_DIR/last-slack-search) >= EPOCHSECONDS - 5 ))" 1
 lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
