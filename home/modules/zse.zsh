@@ -16,8 +16,8 @@
 # record of which sessions exist; each session is always (re)created from the
 # current layout file, and `zse-claude --own` resumes its own conversation.
 
-typeset -g ZSE_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions"
-typeset -g ZSE_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zse/sessions"
+typeset -g ZSE_STATE_DIR="${ZSE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions}"
+typeset -g ZSE_CACHE_DIR="${ZSE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/sessions}"
 # Repo short names for session names; filled by home/modules/zellij.nix
 # before this file is sourced.
 (( ${+ZSE_REPO_SHORT} )) || typeset -gA ZSE_REPO_SHORT
@@ -497,7 +497,7 @@ _z_cleanup_worktree() {
 # manager does not change the tint.
 typeset -g ZSE_TERM_BG=${ZSE_TERM_BG:-38;36;39}
 typeset -gi ZSE_TERM_TINT_PCT=${ZSE_TERM_TINT_PCT:-5}
-typeset -g ZSE_CLIENT_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zse/clients"
+typeset -g ZSE_CLIENT_DIR="${ZSE_CLIENT_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/clients}"
 
 # _z_mix NAME USE_CASE PCT — "r;g;b": PCT % of the session's shade colour
 # (shade 1 when none is stored yet) mixed into ZSE_TERM_BG; empty without a
@@ -882,7 +882,7 @@ _z_review_badge() {
 # reads ~/.cache/zse/stale/<name> only; _z_stale_refresh updates it in the
 # background (GitHub after ZSE_STALE_TTL_GH s, Linear after
 # ZSE_STALE_TTL_LIN s).
-typeset -g ZSE_STALE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zse/stale"
+typeset -g ZSE_STALE_DIR="${ZSE_STALE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/stale}"
 typeset -gi ZSE_IDLE_DAYS=${ZSE_IDLE_DAYS:-14}
 typeset -gi ZSE_STALE_TTL_GH=${ZSE_STALE_TTL_GH:-3600}
 typeset -gi ZSE_STALE_TTL_LIN=${ZSE_STALE_TTL_LIN:-21600}
@@ -1234,7 +1234,7 @@ _z_pick_preview() {
 # requests, reloads it through the fzf socket (`--listen-unsafe` on a
 # socket in that user-only directory). One lock directory per source stops
 # a second run while one runs.
-typeset -g ZSE_REQ_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests"
+typeset -g ZSE_REQ_DIR="${ZSE_REQ_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests}"
 typeset -ga ZSE_REQ_SOURCES=(github team rereview slack)
 typeset -gA ZSE_REQ_LABEL=(github 'requested from you' team 'platform-team' rereview 'new commits' slack 'Slack')
 typeset -gA ZSE_REQ_TAG=(github gh team team slack slack)
