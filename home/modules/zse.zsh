@@ -1395,11 +1395,13 @@ _z_req_fetch() {
 
 # The shift lookup (claude -p, Haiku, incident.io identity and schedule
 # tools only). Claude copies the raw shifts; zse picks yours with jq.
-typeset -g ZSE_REQ_SHIFT_PROMPT='Call the incident.io identity_show tool, then schedule_show with id SCHEDULE, from FROM, until UNTIL. Reply with one line of compact JSON and nothing else: {"me":"<user.id from identity_show>","shifts":[<every item of shifts and next_shifts as {"user_id":…,"start_at":…,"end_at":…}>]}. Copy the values exactly; do not filter or merge. If a tool fails, reply ERROR.'
+typeset -g ZSE_REQ_SHIFT_PROMPT='Call the incident.io identity_show tool, then schedule_show with id SCHEDULE, from FROM, until UNTIL. Reply with one line of compact JSON and nothing else: {"me":"<user.id from identity_show>","shifts":[<every item of current_shifts, shifts and next_shifts as {"user_id":…,"start_at":…,"end_at":…}>]}. Copy the values exactly; do not filter or merge. If a tool fails, reply ERROR.'
 
 # _z_req_shifts — your Platform Support shifts from ZSE_REQ_DAYS days ago
 # to tomorrow in shifts.json ([{start, end}]), looked up at most once an
-# hour (a swap made during the day shows up the same day).
+# hour (a swap made during the day shows up the same day). incident.io
+# gives the shift that runs now in current_shifts, and may split it, with a
+# short piece in shifts: zse joins shifts that touch or overlap.
 # Fails (and keeps the old file) when incident.io cannot be read.
 _z_req_shifts() {
   emulate -L zsh
@@ -1419,7 +1421,10 @@ _z_req_shifts() {
       --output-format text "$p" </dev/null 2>/dev/null
   ) || return 1
   json=$(print -r -- "$out" | ${ZSE_JQ:-jq} -Rc 'fromjson? | select(.me and .shifts)
-    | .me as $me | [.shifts[] | select(.user_id == $me) | {start: .start_at[0:19], end: .end_at[0:19]}]' | head -n 1)
+    | .me as $me | [.shifts[] | select(.user_id == $me) | {start: .start_at[0:19], end: .end_at[0:19]}]
+    | sort_by(.start)
+    | reduce .[] as $s ([]; if length > 0 and $s.start <= .[-1].end
+        then .[-1].end = ([.[-1].end, $s.end] | max) else . + [$s] end)' | head -n 1)
   [[ -n $json ]] || return 1
   print -r -- "$json" >"$f.tmp" && mv "$f.tmp" "$f"
 }
