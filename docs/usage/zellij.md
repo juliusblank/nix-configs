@@ -412,6 +412,10 @@ sessions: stop them with `zse stop --all` before you change it, and run
     review session for an SH request in your shift has a red `▌` bar,
     comes first in *reviews*, and shows the SH age (yellow after 4 hours,
     red after 1 day). A stopped session has a stop icon and is dimmed.
+  - **Speed:** the picker opens from cached data (the registry, the last
+    `claude agents` result, the stale and request caches) and reloads when
+    the background refresh is done; the activity column can lag by a
+    moment.
   - **Review requests (`Tab`):** a second view with your open review
     requests: PRs that request your review on GitHub (`gh`) and PRs that
     request the platform-team (`team`; no drafts, no PRs by Claudius or
@@ -432,7 +436,9 @@ sessions: stop them with `zse stop --all` before you change it, and run
     mention), Ⓛ (a review
     request in your Linear inbox), the GitHub icon (GitHub asks you), the
     clock icon (new commits since your review, no new request; only
-    without a review session), `#` (GitHub asks the platform-team). Rows
+    without a review session), `#` (GitHub asks the platform-team), the
+    robot (a Claudius PR that asks the platform-team, shown only when one of
+    `ZSE_REQ_BOT_OWNERS` is an assignee: the infra squad, Matei, Robin). Rows
     sort by a score, the sum of their sources' weights (SH 32, Slack 16,
     Linear and GitHub 4, new commits 2, team 1): SH requests come first,
     then every row with Slack before every row without it, and inside each level more sources come
