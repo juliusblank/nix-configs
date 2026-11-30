@@ -1,6 +1,36 @@
 # Changelog
 
 Generated from conventional commit messages via [git-cliff](https://github.com/orhun/git-cliff).
+## v2026.11.9 — 2026-11-30
+
+### Bug Fixes
+- **concinnity:** run `open` outside the Claude Code sandbox (#243)
+- **home:** zse reads the current SH shift from current_shifts (#50) (#253)
+- **home:** zse checks each SH message against the shifts before the merge (#50) (#254)
+
+### Chores
+- **changelog:** update CHANGELOG.md for v2026.11.8 (#240)
+
+### Documentation
+- **spec:** stacks and ticket groups in zse pick (#47) (#242)
+- **spec:** stale sessions and kill from the zse picker (#49) (#247)
+- **spec:** SH requests as a source of their own in the zse requests view (#251)
+- **spec:** colors in the zse requests view (#255)
+- **spec:** status icons, SH and stopped sessions in the zse sessions view (#258)
+- **spec:** fast zse pickers and Claudius PRs of my team (#260)
+- **spec:** zse sessions view layout with action icons and clear wording (#262)
+
+### Features
+- **home:** zse pick keeps stacked PRs and ticket groups together (#47) (#244)
+- **home:** zse makes the review worktree before claude starts (#241)
+- **home:** zse kill keeps unsafe worktrees, removes the conversation, Ctrl-X in the picker (#49) (#248)
+- **home:** zse pick marks stale sessions (#49) (#249)
+- **home:** zse -r resumes an existing Claude conversation (#250)
+- **home:** zse shows SH requests with a siren, first in the requests view (#50) (#252)
+- **home:** colors in the zse requests view (#51) (#256)
+- **home:** zse picker underlines the current row in its tier color (#257)
+- **home:** zse sessions view shows status icons, SH sessions and stopped sessions (#52) (#259)
+- **home:** fast zse pickers and Claudius PRs of my team (#53) (#261)
 ## v2026.11.8 — 2026-11-27
 
 ### Bug Fixes
