@@ -88,6 +88,14 @@ in
     # Default signing key for commits on this host — personal SSH key served by the
     # 1Password agent (Private vault). Matches the first entry in `personalAllowedSigners`.
     git.signing.key = "key::ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6QO1pTcyRnhLUEBfx//MDIsM+APRr/Lniw/vXwzBWS";
+
+    # Volumio player in the living room (Raspberry Pi 4 + Allo DigiOne). Reached via
+    # mDNS: the Fritz!Box DNS also keeps a stale DHCP lease for the same name.
+    # Key auth via the 1Password agent (IdentityAgent from home/darwin.nix).
+    ssh.settings.volumio = {
+      HostName = "wohnzimmer-soundbox.local";
+      User = "volumio";
+    };
   };
 
   custom = {
