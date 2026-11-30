@@ -245,8 +245,11 @@ lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
 check "req keys"          "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r2/pull/2,https://github.com/o/r1/pull/1,rev-r3-3-x"
 plain=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
 hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "req icons"         "${plain[(w)1]} ${plain[(w)2]}"   $'\uf09b #'
-check "req author column" "${plain[(w)5]}"                  "bot"
+check "req icons"         "${plain[(w)1]} ${plain[(w)2]} ${plain[(w)3]}" $'▌ \uf09b #'
+check "req author column" "${plain[(w)6]}"                  "bot"
+check "req bar direct"    "$([[ ${lines[3]} == *"$(_z_hex_fg d7d787)▌"* ]] && print 1)" 1
+check "req team grey"     "$([[ ${lines[3]} == *"$(_z_hex_fg 808080)#"* ]] && print 1)" 1
+check "req dim no colour" "$([[ ${lines[5]} == *$'\e[38;2'* ]] || print 1)" 1
 check "req header align"  "${#${hdr%%PR *}} ${#${hdr%%AUTHOR*}}" "${#${plain%%r2#2*}} ${#${plain%%bot *}}"
 check "req session note"  "${${lines[5]//$'\e'\[[0-9;]#m/}#* → }" "rev-r3-3-x (Enter switches)"
 locks=($ZSE_REQ_DIR/*.lock(N))
@@ -254,7 +257,7 @@ check "req no lock left"  "${#locks}" 0
 ZSE_REQ_QUERY[github]='broken'
 _z_req_fetch github
 check "req error kept"    "$([[ -r $ZSE_REQ_DIR/github.error && -r $ZSE_REQ_DIR/github.json ]] && print 1)" 1
-check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${$(<$ZSE_REQ_DIR/github.error)} · platform-team ✓ 0m · new commits — · Slack —"
+check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	2 direct │ requested from you ✗ failed ${$(<$ZSE_REQ_DIR/github.error)} · platform-team ✓ 0m · new commits — · Slack —"
 # Score: the sum of the source weights, highest first, then oldest first
 () {
   local ZSE_REQ_DIR=$(mktemp -d) n src
@@ -332,8 +335,11 @@ _t_search() {
   _t_call mcp__claude_ai_Slack__slack_search_public_and_private "$input" \
     "$(${ZSE_JQ:-jq} -nc --arg r "$body" --arg p "$pag" '{results: $r, pagination_info: $p}')"
 }
+# The fixtures have fixed dates (from 2026-11-23): the window reaches back
+# to the day before them, however late the tests run.
+ZSE_REQ_DAYS=$(( (EPOCHSECONDS - $(TZ=UTC strftime -r '%Y-%m-%d' 2026-11-22)) / 86400 + 1 ))
 _t_stream() {
-  local end='End of results - No more pages available.' w="after:$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - 8 * 86400)))"
+  local end='End of results - No more pages available.' w="after:$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - (ZSE_REQ_DAYS + 1) * 86400)))"
   _t_call mcp__claude_ai_Slack__slack_read_user_profile '{}' $'User ID: U1\nUsername: me'
   _t_search "is:dm github.com/ pull $w" "" 'For the next page of results use cursor `C2`' \
     "$(_t_msg DM Theo U2 2026-11-26T10:00:00Z 'stamp? <https://github.com/o/r1/pull/1/files#diff|github.com/o/r1/pull/1/files>')" \
@@ -362,7 +368,7 @@ _t_stream() {
     {"type":"issueNewComment","title":"Eleven","subtitle":"Katia Recard commented","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null}],"hasNextPage":false}'
 }
 now_iso=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $EPOCHSECONDS)
-old_iso=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 9 * 86400)))
+old_iso=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - (ZSE_REQ_DAYS + 2) * 86400)))
 claude() {
   if [[ $* == *schedule_show* ]]; then
     print -r -- x >>"$ZSE_REQ_DIR/shift-calls"
@@ -404,15 +410,20 @@ check "slack urls"        "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_
 check "slack shifts"      "$(${ZSE_JQ:-jq} -c . "$ZSE_REQ_DIR/shifts.json")" '[{"start":"2026-11-24T00:00:00","end":"2026-11-25T00:00:00"}]'
 check "sh ping in shift"   "$(${ZSE_JQ:-jq} -r '.[] | select(.number == 12) | .at' "$ZSE_REQ_DIR/slack.json")" 2026-11-24T12:00:00Z
 check "shifts current"    "$([[ $(<$ZSE_REQ_DIR/shift-prompt) == *current_shifts* ]] && print 1)" 1
-check "slack window"      "$([[ $(<$ZSE_REQ_DIR/prompt) =~ 'after:([0-9-]+)' ]] && print $match[1])" "$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - 8 * 86400)))"
+check "slack window"      "$([[ $(<$ZSE_REQ_DIR/prompt) =~ 'after:([0-9-]+)' ]] && print $match[1])" "$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - (ZSE_REQ_DAYS + 1) * 86400)))"
 check "slack last search" "$(( $(<$ZSE_REQ_DIR/last-slack-search) >= EPOCHSECONDS - 5 ))" 1
 lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
 check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r8/pull/8,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10"
 plain=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "linear icon"       "${plain[(w)1]}"                  $'\U000f0c0d'
-check "linear author"     "${plain[(w)4]}"                  "katia"
-check "sh icon"           "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)1]}" $'\U000f078f'
-check "slack icon"        "${${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)1]}" $'\uf198'
+check "linear icon"       "${plain[(w)2]}"                  $'\U000f0c0d'
+check "linear author"     "${plain[(w)5]}"                  "katia"
+check "sh icon"           "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)2]}" $'\U000f078f'
+check "slack icon"        "${${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)2]}" $'\uf198'
+check "sh bar red"        "$([[ ${lines[3]} == *"$(_z_hex_fg ff5f5f)▌"* ]] && print 1)" 1
+check "sh age red"        "$([[ ${lines[3]} =~ $'\e\\[38;2;255;95;95m *[0-9]+d\e\\[39m' ]] && print 1)" 1
+check "sh title bold"     "$([[ ${lines[3]} == *$'\e[1m'Eight* ]] && print 1)" 1
+check "slack bar amber"   "$([[ ${lines[5]} == *"$(_z_hex_fg ffaf00)▌"* ]] && print 1)" 1
+check "req counts"        "${${${lines[2]#*$'\t'}//$'\e'\[[0-9;]#m/}%% │*}" "2 SH · 1 DM/@ · 1 direct"
 plain=${${lines[6]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "slack reviewed"    "${plain##*reviewed }"            "$(_z_age 2026-11-26T12:00:00Z) ago"
 check "slack preview via" "$(_z_pick_preview https://github.com/o/r4/pull/4 | head -n 1)" "@ · Ann · 2026-11-25 10:00: review please <@U1|me> https://github.com/o/r4/pull/4"
@@ -446,6 +457,7 @@ check "rereview no sess"  "${(j:,:)${lines[@]%%$'\t'*}}"  ",,https://github.com/
 rm -f "$ZSE_STATE_DIR/rev-r13-13-x"
 unfunction gh
 rm -rf "$ZSE_REQ_DIR" "$ZSE_STATE_DIR/rev-r3-3-x"
+ZSE_REQ_DAYS=7
 unfunction claude
 # Worktree safety, conversation file and kill guards
 () {
