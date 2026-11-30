@@ -1245,6 +1245,15 @@ typeset -gA ZSE_REQ_TAG=(github gh team team slack slack)
 # review" (a clock with an arrow) and SH requests in your shift (a siren).
 typeset -gA ZSE_REQ_ICON=(sh $'\U000f078f' slack $'\uf198' linear $'\U000f0c0d' github $'\uf09b' rereview $'\U000f02da' team '#')
 typeset -ga ZSE_REQ_RANK=(sh slack linear github rereview team)
+# Colours (truecolor, for a dark background): one per source icon (none:
+# the default colour), and one per tier for the bar in the first cell. A
+# row's tier is its source with the highest weight: sh, slack (DM/@),
+# direct (GitHub, Linear) or other (no bar).
+typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 rereview 5fd7d7 team 808080)
+typeset -gA ZSE_REQ_TIER_COLOR=(sh ff5f5f slack ffaf00 direct d7d787)
+typeset -gA ZSE_REQ_TIER_LABEL=(sh SH slack DM/@ direct direct other other)
+# The age of an SH request: yellow after 4 hours, red after 1 day.
+typeset -gi ZSE_REQ_SH_WARN=$((4 * 3600)) ZSE_REQ_SH_LATE=86400
 # The order of the rows: a row's score is the sum of the weights of its
 # sources, highest first. Each weight is larger than the sum of all lower
 # ones, so SH requests in your shift come first (the shift's duty), then
@@ -1694,7 +1703,8 @@ _z_req_lines() {
   weight=$(for src in ${(k)ZSE_REQ_WEIGHT}; do print -r -- "$src ${ZSE_REQ_WEIGHT[$src]}"; done \
     | ${ZSE_JQ:-jq} -Rsc 'split("\n") | map(select(. != "") | split(" ") | {key: .[0], value: (.[1] | tonumber)}) | from_entries')
   # Fields: g, url, repo, number, title, author, at, sources, tree, ticket,
-  # reviewed ("." for an empty tree / ticket: `read` joins empty fields).
+  # sh_at (the oldest SH request), reviewed ("." for an empty tree / ticket /
+  # sh_at: `read` joins empty fields).
   (($#files)) && rows=(${(f)"$(${ZSE_JQ:-jq} -rs --argjson order "$order" --argjson weight "$weight" "$ZSE_GROUP_JQ"'
       [.[][]] | group_by(.url)
       | map({url: .[0].url, repo: .[0].repo, number: .[0].number, title: .[0].title,
@@ -1702,11 +1712,13 @@ _z_req_lines() {
              head: (map(.head // empty) | first), base: (map(.base // empty) | first),
              ticket: (map(.ticket // empty) | first),
              reviewed: (map(.reviewed // empty) | max),
+             sh_at: (map(select((.group // .source) == "sh") | .at) | min),
              groups: (map(.group // .source) | unique | sort_by(. as $s | $order | index($s)))})
       | map(. + {g: (0 - ([.groups[] | $weight[.] // 0] | add))})
       | pr_groups[]
       | [.g, .url, .repo, .number, (.title | gsub("\t"; " ")), .author, .at, (.groups | join(",")),
          (if .tree == "" then "." else .tree end), (if .tshow == "" then "." else .tshow end),
+         (.sh_at // "."),
          (if .reviewed != null and .reviewed > .at then .reviewed else "" end)] | @tsv
     ' $files 2>/dev/null)"})
   # The VIA column fits the row with the most sources.
@@ -1724,26 +1736,16 @@ _z_req_lines() {
   local tcol=""
   ((tw)) && tcol=" ${(r:tw:: :):-TICKET}"
   ((tw && tw < 6)) && tw=6
-  # Column header (fzf --header-lines=1), then the status line.
-  print -r -- "	${e}[2m  ${(r:iconw:: :):-VIA} $(printf '%-16s %4s  %-14s' PR AGE AUTHOR)${tcol:+ ${(r:tw:: :):-TICKET}}  TITLE${e}[22m"
-  print -r -- "	${e}[2m${(j: · :)st}${e}[22m"
-
-  local gi head plain repo num title author at key note age reviewed icons tree ticket
-  local -a srcs
+  local gi head plain repo num title author at key note age reviewed icons tree ticket sh_at
+  local tier bar agec fg
+  local -a srcs out
+  local -A count
   for line in $rows; do
-    IFS=$'\t' read -r gi u repo num title author at srcs tree ticket reviewed <<<"$line"
+    IFS=$'\t' read -r gi u repo num title author at srcs tree ticket sh_at reviewed <<<"$line"
     [[ $tree == . ]] && tree=""
     [[ $ticket == . ]] && ticket=""
-    age=$(_z_age "$at")
-    # Each icon is one cell (Nerd Font Mono); zsh counts the Nerd Font ones
-    # as zero, so pad by the number of icons.
-    icons="" srcs=(${(s:,:)srcs})
-    for src in $srcs; do icons+="${ZSE_REQ_ICON[$src]:-?} "; done
-    # First part of the login: katia-recard-taktile → katia
-    author=${${${author%-taktile}#taktile-}%%[-._]*}
-    head="  ${icons}${(l:iconw - 2 * $#srcs:: :)} $(printf '%-16s %4s  %-14s' "$(_z_repo_short "${repo#*/}")#$num" "$age" "${author[1,14]}")"
-    ((tw)) && head+=" ${(r:tw:: :)ticket}"
-    title="$tree$title"
+    [[ $sh_at == . ]] && sh_at=""
+    srcs=(${(s:,:)srcs})
     key=$u note=""
     # New commits alone (no request) only count without a review session.
     [[ $srcs == rereview && -n ${sess[$u]:-} ]] && continue
@@ -1753,17 +1755,74 @@ _z_req_lines() {
     elif [[ -n $reviewed ]]; then
       note="  reviewed $(_z_age "$reviewed") ago"
     fi
+    # The tier: the source with the highest weight (srcs come in rank order).
+    case $srcs[1] in
+      sh|slack) tier=$srcs[1] ;;
+      linear|github) tier=direct ;;
+      *) tier=other ;;
+    esac
+    # A dimmed row (a note) gets no colours and does not count.
+    [[ -z $note ]] && ((count[$tier]++))
+    # An SH row shows the age of its oldest SH request (in your shift).
+    age=$(_z_age "${sh_at:-$at}") agec=""
+    if [[ -z $note && -n $sh_at ]]; then
+      local -i secs=$((EPOCHSECONDS - $(TZ=UTC strftime -r '%Y-%m-%dT%H:%M:%SZ' "$sh_at" 2>/dev/null || print $EPOCHSECONDS)))
+      ((secs > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((secs > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
+    fi
+    # Each icon is one cell (Nerd Font Mono); zsh counts the Nerd Font ones
+    # as zero, so pad by the number of icons.
+    icons=""
+    for src in $srcs; do
+      fg=${ZSE_REQ_COLOR[$src]:-}
+      if [[ -n $fg && -z $note ]]; then
+        icons+="$(_z_hex_fg $fg)${ZSE_REQ_ICON[$src]:-?}${e}[39m "
+      else
+        icons+="${ZSE_REQ_ICON[$src]:-?} "
+      fi
+    done
+    bar=" "
+    fg=${ZSE_REQ_TIER_COLOR[$tier]:-}
+    [[ -n $fg && -z $note ]] && bar="$(_z_hex_fg $fg)▌${e}[39m"
+    # First part of the login: katia-recard-taktile → katia
+    author=${${${author%-taktile}#taktile-}%%[-._]*}
+    head="$bar ${icons}${(l:iconw - 2 * $#srcs:: :)} $(printf '%-16s ' "$(_z_repo_short "${repo#*/}")#$num")"
+    if [[ -n $agec ]]; then
+      head+="$(_z_hex_fg $agec)$(printf '%4s' "$age")${e}[39m"
+    else
+      head+=$(printf '%4s' "$age")
+    fi
+    head+="  $(printf '%-14s' "${author[1,14]}")"
+    ((tw)) && head+=" ${(r:tw:: :)ticket}"
+    title="$tree$title"
     plain=${head//$e\[[0-9;]#m/}
     rest=$((width - ${(m)#plain} - ${(m)#note} - 2 - ${#${(M)srcs:#(sh|slack|linear|github|rereview)}}))
-    ((rest > 0)) && head+="  ${title[1,rest]}"
+    if ((rest > 0)); then
+      if [[ -z $note && ( $tier == sh || $tier == slack ) ]]; then
+        head+="  ${e}[1m${title[1,rest]}${e}[22m"
+      else
+        head+="  ${title[1,rest]}"
+      fi
+    fi
     head+=$note
     if [[ -n $note ]]; then
-      print -r -- "$key	${e}[2m${head//$e\[22m/}${e}[22m"
+      out+="$key	${e}[2m${head//$e\[22m/}${e}[22m"
     else
-      print -r -- "$key	$head"
+      out+="$key	$head"
     fi
   done
+  # Column header (fzf --header-lines=1), then the status line: the rows
+  # per tier (not dimmed), then the state of each source.
+  local -a cnt
+  for tier in sh slack direct other; do
+    ((${count[$tier]:-0})) && cnt+="${count[$tier]} ${ZSE_REQ_TIER_LABEL[$tier]}"
+  done
+  print -r -- "	${e}[2m  ${(r:iconw:: :):-VIA} $(printf '%-16s %4s  %-14s' PR AGE AUTHOR)${tcol:+ ${(r:tw:: :):-TICKET}}  TITLE${e}[22m"
+  print -r -- "	${e}[2m${(j: · :)cnt}${cnt:+ │ }${(j: · :)st}${e}[22m"
+  print -rl -- $out
 }
+
+# _z_hex_fg RRGGBB — the SGR sequence for a truecolor foreground.
+_z_hex_fg() { print -rn -- $'\e'"[38;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 
 # zse pick — fzf over all sessions (Ctrl Space in Zellij); Enter switches
 # (a stopped session is restored first), Ctrl-R reloads, Tab shows the

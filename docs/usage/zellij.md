@@ -429,6 +429,13 @@ sessions: stop them with `zse stop --all` before you change it, and run
     then every row with Slack before every row without it, and inside each level more sources come
     first (Slack + GitHub before Slack only). Equal scores: oldest first.
     Then repo and number, age, author (first part of the login), title.
+    Colors (rows that are not dimmed): each icon has a color (siren red,
+    Slack amber, Linear violet, clock cyan, `#` grey); the first cell is a
+    `▌` in the color of the row's tier (SH red, DM/`@` amber, GitHub or
+    Linear pale yellow; no bar for the others); in an SH row the age (of
+    the oldest SH request) is yellow after 4 hours and red after 1 day;
+    SH and DM/`@` rows have a bold title. The status line starts with the
+    number of rows per tier, for example `2 SH · 5 DM/@ · 3 direct`.
     PRs that belong together stay together (both views): a stack (a PR
     based on another listed PR's branch) shows as one block, base first,
     the PRs above it indented with `├` / `└`; PRs with the same ticket ID
