@@ -434,7 +434,9 @@ sessions: stop them with `zse stop --all` before you change it, and run
     `▌` in the color of the row's tier (SH red, DM/`@` amber, GitHub or
     Linear pale yellow; no bar for the others); in an SH row the age (of
     the oldest SH request) is yellow after 4 hours and red after 1 day;
-    SH and DM/`@` rows have a bold title. The status line starts with the
+    SH and DM/`@` rows have a bold title. A dimmed row keeps its bar in
+    grey. The current row is underlined, in a muted color of its tier
+    (grey for sessions and dimmed rows); the pointer is grey. The status line starts with the
     number of rows per tier, for example `2 SH · 5 DM/@ · 3 direct`.
     PRs that belong together stay together (both views): a stack (a PR
     based on another listed PR's branch) shows as one block, base first,

@@ -1174,7 +1174,7 @@ _z_pick_lines() {
       print -r -- "	${e}[38;5;${ZSE_COLOR[$g]:-245}m${label}${e}[0m"
       last=$gi
     fi
-    print -r -- "${line#*	}"
+    print -r -- "${${line#*	}/	/	$(_z_hex_ul ${ZSE_REQ_UL_COLOR[other]})}"
   done
 }
 
@@ -1251,6 +1251,9 @@ typeset -ga ZSE_REQ_RANK=(sh slack linear github rereview team)
 # direct (GitHub, Linear) or other (no bar).
 typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 rereview 5fd7d7 team 808080)
 typeset -gA ZSE_REQ_TIER_COLOR=(sh ff5f5f slack ffaf00 direct d7d787)
+# The underline of the current row (fzf underlines it; SGR 58 in the row
+# sets its colour): by tier, muted; grey for dimmed rows and sessions.
+typeset -gA ZSE_REQ_UL_COLOR=(sh d75f5f slack d7af5f direct afaf87 other 8a8a8a dim 6c6c6c)
 typeset -gA ZSE_REQ_TIER_LABEL=(sh SH slack DM/@ direct direct other other)
 # The age of an SH request: yellow after 4 hours, red after 1 day.
 typeset -gi ZSE_REQ_SH_WARN=$((4 * 3600)) ZSE_REQ_SH_LATE=86400
@@ -1782,7 +1785,9 @@ _z_req_lines() {
     done
     bar=" "
     fg=${ZSE_REQ_TIER_COLOR[$tier]:-}
-    [[ -n $fg && -z $note ]] && bar="$(_z_hex_fg $fg)▌${e}[39m"
+    # A dimmed row keeps its bar, in grey.
+    [[ -n $fg && -n $note ]] && fg=${ZSE_REQ_UL_COLOR[dim]}
+    [[ -n $fg ]] && bar="$(_z_hex_fg $fg)▌${e}[39m"
     # First part of the login: katia-recard-taktile → katia
     author=${${${author%-taktile}#taktile-}%%[-._]*}
     head="$bar ${icons}${(l:iconw - 2 * $#srcs:: :)} $(printf '%-16s ' "$(_z_repo_short "${repo#*/}")#$num")"
@@ -1805,9 +1810,9 @@ _z_req_lines() {
     fi
     head+=$note
     if [[ -n $note ]]; then
-      out+="$key	${e}[2m${head//$e\[22m/}${e}[22m"
+      out+="$key	$(_z_hex_ul ${ZSE_REQ_UL_COLOR[dim]})${e}[2m${head//$e\[22m/}${e}[22m"
     else
-      out+="$key	$head"
+      out+="$key	$(_z_hex_ul ${ZSE_REQ_UL_COLOR[$tier]})$head"
     fi
   done
   # Column header (fzf --header-lines=1), then the status line: the rows
@@ -1820,6 +1825,9 @@ _z_req_lines() {
   print -r -- "	${e}[2m${(j: · :)cnt}${cnt:+ │ }${(j: · :)st}${e}[22m"
   print -rl -- $out
 }
+
+# _z_hex_ul RRGGBB — the SGR sequence for a truecolor underline colour.
+_z_hex_ul() { print -rn -- $'\e'"[58;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 
 # _z_hex_fg RRGGBB — the SGR sequence for a truecolor foreground.
 _z_hex_fg() { print -rn -- $'\e'"[38;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
@@ -1840,6 +1848,7 @@ _zse_pick() {
   (_z_stale_refresh) &>/dev/null &!
   choice=$(COLUMNS=${COLUMNS:-$(tput cols 2>/dev/null)} _z_pick_lines \
     | fzf --ansi --delimiter=$'\t' --with-nth=2.. --layout=reverse --cycle \
+    --color='fg+:underline,bg+:-1,pointer:#8a8a8a' \
     --listen-unsafe="$ZSE_FZF_SOCK" --track --id-nth=1 --header-lines=1 \
     --header="$(_z_pick_header)" \
     --preview="zsh -c 'source \"\$ZSE_SOURCE\"; _z_pick_preview \"\$1\"' zse {1}" \
