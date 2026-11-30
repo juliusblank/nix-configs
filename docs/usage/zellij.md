@@ -266,7 +266,7 @@ repo, so the layout does nothing elsewhere (work repos are not affected).
 ## CLI — `zse`
 
 ```
-zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [NAME]
+zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [-r ID] [NAME]
                                             start NAME, or attach if it runs
 zse ls                                      list registered and running sessions
 zse pick                                    pick a session with fzf (Ctrl Space)
@@ -338,6 +338,14 @@ sessions: stop them with `zse stop --all` before you change it, and run
     `zse` switches to it (not with `-a`: start those outside Zellij).
   - An old EXITED session from before serialization was turned off is
     deleted first, so it does not come back with its old layout.
+  - `-r ID` (new sessions only): the session resumes the existing Claude
+    conversation ID (from `/status`, or `sessionId` in `claude agents
+    --json`) instead of starting its own; zse stores it as `conv`. The
+    conversation must have run in the session's start directory
+    (`claude --resume` only finds conversations of the current directory;
+    ticket / explore: the worktree), and no running Claude may have it
+    open: quit it first. Example: `cd ~/github/taktile-org/taktile-infra
+    && zse -t platform-shifts -r a669660c-… platform-shifts`.
 - **`zse ls`** — every registered session with use case, state, activity
   (running sessions), AWS flag and start directory. States: `running`, `stopped`, `orphan` (start
   directory is gone; `zse kill` it), plus `untracked` (a live Zellij

@@ -1799,8 +1799,10 @@ _zse_pick() {
 _zse_help() {
   cat <<'EOF'
 usage:
-  zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [NAME]
-                                             start NAME, or attach if it runs
+  zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [-r ID] [NAME]
+                                             start NAME, or attach if it runs;
+                                             -r: a new session resumes Claude
+                                             conversation ID
   zse ls                                     list registered and running sessions
   zse pick                                   pick a session with fzf (Ctrl Space)
   zse color [--all | NAME]                   set Claude's colour in running sessions
@@ -1822,6 +1824,9 @@ usage:
   HINT       up to 3 short words in the name. Without -t, zse suggests one
              from the ticket / PR title (Claude, Haiku) and lets you edit it;
              -t '' means no hint.
+  ID         a Claude session ID (/status). It must have run in the session's
+             start directory (ticket / explore: the worktree) and no Claude
+             may have it open.
 
   names      ticket tkt-<ID>-<hint>        review  rev-<repo>-<n>-<hint>
              project proj-<slug>           review-doc doc-<title>-<id8> / doc-<repo>-<n>
@@ -1868,7 +1873,37 @@ usage:
 EOF
 }
 
-# zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [NAME] — start or attach.
+# _z_resume_check ID DIR — true when Claude conversation ID can be resumed
+# by a session whose claude starts in DIR: its transcript exists, it ran in
+# DIR (`claude --resume` only finds conversations of the current directory)
+# and no running Claude uses it. Prints why not.
+_z_resume_check() {
+  emulate -L zsh
+  setopt extended_glob
+  local id=$1 dir=$2 cwd pid
+  if [[ $id != [0-9a-f](#c8)-[0-9a-f](#c4)-[0-9a-f](#c4)-[0-9a-f](#c4)-[0-9a-f](#c12) ]]; then
+    print -u2 -r "zse: '$id' is not a Claude session ID (see /status in that session)."
+    return 1
+  fi
+  local -a f=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl(N))
+  if ((! ${#f})); then
+    print -u2 -r "zse: no transcript for conversation $id."
+    return 1
+  fi
+  cwd=$(${ZSE_JQ:-jq} -r 'select(.cwd != null) | .cwd' "$f[1]" 2>/dev/null | head -n 1)
+  if [[ -n $cwd && ${cwd:A} != ${dir:A} ]]; then
+    print -u2 -r "zse: conversation $id ran in $cwd, not in $dir. Start the session there."
+    return 1
+  fi
+  pid=$(${ZSE_TIMEOUT:-timeout} 5 claude agents --json 2>/dev/null \
+    | ${ZSE_JQ:-jq} -r --arg id "$id" '.[] | select(.sessionId == $id) | "\(.pid) (\(.name // "no name"))"' 2>/dev/null | head -n 1)
+  if [[ -n $pid ]]; then
+    print -u2 -r "zse: conversation $id is open in Claude pid $pid. Quit it first (/exit)."
+    return 1
+  fi
+}
+
+# zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [-r ID] [NAME] — start or attach.
 #
 # An existing session wins (`_z_resolve`: its name, a ticket ID, a project /
 # explore slug; for a PR URL the session of that PR). A new session gets a
@@ -1880,10 +1915,12 @@ EOF
 #   explore     exp-<slug>
 # In a terminal zse shows the title and lets you edit the hint first;
 # -t HINT skips Claude and the prompt (-t '' = no hint).
+# -r ID makes a new session resume an existing Claude conversation
+# (_z_resume_check; stored as `conv`) instead of starting its own.
 _zse_start() {
   emulate -L zsh
   local -A opts
-  zparseopts -D -E -A opts l: a: t: || return 1
+  zparseopts -D -E -A opts l: a: t: r: || return 1
   # `name` may be inherited from a parent nix devShell (`name=nix-shell-env`);
   # `local` makes it function-scoped and the assignment reads $1 first.
   local name
@@ -2000,6 +2037,12 @@ _zse_start() {
     fi
   fi
 
+  local resume=${opts[-r]:-}
+  if [[ -n $resume ]] && { _z_reg_get "$name" use_case >/dev/null 2>&1 || [[ $(_z_session_state "$name") != none ]]; }; then
+    print -u2 -r "zse: session '$name' already exists; -r only works for a new session."
+    return 1
+  fi
+
   if [[ $(_z_session_state "$name") == live ]]; then
     if [[ -n ${opts[-a]:-} ]]; then
       local running
@@ -2038,6 +2081,13 @@ _zse_start() {
       explore) _z_branch_worktree "$root" "$wt" "explore/$wt" || return 1 ;;
       review) _z_review_worktree "$root" "$wt" "${meta[pr]:-}" ;;
     esac
+  fi
+
+  if [[ -n $resume ]]; then
+    local cwd=$dir
+    [[ $use_case == (ticket|explore) && -n $root ]] && cwd="$root/.claude/worktrees/$wt"
+    _z_resume_check "$resume" "$cwd" || return 1
+    meta[conv]=$resume
   fi
 
   # The panes read the name keys at start (`zse-meta`): register them first.
