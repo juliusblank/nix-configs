@@ -402,7 +402,16 @@ sessions: stop them with `zse stop --all` before you change it, and run
     count as its agents. No Claude Code hooks: a crashed session cannot
     stay "busy".
   - Icons (display only, never in the name): ticket `◆`, project `▲`,
-    review `✓`, review-doc `¶`, explore `✦`, code `›`, daily `☀`.
+    review `✓`, review-doc `¶`, explore `✦`, code `›`, daily `☀`, in the
+    section headings. Review, ticket and project rows show a status icon
+    instead: the PR state (open green, draft grey, merged violet, closed
+    red), the Linear issue state (triage orange, backlog grey, todo white,
+    in progress yellow, done violet, canceled grey) or the Linear project
+    status (planned grey, in progress yellow, paused orange, completed
+    violet, canceled grey); `·` when unknown, grey on a stale row. A
+    review session for an SH request in your shift has a red `▌` bar,
+    comes first in *reviews*, and shows the SH age (yellow after 4 hours,
+    red after 1 day). A stopped session has a stop icon and is dimmed.
   - **Review requests (`Tab`):** a second view with your open review
     requests: PRs that request your review on GitHub (`gh`) and PRs that
     request the platform-team (`team`; no drafts, no PRs by Claudius or

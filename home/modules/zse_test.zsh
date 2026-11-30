@@ -168,13 +168,13 @@ hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
 row=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "pick header"       "${hdr[1,11]}"                     "    SESSION"
 check "pick header align" "${#${hdr%%STATE*}}"               "${#${row%%running*}}"
-check "pick sep label"    "${${lines[2]#*$'\t'}//$'\e'\[[0-9;]#m/}" "tickets ${(l:72::─:)}"
+check "pick sep label"    "${${lines[2]#*$'\t'}//$'\e'\[[0-9;]#m/}" "◆ tickets ${(l:70::─:)}"
 plain=${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "pick row width"    "${(m)#plain}"                     80
+check "pick row width"    "$(_z_width "$plain")"               80
 # The state column starts at the same place for short and long names
 s1=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}; s1=${s1%%running*}
 s2=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}; s2=${s2%%running*}
-check "pick name column"  "${(m)#s1}"                        "${(m)#s2}"
+check "pick name column"  "$(_z_width "$s1")"                "$(_z_width "$s2")"
 unfunction zellij
 
 # Review states (the zse-ci state file)
@@ -249,7 +249,7 @@ check "req icons"         "${plain[(w)1]} ${plain[(w)2]} ${plain[(w)3]}" $'▌ \
 check "req author column" "${plain[(w)6]}"                  "bot"
 check "req bar direct"    "$([[ ${lines[3]} == *"$(_z_hex_fg d7d787)▌"* ]] && print 1)" 1
 check "req team grey"     "$([[ ${lines[3]} == *"$(_z_hex_fg 808080)#"* ]] && print 1)" 1
-check "req dim no colour" "$([[ ${lines[5]} == *$'\e[38;2'* ]] || print 1)" 1
+check "req dim muted"     "$([[ ${lines[5]} == *"$(_z_hex_fg $(_z_hex_mute 808080))#"* ]] && print 1)" 1
 check "req header align"  "${#${hdr%%PR *}} ${#${hdr%%AUTHOR*}}" "${#${plain%%r2#2*}} ${#${plain%%bot *}}"
 check "req session note"  "${${lines[5]//$'\e'\[[0-9;]#m/}#* → }" "rev-r3-3-x (Enter switches)"
 locks=($ZSE_REQ_DIR/*.lock(N))
@@ -540,21 +540,43 @@ unfunction claude
   # Refresh: stubbed GraphQL and Linear answers
   gh_stub() { print -r -- '{"data":{"p0":{"state":"CLOSED"}}}'; }
   local _t_claude_p=$functions[_z_claude_p]
-  _z_claude_p() { print -r -- $'issue T-2\tCompleted\nproject s3\tstarted'; }
+  _z_claude_p() { print -r -- "$2" >"$ZSE_STALE_DIR/lin-prompt"; print -r -- $'issue T-2\tCompleted\nproject s3\tstarted\tproj-uuid-1'; }
   ZSE_GH=gh_stub _z_stale_refresh
   check "refresh gh"        "$(_z_stale_get rev-s1 gh)" closed
   check "refresh issue"     "$(_z_stale_get tkt-s2 lin)" completed
   check "refresh project"   "$(_z_stale_get proj-s3 lin)" started
   check "refresh lock gone" "$([[ -e $ZSE_STALE_DIR/.lock ]] && print left)" ""
+  check "refresh lproj"     "$(_z_reg_get proj-s3 lproj)" proj-uuid-1
+  _z_stale_set proj-s3 lin_at 0
+  ZSE_GH=gh_stub _z_stale_refresh
+  check "refresh by id"     "$(grep -c '^project-id proj-uuid-1$' "$ZSE_STALE_DIR/lin-prompt")" 1
+  # Status icons
+  _z_reg_write rev-s5 review /tmp "" https://github.com/o/r/pull/5
+  _z_stale_set rev-s5 gh draft gh_at $EPOCHSECONDS
+  check "icon draft"        "$(_z_status_icon rev-s5 review)" "$(_z_hex_fg 8b949e)"$'\uf4dd\e[39m'
+  check "icon stale grey"   "$(_z_status_icon rev-s5 review 1)" $'\e[90m\uf4dd\e[39m'
+  check "icon ticket"       "$(_z_status_icon tkt-s2 ticket)" "$(_z_hex_fg 5e6ad2)"$'\U000f05e0\e[39m'
+  check "icon unknown"      "$(_z_status_icon tkt-x ticket)" $'\e[90m·\e[39m'
+  check "icon other"        "$(_z_status_icon code-s4 code || print none)" none
+  # SH review session: red bar, first in reviews
+  _z_stale_set rev-s5 gh open
+  local ZSE_REQ_DIR=$(mktemp -d)
+  print -r -- '[{"url":"https://github.com/o/r/pull/5","group":"sh","source":"sh","at":"2026-11-30T08:00:00Z"}]' >"$ZSE_REQ_DIR/slack.json"
   # Display: struck-through name, stale rows last in their group
   zellij() { :; }
   claude() { print '[]'; }
   local out=$(FZF_COLUMNS=100 _z_pick_lines)
-  check "struck through"    "$([[ $out == *$'\e[9;2m'tkt-s2$'\e[29;22m'* ]] && print yes)" yes
+  check "struck through"    "$([[ $out == *$'\e[9;2m'tkt-s2$'\e[29'* ]] && print yes)" yes
   check "status header"     "$([[ ${${(f)out}[1]} == *STATUS* ]] && print yes)" yes
+  local -a ol=("${(@f)out}")
+  check "sh first"          "${ol[3]%%$'\t'*}" rev-s5
+  check "sh bar"            "$([[ ${ol[3]} == *"$(_z_hex_fg ff5f5f)▌"* ]] && print yes)" yes
+  check "stopped icon dim"  "$([[ ${ol[3]} == *$'\e[2m'*$'\e[90m'$ZSE_STOP_ICON* ]] && print yes)" yes
+  plain=${${ol[2]#*$'\t'}//$'\e'\[[0-9;]#m/}
+  check "heading icon"      "${plain[1,9]}" "✓ reviews"
   unfunction gh_stub zellij claude
   functions[_z_claude_p]=$_t_claude_p
-  rm -rf "$ZSE_STALE_DIR" "$XDG_CACHE_HOME" "$CLAUDE_CONFIG_DIR" "$ZSE_STATE_DIR"/{rev-s1,tkt-s2,proj-s3,code-s4}
+  rm -rf "$ZSE_STALE_DIR" "$XDG_CACHE_HOME" "$CLAUDE_CONFIG_DIR" "$ZSE_REQ_DIR" "$ZSE_STATE_DIR"/{rev-s1,tkt-s2,proj-s3,code-s4,rev-s5}
 }
 
 # -r: resume an existing conversation

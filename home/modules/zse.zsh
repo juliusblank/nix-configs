@@ -86,6 +86,8 @@ _z_reg_write() {
 #   title, hint                     source title and the hint in the name
 #   conv                            Claude conversation ID (set by `zse migrate`;
 #                                   otherwise zse-claude derives it from the name)
+#   lproj                           Linear project ID of a project session (found
+#                                   once by the stale refresh)
 _z_reg_set() {
   local f rest
   f=$(_z_reg_file "$1")
@@ -735,6 +737,19 @@ typeset -gA ZSE_ICON=(ticket '◆' project '▲' review '✓' review-doc '¶' ex
 # teal, explore purple, code blue, daily grey.
 typeset -gA ZSE_COLOR=(ticket 178 project 208 review 70 review-doc 37 explore 134 code 69 code-resume 69 daily 245)
 typeset -gA ZSE_ACT_ICON=(busy '●' waiting '◐' idle '○' '?' '·')
+# Status icons (Nerd Font) and colours per state: a review's PR state, a
+# ticket's Linear issue state type, a project's Linear project status (the
+# stale cache: gh, lin). Other use cases keep their use-case icon.
+typeset -gA ZSE_STATUS_ICON=(
+  pr-open $'\uf407' pr-draft $'\uf4dd' pr-merged $'\uf419' pr-closed $'\uf4dc'
+  triage $'\uf41b' backlog $'\uf4aa' unstarted $'\uf4aa' planned $'\uf4aa'
+  started $'\U000f1396' paused $'\U000f03e6' completed $'\U000f05e0' canceled $'\U000f015a')
+typeset -gA ZSE_STATUS_COLOR=(
+  pr-open 3fb950 pr-draft 8b949e pr-merged a371f7 pr-closed f85149
+  triage f2994a backlog 8a8a8a unstarted e2e2e2 planned 8a8a8a
+  started f2c94c paused f2994a completed 5e6ad2 canceled 8a8a8a)
+# A stopped session: this icon in the activity column, the row dimmed.
+typeset -g ZSE_STOP_ICON=$'\U000f0667'
 
 # _z_color_type USE_CASE — the colour type: code-resume shares code.
 _z_color_type() { print -r -- "${${1:-code}/#code-resume/code}"; }
@@ -975,7 +990,7 @@ _z_stale_refresh() {
           review*)
             url=$(_z_reg_get "$n" url 2>/dev/null)
             if [[ $url == https://github.com/*/*/pull/<-> ]]; then
-              q+="p$i: resource(url: \"$url\") { ... on PullRequest { state } } "
+              q+="p$i: resource(url: \"$url\") { ... on PullRequest { state isDraft } } "
               alias_of[p$i]=$n
               ((i++))
             fi
@@ -999,7 +1014,13 @@ _z_stale_refresh() {
       if ((EPOCHSECONDS - ${at:-0} >= ZSE_STALE_TTL_LIN)); then
         case $uc in
           ticket) id=$(_z_reg_get "$n" ticket 2>/dev/null); [[ -n $id ]] && lin_in+=("issue $id") lin_of+=("$n") ;;
-          project) slug=$(_z_reg_get "$n" slug 2>/dev/null); [[ -n $slug ]] && lin_in+=("project $slug") lin_of+=("$n") ;;
+          project)
+            id=$(_z_reg_get "$n" lproj 2>/dev/null)
+            slug=$(_z_reg_get "$n" slug 2>/dev/null)
+            if [[ -n $id ]]; then lin_in+=("project-id $id") lin_of+=("$n")
+            elif [[ -n $slug ]]; then lin_in+=("project ${slug//-/ }") lin_of+=("$n")
+            fi
+            ;;
         esac
       fi
     done
@@ -1008,19 +1029,26 @@ _z_stale_refresh() {
         [[ -n ${alias_of[$k]:-} ]] && _z_stale_set "${alias_of[$k]}" gh "$v" gh_at "$EPOCHSECONDS"
       done < <(${ZSE_GH:-gh} api graphql -f query="query { $q}" 2>/dev/null | ${ZSE_JQ:-jq} -r '
         .data // {} | to_entries[] | select(.value != null)
-        | [.key, (if .value.state then (.value.state | ascii_downcase)
+        | [.key, (if .value.isDraft == true and .value.state == "OPEN" then "draft"
+                  elif .value.state then (.value.state | ascii_downcase)
                   elif (.value.pullRequests.totalCount // 0) > 0 then "merged" else "open" end)] | @tsv')
     fi
     if (($#lin_in)); then
       local answer
-      answer=$(_z_claude_p "mcp__claude_ai_Linear__get_issue mcp__claude_ai_Linear__get_project" \
-        "Look up each line below in Linear: \`issue <ID>\` with get_issue, \`project <name>\` with get_project (the name may be a slug: try it as the query). Reply with one line per input line, in the same order and nothing else: the input line, a tab, then the status type in lower case — for an issue its state type (triage, backlog, unstarted, started, completed, canceled), for a project its status (planned, started, paused, completed, canceled); unknown when you cannot read it.
+      answer=$(_z_claude_p "mcp__claude_ai_Linear__get_issue mcp__claude_ai_Linear__get_project mcp__claude_ai_Linear__list_projects" \
+        "Look up each line below in Linear: \`issue <ID>\` with get_issue; \`project-id <ID>\` with get_project; \`project <words>\` with list_projects (query: the words). Reply with one line per input line, in the same order and nothing else: the input line, a tab, the status type in lower case, and for a \`project <words>\` line a tab and the project ID. Status type: for an issue its state type (triage, backlog, unstarted, started, completed, canceled), for a project its status type (backlog, planned, started, paused, completed, canceled). For \`project <words>\`, use the project only when exactly one project matches the words; else reply unknown and no ID. Reply unknown when you cannot read it.
 $(print -rl -- $lin_in)")
+      local pid
       for line in ${(f)answer}; do
-        k=${line%%$'\t'*} v=${${line#*$'\t'}:l}
         [[ $line == *$'\t'* ]] || continue
+        k=${line%%$'\t'*} v=${line#*$'\t'}
+        pid=""
+        [[ $v == *$'\t'* ]] && pid=${v#*$'\t'} v=${v%%$'\t'*}
+        v=${v:l}
         i=${lin_in[(ie)$k]}
-        ((i <= $#lin_in)) && _z_stale_set "${lin_of[i]}" lin "${v//[^a-z]/}" lin_at "$EPOCHSECONDS"
+        ((i <= $#lin_in)) || continue
+        _z_stale_set "${lin_of[i]}" lin "${v//[^a-z]/}" lin_at "$EPOCHSECONDS"
+        [[ $k == 'project '* && -n ${pid//[^A-Za-z0-9-]/} ]] && _z_reg_set "${lin_of[i]}" lproj "${pid//[^A-Za-z0-9-]/}"
       done
     fi
   } always {
@@ -1049,6 +1077,7 @@ _z_stale_on_update() {
 _z_pick_lines() {
   emulate -L zsh
   setopt extended_glob
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   _z_activity_load
   local -A live
   local l
@@ -1056,7 +1085,13 @@ _z_pick_lines() {
     live[$l]=1
   done
   local n uc st act sort badge agents title fg bg icon age started g
-  local head plain row
+  local head plain row bar agec actcol u sicon
+  # SH requests in your shift (the requests cache): PR URL → oldest request.
+  local -A shurl shat
+  local -a shl
+  shl=(${(f)"$(${ZSE_JQ:-jq} -r '[.[] | select(.group == "sh")] | group_by(.url)[] | "\(.[0].url)\t\(map(.at) | min)"' \
+    "$ZSE_REQ_DIR/slack.json" 2>/dev/null)"})
+  for l in $shl; do shurl[${l%%$'\t'*}]=${l#*$'\t'}; done
   local -i width=$(_z_pick_width) rest namew=0 badgew=0
   local -A badges sorts authors trees tickets stales
   local -a rows prs
@@ -1089,6 +1124,11 @@ _z_pick_lines() {
       0) stales[$n]=1 sort=7; [[ $uc == review* && -n $badge ]] || badge="${e}[90m$REPLY${e}[39m" ;;
       2) [[ -n $badge ]] || badge="${e}[90m$REPLY${e}[39m" ;;
     esac
+    # SH review sessions first in reviews.
+    if [[ $uc == review ]]; then
+      u=$(_z_reg_get "$n" url 2>/dev/null)
+      [[ -n $u && -n ${shurl[$u]:-} && -z ${stales[$n]:-} ]] && shat[$n]=${shurl[$u]} sort=-1
+    fi
     _z_review "$n" # REPLY_* again for the groups below
     badges[$n]=$badge sorts[$n]=$sort
     # The PR author after a review's name: `rev-… (theo)`
@@ -1139,7 +1179,26 @@ _z_pick_lines() {
     # Only foreground / weight resets inside the row: a full reset would
     # end the background before the padding.
     l=${trees[$n]:-}
-    head="${${act:+${ZSE_ACT_ICON[$act]:-·}}:- } ${e}[${fg}m${icon}${e}[39m ${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${authors[$n]:+${e}[2m${authors[$n]}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)} $(printf '%-7s %4s' "$st" "$age")"
+    # The status icon (grey on a stale row); other use cases keep their icon.
+    if sicon=$(_z_status_icon "$n" "$uc" "${stales[$n]:-}"); then
+      icon=$sicon
+    else
+      icon="${e}[${fg}m${icon}${e}[39m"
+    fi
+    # SH review sessions: the red bar, and the age of the SH request.
+    bar=" " agec=""
+    if [[ -n ${shat[$n]:-} ]]; then
+      bar="$(_z_hex_fg ${ZSE_REQ_TIER_COLOR[sh]})▌${e}[39m"
+      age=$(_z_age "${shat[$n]}")
+      local -i secs=$((EPOCHSECONDS - $(TZ=UTC strftime -r '%Y-%m-%dT%H:%M:%SZ' "${shat[$n]}" 2>/dev/null || print $EPOCHSECONDS)))
+      ((secs > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((secs > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
+    fi
+    if [[ $st == stopped ]]; then
+      actcol="${e}[90m${ZSE_STOP_ICON}${e}[39m"
+    else
+      actcol=${ZSE_ACT_ICON[$act]:-·}
+    fi
+    head="${actcol}${bar}${icon} ${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${authors[$n]:+${e}[2m${authors[$n]}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)} $(printf '%-7s ' "$st")${agec:+$(_z_hex_fg $agec)}$(printf '%4s' "$age")${agec:+${e}[39m}"
     [[ -n ${tickets[$n]:-} ]] && title="${tickets[$n]} · $title"
     if ((badgew)); then
       plain=${badge//$e\[[0-9;]#m/}
@@ -1147,11 +1206,19 @@ _z_pick_lines() {
     fi
     ((agents)) && head+="  [$agents agents]"
     plain=${head//$e\[[0-9;]#m/}
-    rest=$((width - ${(m)#plain} - 2))
+    rest=$((width - $(_z_width "$plain") - 2))
     ((rest > 0)) && head+="  ${e}[2m${title[1,rest]}${e}[22m"
     plain=${head//$e\[[0-9;]#m/}
-    rest=$((width - ${(m)#plain}))
+    rest=$((width - $(_z_width "$plain")))
     ((rest > 0)) && head+=${(l:rest:: :)}
+    # A stopped session: the whole row dimmed (keep dim through the parts
+    # that end their own dim or bold).
+    if [[ $st == stopped ]]; then
+      head=${head//$e\[22m/}
+      head=${head//;22m/m}
+      head=${head//;22;/;}
+      head="${e}[2m${head}${e}[22m"
+    fi
     row=$head
     [[ -n $bg ]] && row="${e}[${bg}m${head}${e}[0m"
     rows+=("${ZSE_GROUPS[(ie)$g]} $sort ${started:-0}	$n	$row")
@@ -1168,7 +1235,7 @@ _z_pick_lines() {
   for line in ${(f)"$(print -rl -- $rows | sort -k1,1n -k2,2n -k3,3r)"}; do
     gi=${line%% *}
     if [[ $gi != $last ]]; then
-      g=${ZSE_GROUPS[gi]} label="${ZSE_GROUP_LABEL[$g]} "
+      g=${ZSE_GROUPS[gi]} label="${ZSE_ICON[$g]:+${ZSE_ICON[$g]} }${ZSE_GROUP_LABEL[$g]} "
       rest=$((width - ${(m)#label}))
       ((rest > 0)) && label+=${(l:rest::─:)}
       print -r -- "	${e}[38;5;${ZSE_COLOR[$g]:-245}m${label}${e}[0m"
@@ -1249,7 +1316,7 @@ typeset -ga ZSE_REQ_RANK=(sh slack linear github rereview team)
 # the default colour), and one per tier for the bar in the first cell. A
 # row's tier is its source with the highest weight: sh, slack (DM/@),
 # direct (GitHub, Linear) or other (no bar).
-typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 rereview 5fd7d7 team 808080)
+typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 github a8b8d8 rereview 5fd7d7 team 808080)
 typeset -gA ZSE_REQ_TIER_COLOR=(sh ff5f5f slack ffaf00 direct d7d787)
 # The underline of the current row (fzf underlines it; SGR 58 in the row
 # sets its colour): by tier, muted; grey for dimmed rows and sessions.
@@ -1777,7 +1844,9 @@ _z_req_lines() {
     icons=""
     for src in $srcs; do
       fg=${ZSE_REQ_COLOR[$src]:-}
-      if [[ -n $fg && -z $note ]]; then
+      # A dimmed row: the same hue, darker.
+      [[ -n $fg && -n $note ]] && fg=$(_z_hex_mute $fg)
+      if [[ -n $fg ]]; then
         icons+="$(_z_hex_fg $fg)${ZSE_REQ_ICON[$src]:-?}${e}[39m "
       else
         icons+="${ZSE_REQ_ICON[$src]:-?} "
@@ -1826,8 +1895,41 @@ _z_req_lines() {
   print -rl -- $out
 }
 
+# _z_status_icon NAME USE_CASE [STALE] — the coloured status icon of a
+# review, ticket or project session (grey when STALE is set; `·` when the
+# state is unknown); fails for other use cases.
+_z_status_icon() {
+  local k="" gh lin e=$'\e'
+  case $2 in
+    review)
+      gh=$(_z_stale_get "$1" gh)
+      if [[ -z $gh ]]; then _z_review "$1" && [[ $REPLY == (merged|closed) ]] && gh=$REPLY; fi
+      [[ -n $gh ]] && k=pr-$gh
+      ;;
+    ticket | project) k=$(_z_stale_get "$1" lin) ;;
+    *) return 1 ;;
+  esac
+  if [[ -z ${ZSE_STATUS_ICON[$k]:-} ]]; then
+    print -rn -- "${e}[90m·${e}[39m"
+  elif [[ -n $3 ]]; then
+    print -rn -- "${e}[90m${ZSE_STATUS_ICON[$k]}${e}[39m"
+  else
+    print -rn -- "$(_z_hex_fg ${ZSE_STATUS_COLOR[$k]})${ZSE_STATUS_ICON[$k]}${e}[39m"
+  fi
+}
+
 # _z_hex_ul RRGGBB — the SGR sequence for a truecolor underline colour.
 _z_hex_ul() { print -rn -- $'\e'"[58;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
+
+# _z_width TEXT — the width in cells of plain TEXT: zsh counts a Nerd Font
+# glyph (Private Use Area) as zero cells; in the font it is one.
+_z_width() {
+  local pua=${1//[^$'\ue000'-$'\uf8ff'$'\U000f0000'-$'\U000ffffd']/}
+  print -r -- $((${(m)#1} + ${#pua}))
+}
+
+# _z_hex_mute RRGGBB — the colour at 55 % brightness (for dimmed rows).
+_z_hex_mute() { printf '%02x%02x%02x' $((16#${1[1,2]} * 55 / 100)) $((16#${1[3,4]} * 55 / 100)) $((16#${1[5,6]} * 55 / 100)); }
 
 # _z_hex_fg RRGGBB — the SGR sequence for a truecolor foreground.
 _z_hex_fg() { print -rn -- $'\e'"[38;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
