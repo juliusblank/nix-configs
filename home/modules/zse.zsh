@@ -1345,11 +1345,19 @@ _z_review_badge_r() {
   REPLY_STATE=$st
   # Only the state word (roadmap #58); the counts are in the NEW column.
   # `new`: `re-review` after my approval or change request, `pending`
-  # before my first review.
+  # before my first review, else what is new, most important first:
+  # `new commits`, `new review`, `new comments`.
   if [[ $st == new ]]; then
     case $REPLY_SUMMARY in
       re-review*) text=re-review ;;
-      *) [[ $REPLY_LABEL == pending || -z $REPLY_SUMMARY ]] && text=pending || text=new ;;
+      *)
+        if [[ $REPLY_LABEL == pending || -z $REPLY_SUMMARY ]]; then text=pending
+        elif ((${REPLY_NC:-0})); then text='new commits'
+        elif ((${REPLY_NR:-0})); then text='new review'
+        elif ((${REPLY_NM:-0})); then text='new comments'
+        else text=new
+        fi
+        ;;
     esac
   fi
   case $text in
@@ -1359,8 +1367,9 @@ _z_review_badge_r() {
   _z_cut_r "$text" $ZSE_STATUS_W; text=$REPLY
   case $st in
     new) REPLY="${e}[1m${text}${e}[22m" ;;
+    # Approved, then only comments: plain, no attention (zse-ci label).
+    approved) [[ $text == 'new comments' ]] && REPLY=$text || REPLY="${e}[32m${text}${e}[39m" ;;
     submitted) REPLY="${e}[2m${text}${e}[22m" ;;
-    approved) REPLY="${e}[32m${text}${e}[39m" ;;
     *) REPLY="${e}[90m${text}${e}[39m" ;;
   esac
 }
@@ -1638,6 +1647,8 @@ _z_pick_lines() {
     fi
     _z_review "$n" # REPLY_* again for the groups below
     badges[$n]=$badge sorts[$n]=$sort states[$n]=$REPLY
+    # Approved, then only comments: not done (no grey), no attention.
+    [[ $REPLY == approved && $REPLY_LABEL == 'new comments' ]] && states[$n]=approved+
     newc[$n]="${REPLY_NC:-0} ${REPLY_NM:-0} ${REPLY_NR:-0}" waits[$n]=$REPLY_WAIT
     # A review that needs me: the whole row bold.
     [[ $REPLY == new && -z ${stales[$n]:-} ]] && news[$n]=1
@@ -1789,7 +1800,7 @@ _z_pick_lines() {
       _z_width_r "$plain"
       head+="${badge}${(l:badgew - REPLY:: :)}  "
       # NEW: only for a review that has something new (dim when done).
-      if [[ $uc == review* && ${states[$n]:-} == new ]]; then
+      if [[ $uc == review* && ${states[$n]:-} == (new|approved+) ]]; then
         _z_new_cells_r ${=newc[$n]}
         head+="$REPLY  "
       else

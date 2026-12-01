@@ -850,6 +850,25 @@ unfunction claude
   check "why exit"          "$(_z_req_why 3 $f)" "exit 3"
   rm -f $f
 }
+# STATUS words: what is new, most important first; approved + comments
+# only: plain `new comments`, no attention.
+() {
+  setopt local_options extended_glob
+  local XDG_CACHE_HOME=$(mktemp -d) e=$'\e' f
+  mkdir -p "$XDG_CACHE_HOME/zse/activity"
+  f=$XDG_CACHE_HOME/zse/activity
+  printf 'state=new\nlabel=new\nsummary=+1 c | +2 m\ncommits=1\ncomments=2\nreviews=0\n' >"$f/a.pr"
+  printf 'state=new\nlabel=new\nsummary=+1 r\ncommits=0\ncomments=3\nreviews=1\n' >"$f/b.pr"
+  printf 'state=new\nlabel=new\nsummary=+1 m\ncommits=0\ncomments=1\nreviews=0\n' >"$f/c.pr"
+  printf 'state=approved\nlabel=new comments\ncommits=0\ncomments=1\nreviews=0\n' >"$f/d.pr"
+  printf 'state=new\nlabel=pending\nsummary=pending\n' >"$f/e.pr"
+  local n out=""
+  for n in a b c d e; do _z_review_badge_r $n; out+="${REPLY//$e\[[0-9;]#m/},"; done
+  check "status words"      "$out" "new commits,new review,new comments,new comments,pending,"
+  _z_review_badge_r d
+  check "approved+ plain"   "$REPLY" "new comments"
+  rm -rf "$XDG_CACHE_HOME"
+}
 
 # Reviews by URL (#61): record, report, weekly row and session
 () {
