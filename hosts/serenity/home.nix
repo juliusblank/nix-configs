@@ -102,6 +102,7 @@ in
     diskKeepalive = {
       enable = true;
       volumes = [ "storage" ];
+      sizeKiB = 10240; # 10 MiB per write
     };
 
     # Restic S3 backup in groups — one snapshot series per group (`just backup [group…]`)
