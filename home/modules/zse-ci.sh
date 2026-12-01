@@ -8,7 +8,9 @@
 # Every $ZSE_CI_INTERVAL seconds (default 30), from `gh` only (HTTPS, no SSH,
 # no Claude): PR state, review decision, mergeable state, CI summary, and
 # what is new since my last review or comment (commits, reviews and comments
-# by others). The review state (zse-ci.jq: new, submitted, approved, closed,
+# by others). A local review by /review-plus:review (a marker in
+# ~/.cache/zse/reviews/<owner>/<repo>/<n>.json, see zse-ci.jq) counts as a
+# review too. The review state (zse-ci.jq: new, submitted, approved, closed,
 # merged) goes to ~/.cache/zse/activity/<session>.pr on every poll, for the
 # zse picker and `zse ls`, and as a marker at the end of the tab name:
 # ☐ new (you need to act) · ☑ submitted · 󰸞 approved · ✗ closed ·  merged.
@@ -29,6 +31,7 @@ repo_args=()
 [[ -n $owner && -n $repo ]] && repo_args=(-R "$owner/$repo")
 interval=${ZSE_CI_INTERVAL:-30}
 state_file="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$session.pr"
+review_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zse/reviews"
 mkdir -p "${state_file%/*}"
 
 bold=$'\e[1m' dim=$'\e[2m' red=$'\e[31m' green=$'\e[32m' yellow=$'\e[33m'
@@ -99,12 +102,20 @@ ticket_status() {
 render() {
   local json s
   if ! json=$(gh pr view "$pr" "${repo_args[@]}" --json \
-    title,body,author,assignees,state,isDraft,reviewDecision,mergeable,headRefName,baseRefName,headRefOid,commits,reviews,comments,statusCheckRollup 2>&1); then
+    url,title,body,author,assignees,state,isDraft,reviewDecision,mergeable,headRefName,baseRefName,headRefOid,commits,reviews,comments,statusCheckRollup 2>&1); then
     clear
     printf 'PR #%s\n%s\n\n%s · every %ss · r refresh · q quit\n' "$pr" "$json" "$(date '+%H:%M:%S')" "$interval"
     return
   fi
-  if ! s=$(printf '%s' "$json" | "$JQ" --arg me "$me" -f "$ZSE_CI_JQ" 2>&1); then
+  # The local review marker of /review-plus:review (owner and repo from the
+  # PR URL when the registry has none); null when missing or not JSON.
+  local slug marker
+  slug=$(printf '%s' "$json" | "$JQ" -r '.url // "" | capture("github.com/(?<s>[^/]+/[^/]+)/pull/").s // ""')
+  marker=null
+  [[ -n $slug && -r $review_dir/$slug/$pr.json ]] \
+    && marker=$("$JQ" -c 'if type == "object" then . else null end' "$review_dir/$slug/$pr.json" 2>/dev/null)
+  [[ -n $marker ]] || marker=null
+  if ! s=$(printf '%s' "$json" | "$JQ" --arg me "$me" --argjson local "$marker" -f "$ZSE_CI_JQ" 2>&1); then
     clear
     printf 'zse-ci: cannot read the PR data: %s\n' "$s"
     return
@@ -191,6 +202,12 @@ render() {
       printf '%s☑ submitted (%s) · nothing new since your %s (%s UTC)%s\n' "$dim" "${my_review:-comment}" "$(q .base.kind)" "$(q .base.at)" "$reset"
       local label=commented
       [[ $my_review == "changes requested" ]] && label="chg requested"
+      # Reviewed with /review-plus:review, but nothing posted: the author
+      # still waits for me.
+      if [[ $(q .local) == true ]]; then
+        label="not posted"
+        printf '%s  not posted on GitHub: the author does not see this review%s\n' "$dim" "$reset"
+      fi
       write_state submitted "$label"
       ;;
   esac
