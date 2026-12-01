@@ -79,6 +79,10 @@ write_state() {
     [[ -n $base ]] && printf 'base=%s\n' "$base"
     [[ -n $ticket ]] && printf 'ticket=%s\n' "$ticket"
     [[ -n ${3:-} ]] && printf 'summary=%s\n' "$3"
+    # The picker's NEW and AGE columns (zse.zsh): counts since my last
+    # review, and since when the author waits for me.
+    printf 'commits=%s\ncomments=%s\nreviews=%s\n' "${n_commits:-0}" "${n_comments:-0}" "${n_reviews:-0}"
+    [[ -n ${wait_since:-} ]] && printf 'wait_since=%s\n' "$wait_since"
     printf 'at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   } >"$state_file.tmp" && mv "$state_file.tmp" "$state_file"
   set_badge "$1"
@@ -102,7 +106,7 @@ ticket_status() {
 render() {
   local json s
   if ! json=$(gh pr view "$pr" "${repo_args[@]}" --json \
-    url,title,body,author,assignees,state,isDraft,reviewDecision,mergeable,headRefName,baseRefName,headRefOid,commits,reviews,comments,statusCheckRollup 2>&1); then
+    url,createdAt,title,body,author,assignees,state,isDraft,reviewDecision,mergeable,headRefName,baseRefName,headRefOid,commits,reviews,comments,statusCheckRollup 2>&1); then
     clear
     printf 'PR #%s\n%s\n\n%s · every %ss · r refresh · q quit\n' "$pr" "$json" "$(date '+%H:%M:%S')" "$interval"
     return
@@ -157,6 +161,8 @@ render() {
   # Review state, and what is new since my last review / comment
   local rstate my_review
   rstate=$(q .review_state)
+  n_commits=$(q .counts.commits) n_comments=$(q .counts.comments) n_reviews=$(q .counts.reviews)
+  wait_since=$(q '.wait_since // ""')
   my_review=$(q .my_review)
   case $rstate in
     merged | closed)

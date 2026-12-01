@@ -238,7 +238,13 @@ check "pick ticket col"   "$([[ $row == *"  OPT-555  "*"  Four"* && $row != *"OP
 for n in rev-s1 rev-s2 rev-s3 rev-s4; do rm -f "$ZSE_STATE_DIR/$n"; done
 unfunction zellij
 rm -rf "$XDG_CACHE_HOME"; unset XDG_CACHE_HOME
-# Review requests (#47): merge by URL, groups, review sessions by URL
+# Review requests (#47): merge by URL, groups, review sessions by URL.
+# _t_rl COLUMNS [ARGS] — the requests view without the group separators
+# (rows with an empty key after the two header lines).
+_t_rl() {
+  local -a l=("${(@f)$(FZF_COLUMNS=$1 _z_req_lines ${@:2})}")
+  print -rl -- "${l[1]}" "${l[2]}" ${(M)l[3,-1]:#[^$'\t']*}
+}
 ZSE_REQ_DIR=$(mktemp -d)
 gh() {
   case "$*" in
@@ -251,23 +257,23 @@ gh() {
 _z_reg_write rev-r3-3-x review /tmp "" https://github.com/o/r3/pull/3
 _z_req_fetch github
 _z_req_fetch team
-lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
+lines=("${(@f)$(_t_rl 100)}")
 check "req keys"          "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r2/pull/2,https://github.com/o/r1/pull/1,rev-r3-3-x"
 plain=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
 hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "req icons"         "${plain[(w)1]} ${plain[(w)2]} ${plain[(w)3]}" $'▌ \uf09b #'
-check "req author column" "${plain[(w)6]}"                  "bot"
+check "req author column" "${plain[(w)5]}"                  "Bot"
 check "req bar direct"    "$([[ ${lines[3]} == *"$(_z_hex_fg d7d787)▌"* ]] && print 1)" 1
 check "req team grey"     "$([[ ${lines[3]} == *"$(_z_hex_fg 808080)#"* ]] && print 1)" 1
 check "req dim muted"     "$([[ ${lines[5]} == *"$(_z_hex_fg $(_z_hex_mute 808080))#"* ]] && print 1)" 1
-check "req header align"  "${#${hdr%%PR *}} ${#${hdr%%AUTHOR*}}" "${#${plain%%r2#2*}} ${#${plain%%bot *}}"
-check "req session note"  "${${lines[5]//$'\e'\[[0-9;]#m/}#* → }" "rev-r3-3-x (Enter switches)"
+check "req header align"  "${#${hdr%%PR *}} ${#${hdr%%AUTHOR*}}" "${#${plain%%r2#2*}} ${#${plain%%Bot *}}"
+check "req session state" "$([[ ${lines[5]//$'\e'\[[0-9;]#m/} == *"↪ session"* ]] && print 1)" 1
 locks=($ZSE_REQ_DIR/*.lock(N))
 check "req no lock left"  "${#locks}" 0
 ZSE_REQ_QUERY[github]='broken'
 _z_req_fetch github
 check "req error kept"    "$([[ -r $ZSE_REQ_DIR/github.error && -r $ZSE_REQ_DIR/github.json ]] && print 1)" 1
-check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	2 direct │ requested from you ✗ failed ${$(<$ZSE_REQ_DIR/github.error)} · platform-team ✓ 0m · Claudius — · new commits — · Slack —"
+check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${$(<$ZSE_REQ_DIR/github.error)} · platform-team ✓ 0m · Claudius — · new commits — · Slack —"
 _z_req_fetch bot
 check "bot owners only"   "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/bot.json")" "https://github.com/o/r20/pull/20"
 check "bot icon"          "$([[ $(FZF_COLUMNS=100 _z_req_lines) == *$'\U000f06a9'* ]] && print 1)" 1
@@ -290,7 +296,7 @@ rm -f "$ZSE_REQ_DIR/bot.json"
   for src in slack github team rereview; do
     ${ZSE_JQ:-jq} -sc . "$ZSE_REQ_DIR/$src.tmp" >"$ZSE_REQ_DIR/$src.json"
   done
-  lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
+  lines=("${(@f)$(_t_rl 100)}")
   local -a keys=("${(@)${(@)lines[3,-1]%%$'\t'*}##*/}")
   check "req score order" "${(j:,:)keys}" "8,2,1,3,7,4,6,5"
   rm -rf "$ZSE_REQ_DIR"
@@ -305,11 +311,11 @@ rm -f "$ZSE_REQ_DIR/bot.json"
     {"url":"https://github.com/o/s/pull/3","repo":"o/s","number":3,"title":"Alone","author":"a","at":"2026-11-19T00:00:00Z","source":"github","head":"y","base":"main"},
     {"url":"https://github.com/o/s/pull/4","repo":"o/s","number":4,"title":"Tick A","author":"a","at":"2026-11-18T00:00:00Z","source":"team","head":"z1","base":"main","ticket":"OPT-555"},
     {"url":"https://github.com/o/s/pull/5","repo":"o/s","number":5,"title":"Tick B","author":"a","at":"2026-11-22T00:00:00Z","source":"github","head":"z2","base":"main","ticket":"OPT-555"}]' >"$ZSE_REQ_DIR/github.json"
-  lines=("${(@f)$(FZF_COLUMNS=120 _z_req_lines)}")
+  lines=("${(@f)$(_t_rl 120)}")
   local -a keys=("${(@)${(@)lines[3,-1]%%$'\t'*}##*/}")
   check "group order"       "${(j:,:)keys}" "3,1,2,5,4"
   local top=${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/} hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
-  check "group tree"        "${${top#*PCS-100 }## #}" "└ Top"
+  check "group tree"        "${top##*d  }" "└ Top"
   check "group ticket col"  "${#${hdr%%TICKET*}} ${#${hdr%%TITLE*}}" "${#${top%%PCS-100*}} ${#${top%%└*}}"
   check "group alone"       "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}##*  }" "Alone"
   rm -rf "$ZSE_REQ_DIR"
@@ -426,20 +432,21 @@ check "sh ping in shift"   "$(${ZSE_JQ:-jq} -r '.[] | select(.number == 12) | .a
 check "shifts current"    "$([[ $(<$ZSE_REQ_DIR/shift-prompt) == *current_shifts* ]] && print 1)" 1
 check "slack window"      "$([[ $(<$ZSE_REQ_DIR/prompt) =~ 'after:([0-9-]+)' ]] && print $match[1])" "$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - (ZSE_REQ_DAYS + 1) * 86400)))"
 check "slack last search" "$(( $(<$ZSE_REQ_DIR/last-slack-search) >= EPOCHSECONDS - 5 ))" 1
-lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
+lines=("${(@f)$(_t_rl 100)}")
 check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r8/pull/8,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10"
 plain=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "linear icon"       "${plain[(w)2]}"                  $'\U000f0c0d'
-check "linear author"     "${plain[(w)5]}"                  "katia"
+check "linear author"     "${plain[(w)4]}"                  "Katia"
 check "sh icon"           "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)2]}" $'\U000f078f'
 check "slack icon"        "${${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)2]}" $'\uf198'
 check "sh bar red"        "$([[ ${lines[3]} == *"$(_z_hex_fg ff5f5f)▌"* ]] && print 1)" 1
 check "sh age red"        "$([[ ${lines[3]} =~ $'\e\\[38;2;255;95;95m *[0-9]+d\e\\[39m' ]] && print 1)" 1
 check "sh title bold"     "$([[ ${lines[3]} == *$'\e[1m'Eight* ]] && print 1)" 1
 check "slack bar amber"   "$([[ ${lines[5]} == *"$(_z_hex_fg ffaf00)▌"* ]] && print 1)" 1
-check "req counts"        "${${${lines[2]#*$'\t'}//$'\e'\[[0-9;]#m/}%% │*}" "2 SH · 1 DM/@ · 1 direct"
+local -a seps=(${(M)${(@f)"$(FZF_COLUMNS=100 _z_req_lines)"}:#$'\t'*─*})
+check "req group labels"  "${${(j:,:)${(@)${(@)seps//$'\e'\[[0-9;]#m/}//[─ ]#/}}//$'\t'/}" $'\U000f078fSHrequests·2,\uf198SlackandDMs·1,\uf09bdirectrequests·1'
 plain=${${lines[6]#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "slack reviewed"    "${plain##*reviewed }"            "$(_z_age 2026-11-26T12:00:00Z) ago"
+check "slack reviewed"    "$([[ $plain == *"☑ reviewed $(_z_age 2026-11-26T12:00:00Z) ago"* ]] && print 1)" 1
 check "slack preview via" "$(_z_pick_preview https://github.com/o/r4/pull/4 | head -n 1)" "@ · Ann · 2026-11-25 10:00: review please <@U1|me> https://github.com/o/r4/pull/4"
 # A failed search keeps the earlier entries and gives the reason
 claude() { _t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.query? // "") | startswith("to:me") | not)'; }
@@ -466,7 +473,7 @@ gh() {
 _z_req_fetch rereview
 check "rereview urls"     "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/rereview.json")" "https://github.com/o/r11/pull/11,https://github.com/o/r13/pull/13"
 _z_reg_write rev-r13-13-x review /tmp "" https://github.com/o/r13/pull/13
-lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines)}")
+lines=("${(@f)$(_t_rl 100)}")
 check "rereview no sess"  "${(j:,:)${lines[@]%%$'\t'*}}"  ",,https://github.com/o/r11/pull/11"
 rm -f "$ZSE_STATE_DIR/rev-r13-13-x"
 unfunction gh
@@ -634,10 +641,61 @@ unfunction claude
   check "cached fast"       "$((dt < 0.3))" 1
   ((dt < 0.3)) || print -r -- "     (took ${dt}s)"
   gh() { sleep 1; return 1; }
-  local -a lines=("${(@f)$(FZF_COLUMNS=100 _z_req_lines --fetch)}")
+  local -a lines=("${(@f)$(_t_rl 100 --fetch)}")
   check "fetch searching"   "$([[ ${lines[2]} == *"requested from you … searching"* ]] && print 1)" 1
   unfunction zellij claude gh
   rm -rf "$ZSE_STATE_DIR" "$XDG_CACHE_HOME" "$ZSE_STALE_DIR" "$ZSE_REQ_DIR"
+}
+
+# Alignment (#58): every row's TITLE starts at the header's TITLE column,
+# with a bot author (emoji), NEW glyphs, tickets and repo colours.
+() {
+  setopt local_options extended_glob
+  local XDG_CACHE_HOME=$(mktemp -d) ZSE_STATE_DIR=$(mktemp -d) e=$'\e' n i plain hdr
+  local ZSE_STALE_DIR=$XDG_CACHE_HOME/stale ZSE_REQ_DIR=$XDG_CACHE_HOME/req
+  mkdir -p "$XDG_CACHE_HOME/zse/activity" "$ZSE_REQ_DIR"
+  zellij() { [[ $1 == list-sessions ]] && print -rl -- rev-ws-1-a rev-infra-22-b; return 0; }
+  claude() { return 1; }
+  _z_reg_write rev-ws-1-a review /tmp "" https://github.com/o/workspace-services/pull/1
+  _z_reg_write rev-infra-22-b review /tmp "" https://github.com/o/taktile-infra/pull/22
+  _z_reg_write rev-x-333-c review /tmp "" https://github.com/o/x/pull/333
+  _z_reg_set rev-ws-1-a title "Title one"; _z_reg_set rev-infra-22-b title "Title two"; _z_reg_set rev-x-333-c title "Title three"
+  _z_reg_set rev-ws-1-a repo workspace-services; _z_reg_set rev-infra-22-b repo taktile-infra
+  printf 'state=new\nlabel=new\nsummary=+2\nauthor=Robin 🤖\nbot=1\ncommits=2\ncomments=1\nreviews=10\nwait_since=2026-11-30T10:00:00Z\nticket=PCS-12345\n' >"$XDG_CACHE_HOME/zse/activity/rev-ws-1-a.pr"
+  printf 'state=submitted\nlabel=commented\nauthor=Katia\n' >"$XDG_CACHE_HOME/zse/activity/rev-infra-22-b.pr"
+  printf 'state=new\nlabel=pending\nsummary=pending\nauthor=Gabrielscinteie\nwait_since=2026-11-29T10:00:00Z\n' >"$XDG_CACHE_HOME/zse/activity/rev-x-333-c.pr"
+  local -a lines=("${(@f)$(FZF_COLUMNS=180 _z_pick_lines --cached)}")
+  hdr=${${lines[1]#*$'\t'}//$e\[[0-9;]#m/}
+  _z_width_r "${hdr%%TITLE*}"; local -i want=$REPLY bad=0 rows=0
+  for i in {2..$#lines}; do
+    [[ ${lines[i]%%$'\t'*} == rev-* ]] || continue
+    plain=${${lines[i]#*$'\t'}//$e\[[0-9;]#m/}
+    _z_width_r "${plain%%Title*}"
+    ((rows++)); ((REPLY == want)) || { ((bad++)); print -r -- "     $REPLY != $want: $plain"; }
+  done
+  check "align sessions rows"  "$rows" 3
+  check "align sessions title" "$bad" 0
+  check "sessions bot after"   "$([[ ${(M)lines:#rev-ws-1-a*} == *"Robin 🤖"* ]] && print 1)" 1
+  check "sessions wait dash"   "$([[ ${${(M)lines:#rev-infra-22-b*}//$e\[[0-9;]#m/} == *" — "* ]] && print 1)" 1
+  # Requests view: a bot PR, a session, a reviewed PR, a long author
+  print -r -- '[
+    {"url":"https://github.com/o/workspace-services/pull/1","repo":"o/workspace-services","number":1,"title":"Title one","author":"app/taktile-claudius","name":"Robin","bot":true,"created":"2026-11-20T00:00:00Z","wait":"2026-11-30T00:00:00Z","at":"2026-11-20T00:00:00Z","source":"github","ticket":"PCS-12345"},
+    {"url":"https://github.com/o/taktile-infra/pull/7","repo":"o/taktile-infra","number":7,"title":"Title two","author":"katia-r","name":"Katia","created":"2026-11-21T00:00:00Z","wait":null,"reviewed":"2026-11-25T00:00:00Z","at":"2026-11-21T00:00:00Z","source":"github"},
+    {"url":"https://github.com/o/x/pull/333","repo":"o/x","number":333,"title":"Title three","author":"gabriel","name":"Gabrielscinteie","created":"2026-11-01T00:00:00Z","wait":"2026-11-29T00:00:00Z","at":"2026-11-01T00:00:00Z","source":"team"}]' >"$ZSE_REQ_DIR/github.json"
+  lines=("${(@f)$(FZF_COLUMNS=180 _z_req_lines)}")
+  hdr=${${lines[1]#*$'\t'}//$e\[[0-9;]#m/}
+  _z_width_r "${hdr%%TITLE*}"; want=$REPLY bad=0 rows=0
+  for i in {3..$#lines}; do
+    [[ -n ${lines[i]%%$'\t'*} ]] || continue
+    plain=${${lines[i]#*$'\t'}//$e\[[0-9;]#m/}
+    _z_width_r "${plain%%Title*}"
+    ((rows++)); ((REPLY == want)) || { ((bad++)); print -r -- "     $REPLY != $want: $plain"; }
+  done
+  check "align requests rows"  "$rows" 3
+  check "align requests title" "$bad" 0
+  check "requests bot after"   "$([[ ${lines[*]} == *"Robin 🤖"* ]] && print 1)" 1
+  unfunction zellij claude
+  rm -rf "$XDG_CACHE_HOME" "$ZSE_STATE_DIR"
 }
 
 # Only ever remove temporary directories.
