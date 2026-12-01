@@ -1,0 +1,4 @@
+# Shell scripts here are bash (zse panes are run by a bash wrapper, without a shebang).
+shell=bash
+# jq filters use $vars inside single quotes on purpose.
+disable=SC2016

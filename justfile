@@ -171,9 +171,13 @@ status: _gc-check
           2>/dev/null || echo "  $host: (gh lookup failed)"
     done
 
-# Check the flake evaluates correctly
-check:
+# Check the flake evaluates correctly and the shell scripts pass shellcheck
+check: lint-sh
     nix flake check
+
+# Lint the bash scripts (zse panes, helper scripts) with shellcheck; rules in .shellcheckrc
+lint-sh:
+    shellcheck -x home/modules/*.sh scripts/*.sh
 
 # Build a specific host config without activating
 build host: _gc-check
