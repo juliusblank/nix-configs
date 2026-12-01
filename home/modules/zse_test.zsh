@@ -771,6 +771,40 @@ unfunction claude
   check "panel counts"       "$(print -rl -- $frame | command grep -c '1/2 done  1 failed')" 1
 }
 
+# Shift (roadmap #55): the week's name, the roles from the lookup's answer.
+check "shift name"        "$(TZ=UTC _z_shift_name 1764583200)" shift-2025w49
+check "shift name iso yr" "$(TZ=UTC _z_shift_name 1798761600)" shift-2026w53
+check "group shift"       "$(_z_group shift)"                shift
+_fake_cover() { print -r -- "$*"; }
+check "shift cover"       "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover)" request
+check "shift cover args"  "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover accept CR1)" "accept CR1"
+check "shift usage"       "$(zse shift 2>/dev/null; print $?)" 2
+() {
+  local sh=$ZSE_REQ_SCHEDULE rm=$ZSE_RM_SCHEDULE out
+  local ans='{"me":"U1","schedules":{"'$sh'":[{"user_id":"U1","user_name":"Me","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T08:00:00Z"},{"user_id":"U2","user_name":"Ann","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T08:00:00Z"}],"'$rm'":[{"user_id":"U3","user_name":"Bob","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T09:00:00Z"},{"user_id":"U1","user_name":"Me","start_at":"2026-12-07T09:00:00Z","end_at":"2026-12-14T09:00:00Z"}]}}'
+  out=$(print -r -- "Here you go:
+$ans" | _z_shift_roles_parse 2026-12-01T10:00:00Z)
+  check "roles parse"       "$out" '{"sh":true,"rm":false,"rm_name":"Bob","sh_names":["Ann","Me"],"until":"2026-12-07T08:00:00Z"}'
+  out=$(print -r -- '{"me":"U1","schedules":{}}' | _z_shift_roles_parse 2026-12-01T10:00:00Z)
+  check "roles unknown"     "$out" '{"sh":null,"rm":null,"rm_name":"","sh_names":[],"until":null}'
+  check "roles error"       "$(print -r -- ERROR | _z_shift_roles_parse 2026-12-01T10:00:00Z)" ""
+  # The lookup: claude stubbed, its answer cached in roles.json.
+  local ZSE_SHIFT_CACHE=$(mktemp -d)
+  claude() { print -r -- "$ans"; }
+  _no_timeout() { shift; "$@"; }
+  ZSE_TIMEOUT=_no_timeout _z_shift_roles
+  check "roles file"        "$(${ZSE_JQ:-jq} -r '[.sh, .rm] | @tsv' "$ZSE_SHIFT_CACHE/roles.json" 2>/dev/null)" "$(print -r -- "$ans" | _z_shift_roles_parse "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $EPOCHSECONDS)" | ${ZSE_JQ:-jq} -r '[.sh, .rm] | @tsv')"
+  claude() { print -r -- called >>"$ZSE_SHIFT_CACHE/calls"; }
+  ZSE_TIMEOUT=_no_timeout _z_shift_roles
+  check "roles cached 1h"   "$([[ -e $ZSE_SHIFT_CACHE/calls ]] && print called)" ""
+  print -r -- '{"sh":false,"rm":true}' >"$ZSE_SHIFT_CACHE/roles.json"
+  check "shift mine rm"     "$(_z_shift_mine && print 1)" 1
+  print -r -- '{"sh":false,"rm":false}' >"$ZSE_SHIFT_CACHE/roles.json"
+  check "shift not mine"    "$(_z_shift_mine || print 0)" 0
+  unfunction claude
+  rm -rf "$ZSE_SHIFT_CACHE"
+}
+
 # Only ever remove temporary directories.
 [[ $ZSE_STATE_DIR == ${TMPDIR:-/tmp}* || $ZSE_STATE_DIR == /tmp/* || $ZSE_STATE_DIR == /private/* ]] \
   && rm -rf "$ZSE_STATE_DIR"

@@ -244,6 +244,11 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse.zsh        # zse session CLI (ls/stop/kill/restore/switch/migrate)
 │       ├── zse_test.zsh   # unit checks for the zse name helpers (zsh home/modules/zse_test.zsh)
 │       ├── zse-ci.sh / .jq  # review status pane (gh: CI, new since my last review)
+│       ├── zse-release.sh / .jq  # shift layout: release pane (clock, pipeline board, problems)
+│       ├── zse_release_test.sh  # unit checks for zse-release (bash home/modules/zse_release_test.sh)
+│       ├── zse-shift-cover.sh  # shift cover requests through incident.io (zse shift cover)
+│       ├── zse_shift_cover_test.sh  # unit checks for zse-shift-cover (bash home/modules/zse_shift_cover_test.sh)
+│       ├── zse-tips/      # shift layout tips, one file per problem class
 │       └── extra-allowed-signers.nix  # per-host SSH allowed_signers
 ├── hosts/
 │   ├── serenity/          # nix-darwin + home-manager
