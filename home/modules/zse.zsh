@@ -882,12 +882,46 @@ typeset -gi ZSE_TINT_PCT=${ZSE_TINT_PCT:-14}
 # rows that need you (amber; SH rows keep their red bar); the age
 # of a row that needs you turns yellow after ZSE_AGE_WARN and red after
 # ZSE_AGE_LATE seconds; done rows in grey; a text colour per repo.
-typeset -gi ZSE_STATUS_W=${ZSE_STATUS_W:-18}
+typeset -gi ZSE_STATUS_W=${ZSE_STATUS_W:-13}
+# The NEW column (roadmap #58): new commits, comments and reviews by others
+# since my last review (Nerd Font Material: source-commit, comment-text,
+# eye), one fixed slot each; the TITLE column gets at most ZSE_TITLE_PCT %
+# of the width.
+typeset -ga ZSE_NEW_GLYPH=($'\U000f0718' $'\U000f0189' $'\U000f0208')
+typeset -gi ZSE_NEW_W=12 ZSE_TITLE_PCT=${ZSE_TITLE_PCT:-40}
 typeset -g ZSE_ATT_COLOR=${ZSE_ATT_COLOR:-ffaf00} ZSE_DONE_COLOR=8a8a8a
 typeset -gi ZSE_AGE_WARN=86400 ZSE_AGE_LATE=$((3 * 86400))
-typeset -gA ZSE_REPO_COLOR=(taktile-infra 4fb3bf workspace-services 6c9ef8 taktile-services b48ead
-  claude_code_fleet e0a050 taktile-skills d987b0 claude-skills d987b0 nix-configs 7fbf7f)
+# Repo colours (roadmap #58, muted): one per known repo; any other repo
+# gets a stable colour from ZSE_REPO_COLOR_POOL by a hash of its name.
+typeset -gA ZSE_REPO_COLOR=(taktile-infra 6fb3a3 workspace-services 7f9fcf taktile-services 8fb36b
+  claude_code_fleet c4a36b taktile-skills b38bb3 claude-skills b38bb3 nix-configs 9e9e9e)
+typeset -ga ZSE_REPO_COLOR_POOL=(a3a37f 8f9fb3 b3967f 7fb38f a38fb3 b38f8f)
 typeset -g ZSE_REPO_COLOR_OTHER=9aa0a6
+
+# _z_repo_color_r REPO — REPLY: the repo's colour (RRGGBB); the name
+# without its owner.
+_z_repo_color_r() {
+  local r=${1#*/} c
+  REPLY=${ZSE_REPO_COLOR[$r]:-}
+  [[ -n $REPLY ]] && return 0
+  [[ -n $r ]] || { REPLY=$ZSE_REPO_COLOR_OTHER; return 0; }
+  local -i h=0 i
+  for ((i = 1; i <= ${#r}; i++)); do h=$(( (h * 31 + #r[i]) % 65521 )); done
+  REPLY=${ZSE_REPO_COLOR_POOL[$(( h % ${#ZSE_REPO_COLOR_POOL} + 1 ))]}
+}
+
+# _z_new_cells_r COMMITS COMMENTS REVIEWS — REPLY: the NEW column (three
+# slots `<glyph>NN `, blank for 0; ZSE_NEW_W cells).
+_z_new_cells_r() {
+  local out="" n
+  local -i i
+  for i in 1 2 3; do
+    n=${@[i]:-0}
+    ((n > 99)) && n=99
+    if ((n > 0)); then out+="${ZSE_NEW_GLYPH[i]}${(l:2:: :)n} "; else out+="    "; fi
+  done
+  REPLY=$out
+}
 
 # _z_hex_bg_r RRGGBB PCT — REPLY: the SGR background (without ESC [ … m) of
 # PCT % of the colour mixed into ZSE_TERM_BG.
@@ -943,7 +977,7 @@ _z_review() {
   emulate -L zsh
   local f="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$1.pr" k v
   REPLY="" REPLY_LABEL="" REPLY_SUMMARY="" REPLY_AT="" REPLY_AUTHOR="" REPLY_BOT=""
-  REPLY_HEAD="" REPLY_BASE="" REPLY_TICKET=""
+  REPLY_HEAD="" REPLY_BASE="" REPLY_TICKET="" REPLY_NC="" REPLY_NM="" REPLY_NR="" REPLY_WAIT=""
   [[ -r $f ]] || return 1
   while IFS== read -r k v; do
     case $k in
@@ -956,8 +990,24 @@ _z_review() {
       head) REPLY_HEAD=$v ;;
       base) REPLY_BASE=$v ;;
       ticket) REPLY_TICKET=$v ;;
+      commits) REPLY_NC=$v ;;
+      comments) REPLY_NM=$v ;;
+      reviews) REPLY_NR=$v ;;
+      wait_since) REPLY_WAIT=$v ;;
     esac
   done <"$f"
+  # A state file from before the counts: read them from the summary
+  # (`+2 <commit> | +4 <comment>`).
+  if [[ -z $REPLY_NC && -n $REPLY_SUMMARY ]]; then
+    setopt local_options extended_glob
+    REPLY_NC=0 REPLY_NM=0 REPLY_NR=0
+    [[ $REPLY_SUMMARY == (#b)*+([0-9]##)\ $'\uf417'* ]] && REPLY_NC=$match[1]
+    [[ $REPLY_SUMMARY == (#b)*+([0-9]##)\ $'\uf41f'* ]] && REPLY_NM=$match[1]
+    [[ $REPLY_SUMMARY == (#b)*+([0-9]##)\ $'\uf4af'* ]] && REPLY_NR=$match[1]
+  fi
+  # A Claudius PR: the robot after the name (`Robin 🤖`; older files have it
+  # before).
+  [[ $REPLY_AUTHOR == '🤖 '* ]] && REPLY_AUTHOR="${REPLY_AUTHOR#🤖 } 🤖"
   # A file from before the states: only `new=` and `summary=`.
   [[ -z $REPLY && -n $REPLY_SUMMARY ]] && REPLY=new
   [[ -n $REPLY ]]
@@ -975,19 +1025,20 @@ _z_review_badge_r() {
   emulate -L zsh
   REPLY_STATE=""
   _z_review "$1" || { REPLY=""; return 0; }
-  local e=$'\e' st=$REPLY text="${${REPLY_SUMMARY:-$REPLY_LABEL}:-$REPLY}"
+  local e=$'\e' st=$REPLY text="${REPLY_LABEL:-$REPLY}"
   REPLY_STATE=$st
-  # State files from before #56 (zse-ci writes the short texts now).
+  # Only the state word (roadmap #58); the counts are in the NEW column.
+  # `new`: `re-review` after my approval or change request, `pending`
+  # before my first review.
+  if [[ $st == new ]]; then
+    case $REPLY_SUMMARY in
+      re-review*) text=re-review ;;
+      *) [[ $REPLY_LABEL == pending || -z $REPLY_SUMMARY ]] && text=pending || text=new ;;
+    esac
+  fi
   case $text in
     'not reviewed') text=pending ;;
     'changes requested') text='chg requested' ;;
-    *' new '*)
-      setopt local_options extended_glob
-      text=${text// · / | }
-      text=${text//(#b)([0-9]##) new commit(s|)/+$match[1] $'\uf417'}
-      text=${text//(#b)([0-9]##) new comment(s|)/+$match[1] $'\uf41f'}
-      text=${text//(#b)([0-9]##) new review(s|)/+$match[1] $'\uf4af'}
-      ;;
   esac
   _z_cut_r "$text" $ZSE_STATUS_W; text=$REPLY
   case $st in
@@ -1224,7 +1275,8 @@ _z_pick_lines() {
     live[$l]=1
   done
   local n uc st act sort badge agents title fg bg icon age started g
-  local head plain row bar agec agefg actcol u sicon rh rb rt ro rr rs stw au tk rc nm
+  local head plain row bar agec agefg actcol u sicon rh rb rt ro rr rs stw au tk rc nm agefrom
+  local -i tmax
   # SH requests in your shift (the requests cache): PR URL → oldest request.
   local -A shurl shat
   local -a shl
@@ -1232,7 +1284,7 @@ _z_pick_lines() {
     "$ZSE_REQ_DIR/slack.json" 2>/dev/null)"})
   for l in $shl; do shurl[${l%%$'\t'*}]=${l#*$'\t'}; done
   local -i width=$(_z_pick_width) rest namew=0 badgew=0 authw=0 tkw=0 needs done
-  local -A badges sorts authors bots news trees tickets stales ucs states
+  local -A badges sorts authors bots news trees tickets stales ucs states newc waits
   local -a rows prs
   local -A order=(busy 1 waiting 2 idle 3 '?' 4)
   local -a names=($(_z_reg_names) ${(k)live})
@@ -1270,11 +1322,12 @@ _z_pick_lines() {
     fi
     _z_review "$n" # REPLY_* again for the groups below
     badges[$n]=$badge sorts[$n]=$sort states[$n]=$REPLY
+    newc[$n]="${REPLY_NC:-0} ${REPLY_NM:-0} ${REPLY_NR:-0}" waits[$n]=$REPLY_WAIT
     # A review that needs me: the whole row bold.
     [[ $REPLY == new && -z ${stales[$n]:-} ]] && news[$n]=1
-    # The PR author in the AUTHOR column: `Theo`; a Claudius PR: `🤖 Matei`
+    # The PR author in the AUTHOR column: `Theo`; a Claudius PR: `Matei 🤖`
     # in italics. (C): state files from before the capitals.
-    [[ $REPLY_AUTHOR == claudius ]] && REPLY_AUTHOR="🤖 claudius" REPLY_BOT=1
+    [[ $REPLY_AUTHOR == claudius ]] && REPLY_AUTHOR="claudius 🤖" REPLY_BOT=1
     [[ -n $REPLY_AUTHOR ]] && authors[$n]=${(C)REPLY_AUTHOR}
     [[ -n $REPLY_BOT ]] && bots[$n]=1
     # The ticket ID: a review's ticket (the group below may replace it), a
@@ -1312,7 +1365,8 @@ _z_pick_lines() {
   for n in $names; do
     l="${trees[$n]:-}$n"
     ((${(m)#l} > namew)) && namew=${(m)#l}
-    ((${(m)#authors[$n]} > authw)) && authw=${(m)#authors[$n]}
+    _z_width_r "${authors[$n]:-}"
+    ((REPLY > authw)) && authw=$REPLY
     ((${#tickets[$n]} > tkw)) && tkw=${#tickets[$n]}
   done
   # STATUS has a fixed width (roadmap #56); a column is at least as wide as
@@ -1336,6 +1390,17 @@ _z_pick_lines() {
     icon=${ZSE_ICON[$uc]:-·}
     _z_rg "$n" last_started; started=$REPLY
     _z_age_r "$started"; age=$REPLY
+    # A review: how long the author waits for me (roadmap #58); `—` when I
+    # reviewed and nothing is new. State files without the wait keep the
+    # session age.
+    agefrom=$started
+    if [[ $uc == review ]]; then
+      if [[ -n ${waits[$n]:-} ]]; then
+        agefrom=${waits[$n]}; _z_age_r "$agefrom"; age=$REPLY
+      elif [[ -n ${states[$n]:-} && ${states[$n]} != new ]]; then
+        age='—'
+      fi
+    fi
     g=${${uc:-code}/#code-resume/code}
     [[ -n $uc && -n ${ZSE_GROUP_LABEL[$g]:-} ]] || g=other
     # Only foreground / weight resets inside the row: a full reset would
@@ -1380,7 +1445,7 @@ _z_pick_lines() {
       if [[ -z ${shat[$n]:-} ]]; then _z_hex_fg_r $ZSE_ATT_COLOR; bar="${REPLY}▊${e}[39m"; fi
       # The age of a row that needs you (SH rows keep their own limits).
       if [[ -z ${shat[$n]:-} ]]; then
-        _z_age_r "$started"
+        _z_age_r "$agefrom"
         ((REPLY_SECS > ZSE_AGE_LATE)) && agec=ff5f5f || { ((REPLY_SECS > ZSE_AGE_WARN)) && agec=ffff5f; }
       fi
     fi
@@ -1389,7 +1454,7 @@ _z_pick_lines() {
     # The repo colour: the repo part of a review's name (`infra-7812`) and
     # the ticket ID.
     _z_rg "$n" repo; rr=$REPLY rc=""
-    if [[ -n $rr ]]; then _z_hex_fg_r ${ZSE_REPO_COLOR[$rr]:-$ZSE_REPO_COLOR_OTHER}; rc=$REPLY; fi
+    if [[ -n $rr ]]; then _z_repo_color_r "$rr"; _z_hex_fg_r $REPLY; rc=$REPLY; fi
     nm=$n
     [[ -n $rc && -z ${stales[$n]:-} && $n == (#b)([^-]##-)([^-]##-[0-9]##)(*) ]] \
       && nm="$match[1]${rc}$match[2]${e}[39m$match[3]"
@@ -1407,12 +1472,20 @@ _z_pick_lines() {
       plain=${badge//$e\[[0-9;]#m/}
       _z_width_r "$plain"
       head+="${badge}${(l:badgew - REPLY:: :)}  "
+      # NEW: only for a review that has something new (dim when done).
+      if [[ $uc == review* && ${states[$n]:-} == new ]]; then
+        _z_new_cells_r ${=newc[$n]}
+        head+="$REPLY  "
+      else
+        head+="${(l:ZSE_NEW_W:: :)}  "
+      fi
     fi
     head+="${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9m}$nm${stales[$n]:+${e}[29m}${(l:namew - ${(m)#l} - ${(m)#n}:: :)}"
     if ((authw)); then
       au=${authors[$n]:-}
       [[ -n $au && -n ${bots[$n]:-} ]] && au="${e}[3m${au}${e}[23m"
-      head+="  ${au}${(l:authw - ${(m)#authors[$n]}:: :)}"
+      _z_width_r "${authors[$n]:-}"
+      head+="  ${au}${(l:authw - REPLY:: :)}"
     fi
     ((tkw)) && head+="  ${tk:+${rc}${tk}${rc:+${e}[39m}}${(l:tkw - ${#tk}:: :)}"
     [[ $stw == 'input needed' ]] && stw="${e}[1m${stw}${e}[22m" plain=$stw || plain=$stw
@@ -1422,6 +1495,10 @@ _z_pick_lines() {
     plain=${head//$e\[[0-9;]#m/}
     _z_width_r "$plain"
     rest=$((width - REPLY - 2))
+    # TITLE: at most ZSE_TITLE_PCT % of the width, cut with `…`.
+    tmax=$(( width * ZSE_TITLE_PCT / 100 ))
+    ((rest > tmax)) && rest=$tmax
+    ((rest > 0 && ${(m)#title} > rest)) && title="${title[1,rest-1]}…"
     ((rest > 0)) && head+="  ${e}[2m${title[1,rest]}${e}[22m"
     plain=${head//$e\[[0-9;]#m/}
     _z_width_r "$plain"
@@ -1452,7 +1529,7 @@ _z_pick_lines() {
   done
   # Column header (fzf --header-lines=1: fixed, not selectable)
   head="   "
-  ((badgew)) && head+="${(r:badgew:: :):-STATUS}  "
+  ((badgew)) && head+="${(r:badgew:: :):-STATUS}  ${(r:ZSE_NEW_W:: :):-NEW}  "
   head+="${(r:namew:: :):-SESSION}"
   ((authw)) && head+="  ${(r:authw:: :):-AUTHOR}"
   ((tkw)) && head+="  ${(r:tkw:: :):-TICKET}"
@@ -1561,6 +1638,11 @@ typeset -gA ZSE_REQ_TIER_COLOR=(sh ff5f5f slack ffaf00 direct d7d787)
 # sets its colour): by tier, muted; grey for dimmed rows and sessions.
 typeset -gA ZSE_REQ_UL_COLOR=(sh d75f5f slack d7af5f direct afaf87 other 8a8a8a dim 6c6c6c)
 typeset -gA ZSE_REQ_TIER_LABEL=(sh SH slack DM/@ direct direct other other)
+# Group separators in the requests view (roadmap #58), as in the sessions
+# view: icon, title, colour.
+typeset -gA ZSE_REQ_TIER_TITLE=(sh 'SH requests' slack 'Slack and DMs' direct 'direct requests' other 'other')
+typeset -gA ZSE_REQ_TIER_ICON=(sh $'\U000f078f' slack $'\uf198' direct $'\uf09b' other '#')
+typeset -gA ZSE_REQ_TIER_SEP_COLOR=(sh ff5f5f slack ffaf00 direct d7d787 other 8a8a8a)
 # The age of an SH request: yellow after 4 hours, red after 1 day.
 typeset -gi ZSE_REQ_SH_WARN=$((4 * 3600)) ZSE_REQ_SH_LATE=86400
 # The order of the rows: a row's score is the sum of the weights of its
@@ -1657,10 +1739,12 @@ _z_req_prinfo() {
   local -a urls
   in=$(cat)
   urls=(${(f)"$(print -r -- "$in" | $jq -r '.[].url' 2>/dev/null)"})
-  q='query {'
+  q='query { viewer { login }'
   for i in {1..$#urls}; do
     [[ $urls[i] =~ '^https://github.com/([^/]+)/([^/]+)/pull/([0-9]+)$' ]] || continue
-    q+=" p$i: repository(owner: \"$match[1]\", name: \"$match[2]\") { pullRequest(number: $match[3]) { url headRefName baseRefName title body } }"
+    q+=" p$i: repository(owner: \"$match[1]\", name: \"$match[2]\") { pullRequest(number: $match[3]) { url headRefName baseRefName title body createdAt"
+    q+=" author { login ... on User { name } } assignees(first: 1) { nodes { login name } }"
+    q+=" commits(last: 30) { nodes { commit { committedDate } } } reviews(last: 30) { nodes { author { login } submittedAt } } } }"
   done
   q+=' }'
   if ((! $#urls)) || ! data=$(${ZSE_TIMEOUT:-timeout} 30 gh api graphql -f query="$q" 2>/dev/null); then
@@ -1670,11 +1754,31 @@ _z_req_prinfo() {
   print -r -- "$in" | $jq -c --argjson d "$data" --arg re "$ZSE_TICKET_RE" --arg not "${(j:|:)ZSE_TICKET_NOT}" '
     def tickets: [match($re; "g").captures[0].string | ascii_upcase
                   | select(split("-")[0] | test("^(" + $not + ")$") | not)];
-    ([$d.data[]? | .pullRequest | select(. != null)
-      | {key: .url, value: {head: .headRefName, base: .baseRefName,
+    def first_name: ((.name // "" | split(" ") | .[0] // "") as $f
+      | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | sub("-taktile$"; "")
+          | sub("^taktile-"; "") | split("-")[0] | split(".")[0] | split("_")[0]) end
+      | ascii_downcase | (.[0:1] | ascii_upcase) + .[1:]);
+    ($d.data.viewer.login // "") as $me
+    | ([$d.data | to_entries[] | select(.key != "viewer") | .value.pullRequest | select(. != null)
+      | ([.reviews.nodes[]? | select(.author.login == $me) | .submittedAt] | max) as $mine
+      | {key: .url, value: {head: .headRefName, base: .baseRefName, created: .createdAt,
           ticket: ([(.headRefName // "" | tickets), (.title // "" | tickets), (.body // "" | tickets)]
-                   | map(first // empty) | first)}}] | from_entries) as $p
-    | map(. + ($p[.url] // {}))'
+                   | map(first // empty) | first),
+          # The author by first name; a Claudius PR: the person it is for.
+          bot: ((.author.login // "") | test("claudius")),
+          name: (if (.author.login // "") | test("claudius")
+                 then ((.assignees.nodes[0] // {login: "claudius"}) | first_name)
+                 else (.author | first_name) end),
+          mine: $mine,
+          first_push: (if $mine == null then null
+                       else ([.commits.nodes[]? | .commit.committedDate | select(. > $mine)] | min) end)}}]
+      | from_entries) as $p
+    # wait: since when the author waits for me: the request (`at`) when I
+    # never reviewed or it came after my review, else the first push after
+    # my review; null: reviewed, nothing new.
+    | map(. + ($p[.url] // {})
+          | . + {wait: (if (.mine // null) == null then .at
+                        else (.mine as $m | [(.at | select(. > $m)), .first_push] | map(select(. != null)) | min) end)})'
 }
 
 _z_req_fetch() {
@@ -1960,11 +2064,12 @@ _z_req_refresh() {
     print -r -- "reload($ZSE_ZCALL _z_pick_lines)"
   fi
 }
+# The headers: keys, then a short legend (one line: fzf's change-header).
 _z_pick_header() {
-  print -r -- 'Enter switch · Tab review requests · Ctrl-R reload · Ctrl-X kill · Esc close   ● busy ◐ waiting ○ idle · review: ✱ new ↩ submitted ✔ approved ✗ closed ⇥ merged · struck through: done (stale)'
+  print -r -- "Enter switch · Tab requests · ^R reload · ^X kill │ NEW: ${ZSE_NEW_GLYPH[1]} commits ${ZSE_NEW_GLYPH[2]} comments ${ZSE_NEW_GLYPH[3]} reviews · AGE (review): the author's wait"
 }
 _z_req_header() {
-  print -r -- 'Enter start the review (dim: switch to its session) · Tab sessions · Ctrl-R search again · Esc close'
+  print -r -- 'Enter review (dim: open session) · Tab sessions · ^R search │ WAIT: the author'"'"'s wait · AGE: PR age'
 }
 
 # _z_req_lines [--fetch] — the requests view: a status line, then one row
@@ -2031,71 +2136,123 @@ _z_req_lines() {
              head: (map(.head // empty) | first), base: (map(.base // empty) | first),
              ticket: (map(.ticket // empty) | first),
              reviewed: (map(.reviewed // empty) | max),
+             name: (map(.name // empty) | first), bot: (map(.bot // false) | any),
+             created: (map(.created // empty) | first),
+             wait: (map(.wait // empty) | min),
              sh_at: (map(select((.group // .source) == "sh") | .at) | min),
              groups: (map(.group // .source) | unique | sort_by(. as $s | $order | index($s)))})
       | map(. + {g: (0 - ([.groups[] | $weight[.] // 0] | add))})
       | pr_groups[]
       | [.g, .url, .repo, .number, (.title | gsub("\t"; " ")), .author, .at, (.groups | join(",")),
-         (if .tree == "" then "." else .tree end), (if .tshow == "" then "." else .tshow end),
+         (if .tree == "" then "." else .tree end),
+         # The ticket of every PR (as in the sessions view; a group shows it too).
+         (if (.tshow // "") != "" then .tshow elif (.ticket // "") != "" then .ticket else "." end),
          (.sh_at // "."),
-         (if .reviewed != null and .reviewed > .at then .reviewed else "" end)] | @tsv
+         (if .reviewed != null and .reviewed > .at then .reviewed else "." end),
+         (.name // "."), (if .bot then "1" else "0" end), (.created // "."), (.wait // ".")] | @tsv
     ' $files 2>/dev/null)"})
-  # The VIA column fits the row with the most sources.
-  local -i iconw=6 n_src tw=0
-  local -a via
-  local line tk
+  # Column widths: VIA fits the row with the most sources; AUTHOR, TICKET
+  # and STATE fit their longest value (none: no column).
+  local -i iconw=6 n_src tw=0 aw=6 sw=0 secs wsecs
+  local -a via f
+  local line tk gi repo num title author at tree ticket sh_at reviewed name bot created wait mat
+  local -a srcs
+  local key state age wage tier bar agec fg icons head plain prc rc au mk label
+  local -a out
+  local -A count
+  # Pass 1: widths; the STATE text of rows with a session or a review.
+  local -A stt tiers
+  local -A trank=(sh 1 slack 2 direct 3 other 4)
+  local -i maxrank=0
   for line in $rows; do
-    via=(${(s:,:)${${(ps:\t:)line}[8]}})
+    f=("${(@ps:\t:)line}")
+    via=(${(s:,:)f[8]})
     n_src=$#via
     ((2 * n_src > iconw)) && iconw=$((2 * n_src))
-    # The TICKET column fits the longest ticket of a group (none: no column).
-    tk=${${(ps:\t:)line}[10]}
+    tk=${f[10]}
     [[ $tk != . ]] && ((${#tk} > tw)) && tw=${#tk}
-  done
-  local tcol=""
-  ((tw)) && tcol=" ${(r:tw:: :):-TICKET}"
-  ((tw && tw < 6)) && tw=6
-  local gi head plain repo num title author at key note age reviewed icons tree ticket sh_at
-  local tier bar agec fg
-  local -i secs
-  local -a srcs out
-  local -A count
-  for line in $rows; do
-    IFS=$'\t' read -r gi u repo num title author at srcs tree ticket sh_at reviewed <<<"$line"
-    [[ $tree == . ]] && tree=""
-    [[ $ticket == . ]] && ticket=""
-    [[ $sh_at == . ]] && sh_at=""
-    srcs=(${(s:,:)srcs})
-    key=$u note=""
-    # New commits alone (no request) only count without a review session.
-    [[ $srcs == rereview && -n ${sess[$u]:-} ]] && continue
+    name=${f[13]}
+    [[ $name == . ]] && name=${${${f[6]%-taktile}#taktile-}%%[-._]*}
+    [[ ${f[14]} == 1 ]] && name+=" 🤖"
+    _z_width_r "$name"
+    ((REPLY > aw)) && aw=$REPLY
+    u=${f[2]}
     if [[ -n ${sess[$u]:-} ]]; then
-      key=${sess[$u]}
-      note="  → ${sess[$u]} (Enter switches)"
-    elif [[ -n $reviewed ]]; then
-      _z_age_r "$reviewed"; note="  reviewed $REPLY ago"
+      _z_review "${sess[$u]}"
+      _z_review_badge_r "${sess[$u]}" 39 running
+      state="↪ session${REPLY_STATE:+ · ${REPLY//$'\e'\[[0-9;]#m/}}"
+    elif [[ ${f[12]} != (.|) ]]; then
+      _z_age_r "${f[12]}"; state="☑ reviewed $REPLY ago"
+    else
+      state=""
     fi
-    # The tier: the source with the highest weight (srcs come in rank order).
-    case $srcs[1] in
-      sh|slack) tier=$srcs[1] ;;
+    stt[$u]=$state
+    # The tier: the source with the highest weight (sources come in rank
+    # order); the rows that need me, per tier, for the group labels.
+    case $via[1] in
+      sh|slack) tier=$via[1] ;;
       linear|github) tier=direct ;;
       *) tier=other ;;
     esac
-    # A dimmed row (a note) gets no colours and does not count.
-    [[ -z $note ]] && ((count[$tier]++))
-    # An SH row shows the age of its oldest SH request (in your shift).
-    _z_age_r "${sh_at:-$at}"; age=$REPLY agec=""
-    if [[ -z $note && -n $sh_at ]]; then
-      secs=$REPLY_SECS
-      ((secs > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((secs > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
+    tiers[$u]=$tier
+    [[ -z $state && ! ( $via == rereview && -n ${sess[$u]:-} ) ]] && ((count[$tier]++))
+    _z_width_r "$state"
+    ((REPLY > sw)) && sw=$REPLY
+  done
+  ((tw && tw < 6)) && tw=6
+  ((sw && sw < 5)) && sw=5
+  for line in $rows; do
+    f=("${(@ps:\t:)line}")
+    gi=$f[1] u=$f[2] repo=$f[3] num=$f[4] title=$f[5] author=$f[6] at=$f[7]
+    srcs=(${(s:,:)f[8]})
+    tree=${f[9]:#.} ticket=${f[10]:#.} sh_at=${f[11]:#.} reviewed=${f[12]:#.}
+    name=${f[13]:#.} bot=${f[14]} created=${f[15]:#.} wait=${f[16]:#.}
+    # A cache from before the PR info had no wait: count from the request.
+    [[ -z $created && -z $reviewed ]] && wait=$at
+    key=$u
+    # New commits alone (no request) only count without a review session.
+    [[ $srcs == rereview && -n ${sess[$u]:-} ]] && continue
+    [[ -n ${sess[$u]:-} ]] && key=${sess[$u]}
+    state=${stt[$u]:-}
+    # A local review (/review-plus:review, not posted) after the wait
+    # started: I reviewed, the author does not wait for me any more.
+    mk="${XDG_CACHE_HOME:-$HOME/.cache}/zse/reviews/$repo/$num.json"
+    if [[ -n $wait && -r $mk ]]; then
+      mat=$(${ZSE_JQ:-jq} -r '.at // ""' "$mk" 2>/dev/null)
+      [[ -n $mat && $mat > $wait ]] && wait=""
     fi
-    # Each icon is one cell (Nerd Font Mono); zsh counts the Nerd Font ones
-    # as zero, so pad by the number of icons.
+    tier=${tiers[$u]}
+    # A group separator before each tier, with the rows that need me (the
+    # cursor skips it). A stack or ticket group stays together in the group
+    # of its first PR: a lower tier inside it does not start a new group.
+    if ((trank[$tier] > maxrank)); then
+      maxrank=${trank[$tier]}
+      label="${ZSE_REQ_TIER_ICON[$tier]:+${ZSE_REQ_TIER_ICON[$tier]} }${ZSE_REQ_TIER_TITLE[$tier]}${count[$tier]:+ · ${count[$tier]}} "
+      _z_width_r "$label"
+      label+=${(l:width - REPLY::─:)}
+      _z_hex_fg_r ${ZSE_REQ_TIER_SEP_COLOR[$tier]}
+      out+="	${REPLY}${label}${e}[39m"
+    fi
+    # WAIT: since when the author waits for me (an SH row: since the oldest
+    # SH request); AGE: the PR's age.
+    agec="" wage='—'
+    [[ -n $sh_at ]] && wait=$sh_at
+    if [[ -n $wait ]]; then
+      _z_age_r "$wait"; wage=$REPLY wsecs=$REPLY_SECS
+      # Colour only what someone asked me for (not the `other` tier).
+      if [[ -z $state && $tier != other ]]; then
+        if [[ -n $sh_at ]]; then
+          ((wsecs > ZSE_REQ_SH_LATE)) && agec=${ZSE_REQ_COLOR[sh]} || { ((wsecs > ZSE_REQ_SH_WARN)) && agec=ffff5f; }
+        else
+          ((wsecs > ZSE_AGE_LATE)) && agec=ff5f5f || { ((wsecs > ZSE_AGE_WARN)) && agec=ffff5f; }
+        fi
+      fi
+    fi
+    _z_age_r "${created:-$at}"; age=$REPLY
     icons=""
     for src in $srcs; do
       fg=${ZSE_REQ_COLOR[$src]:-}
-      # A dimmed row: the same hue, darker.
-      [[ -n $fg && -n $note ]] && { _z_hex_mute_r $fg; fg=$REPLY; }
+      [[ -n $fg && -n $state ]] && { _z_hex_mute_r $fg; fg=$REPLY; }
       if [[ -n $fg ]]; then
         _z_hex_fg_r $fg
         icons+="${REPLY}${ZSE_REQ_ICON[$src]:-?}${e}[39m "
@@ -2105,33 +2262,51 @@ _z_req_lines() {
     done
     bar=" "
     fg=${ZSE_REQ_TIER_COLOR[$tier]:-}
-    # A dimmed row keeps its bar, in grey.
-    [[ -n $fg && -n $note ]] && fg=${ZSE_REQ_UL_COLOR[dim]}
+    [[ -n $fg && -n $state ]] && fg=${ZSE_REQ_UL_COLOR[dim]}
     [[ -n $fg ]] && { _z_hex_fg_r $fg; bar="${REPLY}▌${e}[39m"; }
-    # First part of the login: katia-recard-taktile → katia
-    author=${${${author%-taktile}#taktile-}%%[-._]*}
-    _z_repo_short_r "${repo#*/}"
-    head="$bar ${icons}${(l:iconw - 2 * $#srcs:: :)} ${(r:16:: :):-$REPLY#$num} "
+    # The author by first name (from the PR info; older caches: the login).
+    [[ -z $name ]] && { name=${${${author%-taktile}#taktile-}%%[-._]*}; name=${(C)name}; }
+    au=$name
+    [[ $bot == 1 ]] && au="${e}[3m${name} 🤖${e}[23m" name+=" 🤖"
+    # The PR (`infra#7812`) and the ticket in the repo colour, as in the
+    # sessions view.
+    _z_repo_short_r "${repo#*/}"; prc="$REPLY#$num"
+    _z_repo_color_r "$repo"; _z_hex_fg_r $REPLY; rc=$REPLY
+    head="$bar ${icons}${(l:iconw - 2 * $#srcs:: :)} ${rc}${prc%%\#*}${e}[39m#${prc#*\#}${(l:16 - ${#prc}:: :)} "
+    _z_width_r "$name"
+    head+="${au}${(l:aw - REPLY:: :)}"
+    ((tw)) && head+="  ${ticket:+${rc}${ticket}${e}[39m}${(l:tw - ${#ticket}:: :)}"
+    if ((sw)); then
+      _z_width_r "$state"
+      head+="  ${state}${(l:sw - REPLY:: :)}"
+    fi
     if [[ -n $agec ]]; then
       _z_hex_fg_r $agec
-      head+="${REPLY}${(l:4:: :)age}${e}[39m"
+      head+="  ${REPLY}${(l:4:: :)wage}${e}[39m"
     else
-      head+=${(l:4:: :)age}
+      head+="  ${(l:4:: :)wage}"
     fi
-    head+="  ${(r:14:: :)${author[1,14]}}"
-    ((tw)) && head+=" ${(r:tw:: :)ticket}"
-    title="$tree$title"
+    head+=" ${e}[2m${(l:4:: :)age}${e}[22m"
+    # The title without the ticket ID (it has its own column).
+    if [[ -n $ticket ]]; then
+      title=${title//\[$ticket\] /}
+      title=${title#$ticket: }
+      title=${title#$ticket }
+    fi
+    title="${tree}${title}"
     plain=${head//$e\[[0-9;]#m/}
-    rest=$((width - ${(m)#plain} - ${(m)#note} - 2 - ${#${(M)srcs:#(sh|slack|linear|github|rereview|bot)}}))
+    _z_width_r "$plain"
+    rest=$((width - REPLY - 2))
+    ((rest > width * ZSE_TITLE_PCT / 100)) && rest=$((width * ZSE_TITLE_PCT / 100))
+    ((rest > 0 && ${(m)#title} > rest)) && title="${title[1,rest-1]}…"
     if ((rest > 0)); then
-      if [[ -z $note && ( $tier == sh || $tier == slack ) ]]; then
+      if [[ -z $state && ( $tier == sh || $tier == slack ) ]]; then
         head+="  ${e}[1m${title[1,rest]}${e}[22m"
       else
         head+="  ${title[1,rest]}"
       fi
     fi
-    head+=$note
-    if [[ -n $note ]]; then
+    if [[ -n $state ]]; then
       _z_hex_ul_r ${ZSE_REQ_UL_COLOR[dim]}
       out+="$key	${REPLY}${e}[2m${head//$e\[22m/}${e}[22m"
     else
@@ -2139,14 +2314,14 @@ _z_req_lines() {
       out+="$key	${REPLY}$head"
     fi
   done
-  # Column header (fzf --header-lines=1), then the status line: the rows
-  # per tier (not dimmed), then the state of each source.
-  local -a cnt
-  for tier in sh slack direct other; do
-    ((${count[$tier]:-0})) && cnt+="${count[$tier]} ${ZSE_REQ_TIER_LABEL[$tier]}"
-  done
-  print -r -- "	${e}[2m  ${(r:iconw:: :):-VIA} $(printf '%-16s %4s  %-14s' PR AGE AUTHOR)${tcol:+ ${(r:tw:: :):-TICKET}}  TITLE${e}[22m"
-  print -r -- "	${e}[2m${(j: · :)cnt}${cnt:+ │ }${(j: · :)st}${e}[22m"
+  # Column header (fzf --header-lines=1), then the status line: the state
+  # of each source (the counts are in the group labels).
+  head="  ${(r:iconw:: :):-VIA} ${(r:16:: :):-PR} ${(r:aw:: :):-AUTHOR}"
+  ((tw)) && head+="  ${(r:tw:: :):-TICKET}"
+  ((sw)) && head+="  ${(r:sw:: :):-STATE}"
+  head+="  WAIT  AGE  TITLE"
+  print -r -- "	${e}[2m${head}${e}[22m"
+  print -r -- "	${e}[2m${(j: · :)st}${e}[22m"
   print -rl -- $out
 }
 

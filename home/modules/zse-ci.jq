@@ -90,7 +90,7 @@ def outcome:
                | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | sub("-taktile$"; "") | sub("^taktile-"; "") | split("-")[0] | split(".")[0] | split("_")[0]) end
                | ascii_downcase | (.[0:1] | ascii_upcase) + .[1:]);
       if (.author.login // "") | test("taktile-claudius")
-      then "🤖 " + ((.assignees // [])[0] // {login: "claudius"} | first_name)
+      then ((.assignees // [])[0] // {login: "claudius"} | first_name) + " 🤖"
       else (.author | first_name) end),
     bot: ((.author.login // "") | test("taktile-claudius")),
     state, draft: .isDraft, decision: (.reviewDecision // ""), mergeable: (.mergeable // ""),
@@ -109,6 +109,18 @@ def outcome:
     base: (if $base == null then null else ($base + {at: ($base.at[0:16] | sub("T"; " "))}) end),
     new_commits: [$new_commits[] | {oid: .oid[0:7], line: .messageHeadline[0:80]}],
     new_others: [$new_others[] | . + {at: (.at[0:16] | sub("T"; " "))}],
+    # Counts for the picker's NEW column.
+    counts: {commits: ($new_commits | length),
+             comments: ([$new_others[] | select(.kind == "comment")] | length),
+             reviews: ([$new_others[] | select(.kind != "comment")] | length)},
+    # Since when the author waits for me (ISO UTC; null: not waiting): the
+    # PR's creation when I never reviewed or commented, else the first new
+    # commit after my last review (or the first new comment / review by
+    # others). Reset by my next review or comment.
+    wait_since: (if $review_state != "new" then null
+                 elif $base == null then (.createdAt // null)
+                 elif ($new_commits | length) > 0 then ($new_commits[0].committedDate // null)
+                 else ($new_others[0].at // null) end),
     new: $new,
     review_state: $review_state,
     local: ($base.kind == "local review" and $base.outcome != "posted"),

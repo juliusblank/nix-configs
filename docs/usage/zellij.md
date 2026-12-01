@@ -363,27 +363,37 @@ sessions: stop them with `zse stop --all` before you change it, and run
 - **`zse pick`** — fzf over all registered and running sessions (a fixed
   first line names the columns in both views), one line each, every
   column in the same cell on every row:
-  `[SH bar][status icon] STATUS  SESSION  AUTHOR  TICKET  [activity] STATE  AGE  TITLE`.
+  `[SH bar][status icon] STATUS  NEW  SESSION  AUTHOR  TICKET  [activity] STATE  AGE  TITLE`.
   The SH bar (`▊`, red) marks a review requested from Support Hero in
   your shift. The status icon of a review says whether you need to act:
   `☐` white (not reviewed, or something new), `☑` grey (you commented or
   requested changes), `󰸞` green (approved), `` violet (merged), `✗` grey
   (closed); tickets and projects show their Linear status, other use
-  cases their use-case colour. STATUS is the review state from the
-  `zse-ci` pane, 18 cells wide (`ZSE_STATUS_W`, longer text ends in `…`):
-  `pending`, `+2  | +1  | +1 ` (new commits, and comments and
-  reviews by others), `re-review` (new commits after your approval or
-  change request), `commented`, `chg requested`, `approved`, `merged`,
-  `closed`. A row that needs you (`☐`) is bold as a whole. AUTHOR is the
-  PR author's first name; a Claudius PR shows the person who asked for it
-  in italics: `🤖 Matei`. TICKET is the ticket ID (from the PR title or
+  cases their use-case colour. STATUS is the review state word from the
+  `zse-ci` pane, 13 cells wide (`ZSE_STATUS_W`): `pending` (not reviewed
+  yet), `new` (something new since your review), `re-review` (new
+  commits after your approval or change request), `commented`,
+  `chg requested`, `not posted`, `approved`, `merged`, `closed`. NEW (a
+  review with something new) has three fixed slots, so the numbers line
+  up: `󰜘` new commits, `󰆉` comments, `󰈈` reviews by others, since your
+  last review; the header line has the legend. A row that needs you
+  (`☐`) is bold as a whole. AUTHOR is the PR author's first name; a
+  Claudius PR shows the person who asked for it in italics, with the
+  robot after the name: `Matei 🤖`. TICKET is the ticket ID (from the PR title or
   branch, or a ticket session's name); it is not repeated in the title.
   The repo part of a review's name (`infra-7812`) and the ticket ID have a
-  colour per repo (`ZSE_REPO_COLOR`). A bar in the first cell and bold text
+  colour per repo (`ZSE_REPO_COLOR`, muted; any other repo gets a stable
+  colour from `ZSE_REPO_COLOR_POOL` by a hash of its name). A bar in the first cell and bold text
   show attention: amber when the row needs you (something new, input
   needed, a ticket or project in progress), red for an SH review that needs
-  you, none otherwise (rows have no background colour); the
-  AGE of such a row turns yellow after 1 day and red after 3 days. Done
+  you, none otherwise (rows have no background colour). AGE of a review
+  is how long the author waits for you: since the PR was opened (before
+  your first review), else since the first push, comment or review after
+  your last review; your next review or comment resets it, and it shows
+  `—` while nothing is new (a local `/review-plus:review` counts too).
+  Other rows: since the last start. The AGE of a row that needs you turns
+  yellow after 1 day and red after 3 days. TITLE takes at most
+  `ZSE_TITLE_PCT` % (40) of the width and ends in `…`. Done
   rows (approved, merged, closed, stale) are grey. The current row is
   bold on a light slate background with an amber `▌`. Then background
   agents and the title. Reviews that need attention come first in their
@@ -448,7 +458,7 @@ sessions: stop them with `zse stop --all` before you change it, and run
     other channels without a mention of you, and your own and closed PRs
     are left out; Linear review requests are found on GitHub by the exact
     PR title; a PR you reviewed after the
-    request says `reviewed 2d ago`). Each source searches
+    request says `☑ reviewed 2d ago` in STATE). Each source searches
     again every time you open the view, and its rows appear when it is
     done; the first line says which source still searches. One row per
     PR. The first column shows where the request came from: the siren
@@ -463,16 +473,30 @@ sessions: stop them with `zse stop --all` before you change it, and run
     Linear and GitHub 4, new commits 2, team 1): SH requests come first,
     then every row with Slack before every row without it, and inside each level more sources come
     first (Slack + GitHub before Slack only). Equal scores: oldest first.
-    Then repo and number, age, author (first part of the login), title.
+    The columns, in the same order and colours as the sessions view:
+    VIA (the source icons), PR (`infra#7812`, the repo part in the
+    repo colour), AUTHOR (first name from GitHub; a Claudius PR: the
+    person it is for, `Robin 🤖`), TICKET (in the repo colour), STATE
+    (`↪ session · re-review` when a review session exists, `☑ reviewed
+    4d ago` when you reviewed after the request), WAIT (how long the
+    author waits for you: since the request, or since the first push
+    after your last review; `—` when you reviewed and nothing is new;
+    yellow after 1 day, red after 3 days, for requests to you), AGE (the
+    PR's age, dim) and TITLE (at most 40 % of the width). Rows are grouped
+    by tier under separator lines with the number of rows that need you
+    (`SH requests · 1`, `Slack and DMs · 5`, `direct requests · 4`,
+    `other · 73`); a stack or ticket group stays in the group of its
+    first PR.
     Colors (rows that are not dimmed): each icon has a color (siren red,
     Slack amber, Linear violet, clock cyan, `#` grey); the first cell is a
     `▌` in the color of the row's tier (SH red, DM/`@` amber, GitHub or
-    Linear pale yellow; no bar for the others); in an SH row the age (of
+    Linear pale yellow; no bar for the others); in an SH row WAIT (since
     the oldest SH request) is yellow after 4 hours and red after 1 day;
     SH and DM/`@` rows have a bold title. A dimmed row keeps its bar in
     grey. The current row is underlined, in a muted color of its tier
-    (grey for sessions and dimmed rows); the pointer is grey. The status line starts with the
-    number of rows per tier, for example `2 SH · 5 DM/@ · 3 direct`.
+    (grey for sessions and dimmed rows); the pointer is grey. The status
+    line says per source whether it still searches, failed, or how old
+    its result is.
     PRs that belong together stay together (both views): a stack (a PR
     based on another listed PR's branch) shows as one block, base first,
     the PRs above it indented with `├` / `└`; PRs with the same ticket ID

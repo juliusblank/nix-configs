@@ -19,7 +19,7 @@ check() {
 # A PR: my approval at c1 (day 1, 10:00), a new commit c2 (11:00), a comment
 # by the author (12:00).
 pr='{
-  "url": "https://github.com/o/r/pull/7", "state": "OPEN", "title": "t",
+  "url": "https://github.com/o/r/pull/7", "state": "OPEN", "title": "t", "createdAt": "2026-11-30T08:00:00Z",
   "author": {"login": "ann", "name": "Ann B"},
   "commits": [
     {"oid": "c1aaaaaaaa", "committedDate": "2026-12-01T09:00:00Z", "messageHeadline": "one"},
@@ -54,6 +54,16 @@ check "marker event changes" "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T13:00
 check "marker posted"        "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T13:00:00Z","outcome":"posted","event":"APPROVE"}' "$sum")" \
   "approved 0 0 false approved"
 check "marker without at"    "$(run '{"head":"c2bbbbbbbb"}' "$sum")" "new 1 1 false approved"
+
+# NEW counts and the wait (picker columns)
+check "counts"               "$(run null '[.counts.commits, .counts.comments, .counts.reviews] | join(" ")')" "1 1 0"
+check "wait new commit"      "$(run null .wait_since)" "2026-12-01T11:00:00Z"
+check "wait reset"           "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T13:00:00Z","outcome":"local","event":""}' '.wait_since')" "null"
+check "wait comment only"    "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"local","event":""}' '.wait_since')" "2026-12-01T12:00:00Z"
+pr0=$(printf '%s' "$pr" | "$JQ" -c '.reviews = []')
+check "wait never reviewed"  "$(printf '%s' "$pr0" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .wait_since)" "2026-11-30T08:00:00Z"
+bot=$(printf '%s' "$pr" | "$JQ" -c '.author = {login: "app/taktile-claudius"} | .assignees = [{login: "robin-x", name: "Robin Y"}]')
+check "bot author"           "$(printf '%s' "$bot" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .author)" "Robin 🤖"
 
 echo
 if ((fails)); then
