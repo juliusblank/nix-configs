@@ -714,6 +714,8 @@ unfunction claude
   check "say colour bold"   "$out"                                "${e}[38;5;78m✓${e}[39m started ${e}[1mabc${e}[22m in /tmp"
   out=$(NO_COLOR=1 _z_ok x)
   check "say NO_COLOR"      "$out"                                "zse: x"
+  out=$(_z_ui_fancy() { true; }; _z_spin_begin "starting 'abc'" >/dev/null; print -r -- "$ZSE_SPIN_TEXT")
+  check "spinner bold name" "$out"                                "starting ${e}[1mabc${e}[22m"
   check "dur short"         "$(_z_dur 1.44)"                      "1.4s"
   check "dur long"          "$(_z_dur 75.2)"                      "1:15"
 

@@ -102,11 +102,13 @@ _z_ui_wait() {
 }
 
 # _z_spin_begin TEXT — a spinner line on stdout until _z_spin_end (only in
-# a terminal; ZSE_UI_TICK redraws it).
+# a terminal; ZSE_UI_TICK redraws it). 'name' in TEXT shows in bold.
 _z_spin_begin() {
   _z_ui_fancy 1 || return 0
+  setopt local_options extended_glob
   zmodload zsh/datetime
-  typeset -g ZSE_SPIN_TEXT=$1 ZSE_UI_TICK=_z_spin_tick
+  local e=$'\e'
+  typeset -g ZSE_SPIN_TEXT=${1//(#b)\'([^\' ]##)\'/${e}[1m${match[1]}${e}[22m} ZSE_UI_TICK=_z_spin_tick
   typeset -gF ZSE_SPIN_T0=$EPOCHREALTIME
   typeset -gi ZSE_SPIN_I=0
   print -n $'\e[?25l'
@@ -848,7 +850,7 @@ _z_launch() {
   # A background start shows a spinner (unless a panel draws already).
   local spun=""
   if [[ -n $bg && -z ${ZSE_UI_TICK:-} ]] && _z_ui_fancy 1; then
-    _z_spin_begin "starting $'\e[1m'$name$'\e[22m'"
+    _z_spin_begin "starting '$name'"
     spun=1
   fi
   # A foreground client in this terminal: tint it now, reset it when the
@@ -3318,7 +3320,7 @@ _zse_restart() {
       if ((panel)); then
         _z_panel_set $i run "stopping…"
       else
-        _z_spin_begin "stopping $'\e[1m'$n$'\e[22m'"
+        _z_spin_begin "stopping '$n'"
       fi
       if ! zellij kill-session "$n" >/dev/null 2>&1; then
         ((panel)) && _z_panel_set $i fail "did not stop"
