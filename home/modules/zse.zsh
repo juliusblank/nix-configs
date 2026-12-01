@@ -1434,7 +1434,8 @@ _z_stale() {
       rs=$REPLY
       if [[ $rs == merged || $gh == merged ]]; then REPLY='✓ merged'; return 0; fi
       if [[ $rs == closed || $gh == closed ]]; then REPLY='⊘ closed'; return 0; fi
-      if [[ $rs == approved ]]; then REPLY='✓ approved'; return 0; fi
+      # Approved, then new comments (zse-ci label): not stale yet.
+      if [[ $rs == approved && $REPLY_LABEL != 'new comments' ]]; then REPLY='✓ approved'; return 0; fi
       ;;
     ticket | project)
       if [[ $gh == merged ]]; then REPLY='✓ merged'; return 0; fi

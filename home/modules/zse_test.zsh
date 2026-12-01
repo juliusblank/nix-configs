@@ -867,6 +867,12 @@ unfunction claude
   check "status words"      "$out" "new commits,new review,new comments,new comments,pending,"
   _z_review_badge_r d
   check "approved+ plain"   "$REPLY" "new comments"
+  local ZSE_STATE_DIR=$(mktemp -d)
+  _z_reg_write d review /tmp ""; _z_reg_write g review /tmp ""
+  printf 'state=approved\nlabel=approved\n' >"$f/g.pr"
+  _z_stale d; check "approved+ not stale" "$?" 1
+  _z_stale g; check "approved stale"      "$?" 0
+  rm -rf "$ZSE_STATE_DIR"
   rm -rf "$XDG_CACHE_HOME"
 }
 
