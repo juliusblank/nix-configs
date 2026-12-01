@@ -175,6 +175,9 @@ check "pick row width"    "$(_z_width "$plain")"               80
 s1=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}; s1=${s1%% (running|idle|input needed|stopped) *}
 s2=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}; s2=${s2%% (running|idle|input needed|stopped) *}
 check "pick name column"  "$(_z_width "$s1")"                "$(_z_width "$s2")"
+check "width nerd glyph"   "$(_z_width $'+2 \uf417 | +1 \uf41f')"  11
+check "width md glyph"     "$(_z_width $'\U000f04b2 x')"         3
+check "width emoji"        "$(_z_width $'\U0001f916 R')"         4
 unfunction zellij
 
 # Review states (the zse-ci state file)
@@ -202,9 +205,10 @@ row_b=${(M)lines:#rev-b$'\t'*}; row_b=${${row_b#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "pick author"       "${${${row_a#*rev-a }## #}%% *}"   "Theo"
 check "pick author align" "${#${row_a%%running*}}"           "${#${row_b%%running*}}"
 check "pick new first"    "${(j:,:)${(@M)picked:#rev-*}}"     "rev-b,rev-a"
-_z_hex_bg_r $ZSE_TINT_ACT $ZSE_ATT_PCT; att=$REPLY
-check "attention tint"    "$([[ ${(M)lines:#rev-b$'\t'*} == *$'\e['$att'm'* ]] && print yes)" yes
-check "no tint waiting"   "$([[ ${(M)lines:#rev-a$'\t'*} == *$'\e[48;2;'* ]] || print yes)" yes
+_z_hex_fg_r $ZSE_ATT_COLOR; att="${REPLY}▊"
+check "attention bar"     "$([[ ${(M)lines:#rev-b$'\t'*} == *"$att"* ]] && print yes)" yes
+check "no bar waiting"    "$([[ ${(M)lines:#rev-a$'\t'*} == *"$att"* ]] || print yes)" yes
+check "no row background" "$([[ ${(j::)lines} == *$'\e[48;2;'* ]] || print yes)" yes
 unfunction zellij
 rm -rf "$XDG_CACHE_HOME"; unset XDG_CACHE_HOME
 # Stacks and ticket groups in the sessions view (review sessions)

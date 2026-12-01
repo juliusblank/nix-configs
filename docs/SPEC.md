@@ -93,7 +93,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 53 | zse: fast pickers, list first, then complete; Claudius PRs of my team | Done — the sessions view shows in under 0.3 s from cached data and completes itself in the background; fewer subshells in both views; Claudius PRs that ask platform-team for review show when a chosen person is the assignee. Spec in *zse: picker speed and Claudius PRs* below. |
 | 54 | zse: sessions view layout: action icons, clear wording, activity icons | Done — the first column says whether you need to act; STATUS moves left of SESSION; clear words for what is new; activity as icons next to STATE (`input needed`); Claudius PRs show the requester; a red stop sign for stopped sessions. Spec in *zse: sessions view layout* below. |
 | 55 | zse: shift layout for Release Manager and Support Hero | Planned — one `shift` session per week. `release` tab: release clock, a live pipeline board (deployment-pipeline pages data, taktile-infra), a prioritised problem list, tips with prior art, dispatch keys after a confirmation. `support` tab: pages, incidents by priority, SH requests from all channels, triage with SLA, tips, macOS notifications. `handover` tab: a Slack draft. A tab for a role you do not have this week is dimmed. Spec in *zse: shift layout for Release Manager and Support Hero* below. |
-| 56 | zse: sessions view columns, short status, attention shading | Done — a short fixed-width STATUS (`pending`, `+2  | +1 `, `re-review`, `chg requested`); AUTHOR and TICKET get their own columns; the background shows rows that need you (amber, SH red), not the session shade; repo colours as text; done rows grey and readable; a brighter current row instead of the underline; the age turns red over time. Spec in *zse: sessions view columns, short status and attention shading* below. |
+| 56 | zse: sessions view columns, short status, attention shading | Done — a short fixed-width STATUS (`pending`, `+2  | +1 `, `re-review`, `chg requested`); AUTHOR and TICKET get their own columns; a bar and bold text show rows that need you (amber, SH red), not a background; repo colours as text; done rows grey and readable; a brighter current row instead of the underline; the age turns red over time. Spec in *zse: sessions view columns, short status and attention shading* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -341,20 +341,22 @@ Every column starts in the same cell on every row: a row without the SH bar has 
 - **TICKET:** its own column with the ticket ID (from the PR title, branch or the ticket group of #49), removed from TITLE. Empty when there is none. Tickets and projects show their own ID.
 - **AGE:** the age, as now; it turns yellow after `ZSE_AGE_WARN` (1 day) and red after `ZSE_AGE_LATE` (3 days) for rows that need you (SH rows keep 4 h / 1 day).
 
-**Shading (attention first):** the row background comes from what the row needs from you, no longer from the session shade:
+**Shading (attention first):** what the row needs from you sets a bar in the first cell and the text weight. Rows have no background colour: fzf 0.72 keeps a row's own ANSI background on the current row, so a tinted row hid the cursor line (and the amber tint looked brown).
 
-| Row | Background |
+| Row | Marker |
 |---|---|
-| needs you: `pending`, new items, `re-review`; a ticket or project in progress; waiting for input | amber tint (`ZSE_TINT_ACT`, d29922 at 18 %) |
-| SH row that needs you | red tint (f85149 at 18 %), plus the red bar |
-| waiting on others: `commented`, `chg requested`; running without input | no tint |
-| done: `approved`, `merged`, `closed`, stale | no tint, text grey (8a8a8a), name struck through |
+| needs you: `pending`, new items, `re-review`; a ticket or project in progress; waiting for input | amber bar `▊` (`ZSE_ATT_COLOR`, ffaf00), bold |
+| SH row that needs you | the red SH bar, bold |
+| waiting on others: `commented`, `chg requested`; running without input | no bar |
+| done: `approved`, `merged`, `closed`, stale | no bar, text grey (8a8a8a), name struck through |
 
 **Repo colour:** the repo part of the session name (`rev-infra-7812`) and the TICKET column keep a colour per repo, as text colour only (`ZSE_REPO_COLOR`): taktile-infra teal 4fb3bf, workspace-services blue 6c9ef8, taktile-services violet b48ead, claude_code_fleet orange e0a050, taktile-skills and claude-skills pink d987b0, nix-configs green 7fbf7f, others grey 9aa0a6.
 
-**Done rows readable:** a merged, closed or stale row is grey text on the plain background (no dim on a tinted background, which made the top merged row hard to read).
+**Done rows readable:** a merged, closed or stale row is grey text on the plain background (no dim).
 
-**Current row:** no underline. The current row is bold, on a light grey background (`bg+` 3a3a3a), with an amber pointer `▌`. A brighter tint per row is not possible: fzf 0.72 keeps a row's own ANSI background on the current row and uses `bg+` only where the row has none (tested).
+**Current row:** no underline. The current row is bold, on a light slate background (`bg+` 3d4a66), with an amber pointer `▌`. This works on every row because no row has its own background.
+
+**Column widths:** a Nerd Font glyph (Private Use Area) is one cell. zsh counts it as zero or one cell, depending on its wcwidth data; `_z_width_r` adds one cell only for the glyphs that zsh counts as zero. (It added one for every glyph, so a STATUS with `` or `` moved its row one cell left per glyph.)
 
 **Header:** `   STATUS             SESSION  AUTHOR  TICKET     STATE  AGE  TITLE`, aligned with the rows.
 
