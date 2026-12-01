@@ -878,12 +878,12 @@ typeset -gA ZSE_GROUP_LABEL=(review reviews review-doc 'doc reviews' ticket tick
 # Row background in the picker: ZSE_TINT_PCT % of the session's shade mixed
 # into ZSE_TERM_BG (see "Terminal tint").
 typeset -gi ZSE_TINT_PCT=${ZSE_TINT_PCT:-14}
-# Sessions view (roadmap #56): the STATUS column width; the row tint for
-# rows that need you (amber; SH rows red), mixed into ZSE_TERM_BG; the age
+# Sessions view (roadmap #56): the STATUS column width; the bar colour for
+# rows that need you (amber; SH rows keep their red bar); the age
 # of a row that needs you turns yellow after ZSE_AGE_WARN and red after
 # ZSE_AGE_LATE seconds; done rows in grey; a text colour per repo.
-typeset -gi ZSE_STATUS_W=${ZSE_STATUS_W:-18} ZSE_ATT_PCT=${ZSE_ATT_PCT:-18}
-typeset -g ZSE_TINT_ACT=${ZSE_TINT_ACT:-d29922} ZSE_TINT_SH=${ZSE_TINT_SH:-f85149} ZSE_DONE_COLOR=8a8a8a
+typeset -gi ZSE_STATUS_W=${ZSE_STATUS_W:-18}
+typeset -g ZSE_ATT_COLOR=${ZSE_ATT_COLOR:-ffaf00} ZSE_DONE_COLOR=8a8a8a
 typeset -gi ZSE_AGE_WARN=86400 ZSE_AGE_LATE=$((3 * 86400))
 typeset -gA ZSE_REPO_COLOR=(taktile-infra 4fb3bf workspace-services 6c9ef8 taktile-services b48ead
   claude_code_fleet e0a050 taktile-skills d987b0 claude-skills d987b0 nix-configs 7fbf7f)
@@ -1373,10 +1373,11 @@ _z_pick_lines() {
       if [[ $uc == (ticket|project) ]]; then _z_sg "$n" lin; [[ $REPLY == started ]] && needs=1; fi
     fi
     [[ -n ${stales[$n]:-} || ${states[$n]} == (approved|merged|closed) ]] && done=1 needs=0
-    bg=""
+    # A row that needs you: an amber bar (SH rows keep their red bar) and
+    # bold text. No row background: fzf would keep it on the current row
+    # and hide the cursor line (bg+).
     if ((needs)); then
-      [[ -n ${shat[$n]:-} ]] && _z_hex_bg_r $ZSE_TINT_SH $ZSE_ATT_PCT || _z_hex_bg_r $ZSE_TINT_ACT $ZSE_ATT_PCT
-      bg=$REPLY
+      if [[ -z ${shat[$n]:-} ]]; then _z_hex_fg_r $ZSE_ATT_COLOR; bar="${REPLY}▊${e}[39m"; fi
       # The age of a row that needs you (SH rows keep their own limits).
       if [[ -z ${shat[$n]:-} ]]; then
         _z_age_r "$started"
@@ -1447,7 +1448,6 @@ _z_pick_lines() {
       head="${e}[2m${head}${e}[22m"
     fi
     row=$head
-    [[ -n $bg ]] && row="${e}[${bg}m${head}${e}[0m"
     rows+=("${ZSE_GROUPS[(ie)$g]} $sort ${started:-0}	$n	$row")
   done
   # Column header (fzf --header-lines=1: fixed, not selectable)
@@ -2182,17 +2182,15 @@ _z_status_icon_r() {
 _z_hex_ul_r() { REPLY=$'\e'"[58;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 _z_hex_ul() { print -rn -- $'\e'"[58;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))m"; }
 
-# _z_width TEXT — the width in cells of plain TEXT: zsh counts a Nerd Font
-# glyph (Private Use Area) as zero cells; in the font it is one.
+# _z_width TEXT — the width in cells of plain TEXT. A Nerd Font glyph
+# (Private Use Area) is one cell in the font; depending on its wcwidth data,
+# zsh counts it as zero or one cell: add one only for those it counts as zero.
 # _z_width_r TEXT — the same in REPLY (no subshell).
 _z_width_r() {
   local pua=${1//[^$'\ue000'-$'\uf8ff'$'\U000f0000'-$'\U000ffffd']/}
-  REPLY=$((${(m)#1} + ${#pua}))
+  REPLY=$((${(m)#1} + ${#pua} - ${(m)#pua}))
 }
-_z_width() {
-  local pua=${1//[^$'\ue000'-$'\uf8ff'$'\U000f0000'-$'\U000ffffd']/}
-  print -r -- $((${(m)#1} + ${#pua}))
-}
+_z_width() { _z_width_r "$1"; print -r -- $REPLY; }
 
 # _z_hex_mute RRGGBB — the colour at 55 % brightness (for dimmed rows).
 _z_hex_mute_r() { printf -v REPLY '%02x%02x%02x' $((16#${1[1,2]} * 55 / 100)) $((16#${1[3,4]} * 55 / 100)) $((16#${1[5,6]} * 55 / 100)); }
@@ -2221,7 +2219,7 @@ _zse_pick() {
   (_z_activity_refresh) &>/dev/null &!
   choice=$(COLUMNS=${COLUMNS:-$(tput cols 2>/dev/null)} _z_pick_lines --cached \
     | fzf --ansi --delimiter=$'\t' --with-nth=2.. --layout=reverse --cycle \
-    --color='fg+:bold,bg+:#3a3a3a,pointer:#ffaf00' --pointer='▌' \
+    --color='fg+:bold,bg+:#3d4a66,pointer:#ffaf00' --pointer='▌' \
     --listen-unsafe="$ZSE_FZF_SOCK" --track --id-nth=1 --header-lines=1 \
     --header="$(_z_pick_header)" \
     --preview="zsh -c 'source \"\$ZSE_SOURCE\"; _z_pick_preview \"\$1\"' zse {1}" \

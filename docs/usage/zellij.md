@@ -377,21 +377,19 @@ sessions: stop them with `zse stop --all` before you change it, and run
   in italics: `🤖 Matei`. TICKET is the ticket ID (from the PR title or
   branch, or a ticket session's name); it is not repeated in the title.
   The repo part of a review's name (`infra-7812`) and the ticket ID have a
-  colour per repo (`ZSE_REPO_COLOR`). The background shows attention: amber
-  when the row needs you (something new, input needed, a ticket or project
-  in progress), red for an SH review that needs you, none otherwise; the
+  colour per repo (`ZSE_REPO_COLOR`). A bar in the first cell and bold text
+  show attention: amber when the row needs you (something new, input
+  needed, a ticket or project in progress), red for an SH review that needs
+  you, none otherwise (rows have no background colour); the
   AGE of such a row turns yellow after 1 day and red after 3 days. Done
   rows (approved, merged, closed, stale) are grey. The current row is
-  bold on a light grey background with an amber `▌`. Then background
+  bold on a light slate background with an amber `▌`. Then background
   agents and the title. Reviews that need attention come first in their
   group, closed and merged ones last. `zse ls` has a REVIEW column. Sessions are
   grouped by type, each group under a separator line (`reviews ───`):
   reviews, doc reviews, tickets, projects, explorations, code, daily, other
   (no registered use case). In a group, running sessions come first (busy,
-  waiting, idle), then stopped ones; newest first. Each row has a
-  background tinted with the session's shade (`ZSE_TINT_PCT`, default 14 %,
-  mixed into the terminal background `ZSE_TERM_BG`, default Ghostty
-  0x96f). The list cycles: down on the last row goes to the first, up on
+  waiting, idle), then stopped ones; newest first. The list cycles: down on the last row goes to the first, up on
   the first to the last; the cursor skips the separators. Enter switches
   (`zse switch`: a stopped session starts first; Enter on a separator does
   nothing), `Ctrl-R` reloads, `Ctrl-X` kills the session on the row (one
