@@ -40,6 +40,7 @@ in
     ../../home/modules/aws.nix
     ../../home/modules/harmonic-dj.nix
     ../../home/modules/backup.nix
+    ../../home/modules/disk-keepalive.nix
   ];
 
   home = {
@@ -96,6 +97,12 @@ in
 
     # Harmonic DJ, evaluation phase (roadmap #32; docs/harmonic-dj.md)
     harmonicDj.enable = true;
+
+    # Keep the 8 TB USB disk awake: the dock drops it after a few idle minutes
+    diskKeepalive = {
+      enable = true;
+      volumes = [ "storage" ];
+    };
 
     # Restic S3 backup in groups — one snapshot series per group (`just backup [group…]`)
     backup = {
