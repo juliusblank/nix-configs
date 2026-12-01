@@ -207,6 +207,8 @@ owner), `zse` stops with an error instead of resuming that review. No tig pane �
 | approved | your latest review approves, nothing new since | `󰸞` (md-check_bold) |
 | closed / merged | the PR is closed or merged | `✗` / `` (oct-git_merge) |
 
+**Local reviews:** `/review-plus:review` writes a marker when you answer "Post the comments?": `~/.cache/zse/reviews/<owner>/<repo>/<n>.json` with `head` (the reviewed commit), `at`, `outcome` (`posted` or `local`) and `event` (`APPROVE`, `COMMENT`, `REQUEST_CHANGES` or empty). The pane counts it as a review of `head` at `at`, as a GitHub review: only newer commits and newer comments by others are new. If you stop the interview, no marker is written. A `git pull` or checkout does not change it. A local review that posted nothing shows `not posted` (state submitted) when it set no approval, because the author does not see it.
+
 New commits after an approval make the state `new` again. The pane only runs in a running session: a stopped session keeps its last state, and the picker shows its last state. `zse kill` removes the state file; `zse migrate` moves it. Keys: `r` refreshes at once; `t` shows the status of the Linear ticket named in the PR title or branch (one `claude -p` call with Haiku through the Linear connector, about 10 s; on demand only); `q` quits (Enter restarts the pane). To have Claude look at new commits, run `/tktl-eng-delivery:review <PR URL>` again. `zse kill` in a review
 session offers to remove `.claude/worktrees/pr-<n>`.
 

@@ -1,6 +1,14 @@
 # zse-ci: a GitHub PR (gh pr view --json …) → the review status summary.
-# --arg me <login>. "Since my last review": after my latest review (its
-# commit) or my latest comment, whichever is newer.
+# --arg me <login>, --argjson local <marker or null>. "Since my last
+# review": after my latest review (its commit), my latest comment, or my
+# latest local review, whichever is newer.
+#
+# The local review marker (~/.cache/zse/reviews/<owner>/<repo>/<n>.json) is
+# written by /review-plus:review when I answer "Post the comments?":
+#   {head: <full sha>, at: <ISO UTC>, outcome: "posted" | "local",
+#    event: "APPROVE" | "COMMENT" | "REQUEST_CHANGES" | ""}
+# It counts like a review of `head` at `at`. A local review (nothing posted)
+# that is the newest base sets `local: true` in the output.
 #
 # review_state (the picker, `zse ls` and the tab name show it):
 #   merged / closed  the PR is merged or closed
@@ -31,6 +39,11 @@ def outcome:
       | {kind: "review", at: .submittedAt, oid: (.commit.oid // null), state: (.state | ascii_downcase)}]
     + [$cm[] | select(.author.login == $me)
       | {kind: "comment", at: .createdAt, oid: null, state: null}]
+    + (if ($local | type) == "object" and ($local.at // "") != "" then
+         [{kind: "local review", at: $local.at, oid: ($local.head // null),
+           state: ({APPROVE: "approved", COMMENT: "commented", REQUEST_CHANGES: "changes_requested"}[$local.event // ""] // null),
+           outcome: ($local.outcome // "local")}]
+       else [] end)
     | sort_by(.at) | last
   ) as $base
 | (
@@ -51,7 +64,9 @@ def outcome:
       | sort_by(.at)
     end
   ) as $new_others
-| ([$rv[] | select(.author.login == $me)] | sort_by(.submittedAt) | last | .state // "") as $my_review
+# My review state: a newer local review with an event wins over GitHub.
+| ([$rv[] | select(.author.login == $me)] | sort_by(.submittedAt) | last | .state // "") as $gh_review
+| (if $base.kind == "local review" and $base.state != null then ($base.state | ascii_upcase) else $gh_review end) as $my_review
 | (($new_commits | length) + ($new_others | length)) as $new
 | (
     if .state == "MERGED" then "merged"
@@ -96,5 +111,6 @@ def outcome:
     new_others: [$new_others[] | . + {at: (.at[0:16] | sub("T"; " "))}],
     new: $new,
     review_state: $review_state,
+    local: ($base.kind == "local review" and $base.outcome != "posted"),
     my_review: ($my_review | ascii_downcase | gsub("_"; " "))
   }
