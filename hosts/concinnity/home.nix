@@ -51,6 +51,7 @@ in
     ../../home/common.nix
     ../../home/darwin.nix
     ../../home/modules/granted.nix
+    ../../home/modules/aws-mcp.nix
   ];
 
   home = {
@@ -335,16 +336,23 @@ in
     };
   };
 
-  # Granted config (Firefox browser, usage tips, etc.) — grassume uses granted.
-  custom.granted = {
-    enable = true;
-    assumeShellAlias = false;
-  };
+  custom = {
+    # AWS MCP Server via mcp-proxy-for-aws: read profiles only (SPEC #59).
+    # One-time: write ~/.config/aws-mcp/credential-process and register the
+    # server with `claude mcp add` (docs/usage/aws-mcp.md).
+    awsMcp.enable = true;
 
-  # Work signing key for `git log --show-signature` (append to global allowed_signers from common.nix).
-  custom.extraAllowedSigners = ''
-    julius.blank@taktile.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAwfAJRp8a2KepH2l6HNikRiebYfO6/EYs7OX1eewUfm
-  '';
+    # Granted config (Firefox browser, usage tips, etc.) — grassume uses granted.
+    granted = {
+      enable = true;
+      assumeShellAlias = false;
+    };
+
+    # Work signing key for `git log --show-signature` (append to global allowed_signers from common.nix).
+    extraAllowedSigners = ''
+      julius.blank@taktile.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAwfAJRp8a2KepH2l6HNikRiebYfO6/EYs7OX1eewUfm
+    '';
+  };
 
   # Claude Code: skill marketplaces + plugins + sandbox allowlist.
   # Equivalent to:
