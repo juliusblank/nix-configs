@@ -13,6 +13,9 @@ pkgs.mkShell {
     # Changelog
     git-cliff
 
+    # Shell linting — zse pane scripts and scripts/*.sh (`just lint-sh`)
+    shellcheck
+
     # General
     git
     gh

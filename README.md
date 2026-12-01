@@ -205,7 +205,7 @@ when a check is due; comment **`/checked`** after you checked it. See
 
 ```bash
 just --list              # show all recipes
-just check               # validate flake
+just check               # validate flake + shellcheck the bash scripts (`just lint-sh`)
 just build <host>        # build without activating
 just deploy <host>       # build and activate the current checkout
 just deploy <host> release   # deploy the newest release tag (or: a tag / branch / SHA)
