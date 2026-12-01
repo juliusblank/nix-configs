@@ -577,6 +577,19 @@ look different. The shade shows in:
   session or outside Zellij). `--all` takes every running registered
   session except those with an AWS profile, which keep running; a named
   AWS session is stopped and restore prints its start command.
+- **Start timeout:** a background start that does not finish in
+  `ZSE_START_TIMEOUT` seconds (default 15) is stopped and tried once more. A
+  zellij server that crashes at start leaves its client waiting for ever;
+  now `restore` / `restart` mark the session `did not start`, go on, and
+  print `zse restore NAME` and the path of `zellij.log` at the end.
+- **Output:** in a terminal, messages get a coloured mark (`✓` ok, `›` info,
+  `⚠` warning, `✗` error) and session names in bold. A single background
+  start or stop shows a spinner. `restore` / `restart` of two or more
+  sessions draw a panel that updates in place: one row per session (type
+  icon and colour, step, time), the elapsed time and a progress bar.
+  Messages printed while the panel runs follow below it. When the output
+  is not a terminal, or with `NO_COLOR` or `ZSE_UI=plain`, the output is
+  plain `zse: <text>` lines, as before.
 - **`zse switch NAME`** — switch to NAME; restore it first if it is
   stopped. Inside Zellij it switches in place (`zellij action
   switch-session`), outside it attaches.

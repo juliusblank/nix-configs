@@ -27,6 +27,201 @@ typeset -g ZSE_CACHE_DIR="${ZSE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/s
 (( ${+ZSE_CLAUDE_COLOR} )) || typeset -gA ZSE_CLAUDE_COLOR
 typeset -g ZSE_ZELLIJ_CONFIG_DIR="${ZSE_ZELLIJ_CONFIG_DIR:-$HOME/.config/zellij/zse}"
 
+# ----- CLI output: colours, spinner, progress panel -----
+#
+# In a terminal, messages get a coloured mark (✓ ok, › info, ⚠ warn,
+# ✗ error) and quoted session names in bold; long steps show a spinner, and
+# `restore` / `restart` of several sessions draw a panel that updates in
+# place. Plain output (`zse: <text>`, as before) when the stream is not a
+# terminal, or with NO_COLOR or ZSE_UI=plain.
+
+typeset -gF ZSE_START_TIMEOUT=${ZSE_START_TIMEOUT:-15}
+typeset -ga ZSE_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+
+# _z_ui_fancy [FD] — true when FD (default 1) gets the coloured output.
+_z_ui_fancy() {
+  [[ -t ${1:-1} && -z ${NO_COLOR:-} && ${ZSE_UI:-} != plain && ${TERM:-dumb} != dumb ]]
+}
+
+# _z_say KIND FD TEXT — one message. KIND: ok, info, warn, err. A leading
+# ✓ / ⚠ / ✗ in TEXT stays in plain output and gives way to KIND's mark in
+# colour. In a running panel (ZSE_UI_NOTES), the message goes to the notes
+# file and is printed after the panel.
+_z_say() {
+  emulate -L zsh
+  setopt extended_glob
+  local kind=$1 fd=$2 text=$3 e=$'\e' mark col
+  if [[ -n ${ZSE_UI_NOTES:-} ]]; then
+    print -r -- "$kind	$fd	$text" >>"$ZSE_UI_NOTES"
+    return 0
+  fi
+  if ! _z_ui_fancy "$fd"; then
+    print -u "$fd" -r -- "zse: $text"
+    return 0
+  fi
+  text=${text#[✓⚠✗] }
+  case $kind in
+    ok) mark='✓' col=78 ;;
+    warn) mark='⚠' col=214 ;;
+    err) mark='✗' col=203 ;;
+    *) mark='›' col=75 ;;
+  esac
+  # 'name' → bold name
+  text=${text//(#b)\'([^\' ]##)\'/${e}[1m${match[1]}${e}[22m}
+  print -u "$fd" -r -- "${e}[38;5;${col}m${mark}${e}[39m ${text}"
+}
+_z_ok() { local fd=1; [[ $1 == -2 ]] && { fd=2; shift; }; _z_say ok $fd "$*"; }
+_z_info() { local fd=1; [[ $1 == -2 ]] && { fd=2; shift; }; _z_say info $fd "$*"; }
+_z_warn() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say warn $fd "$*"; }
+_z_err() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say err $fd "$*"; }
+
+# _z_dur SECONDS — `1.4s`, `0:41` from one minute on.
+_z_dur() {
+  local -i s=${1%.*}
+  if ((s >= 60)); then printf '%d:%02d' $((s / 60)) $((s % 60)); else printf '%.1fs' "$1"; fi
+}
+
+# _z_ui_wait PID TIMEOUT — wait for PID, calling $ZSE_UI_TICK every 0.1 s.
+# After TIMEOUT seconds (0: none), kill PID and return 124; else PID's exit
+# status.
+_z_ui_wait() {
+  emulate -L zsh
+  zmodload zsh/datetime zsh/zselect
+  local pid=$1 t0=$EPOCHREALTIME
+  local -F limit=${2:-0}
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((limit > 0 && EPOCHREALTIME - t0 > limit)); then
+      kill "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 124
+    fi
+    ${ZSE_UI_TICK:-:}
+    zselect -t 10
+  done
+  wait "$pid"
+}
+
+# _z_spin_begin TEXT — a spinner line on stdout until _z_spin_end (only in
+# a terminal; ZSE_UI_TICK redraws it).
+_z_spin_begin() {
+  _z_ui_fancy 1 || return 0
+  zmodload zsh/datetime
+  typeset -g ZSE_SPIN_TEXT=$1 ZSE_UI_TICK=_z_spin_tick
+  typeset -gF ZSE_SPIN_T0=$EPOCHREALTIME
+  typeset -gi ZSE_SPIN_I=0
+  print -n $'\e[?25l'
+  _z_spin_tick
+}
+_z_spin_tick() {
+  local e=$'\e' s=${ZSE_SPIN[$((ZSE_SPIN_I++ % ${#ZSE_SPIN} + 1))]}
+  print -n -r -- $'\r'"${e}[38;5;75m${s}${e}[39m ${ZSE_SPIN_TEXT} ${e}[2m· $(_z_dur $((EPOCHREALTIME - ZSE_SPIN_T0)))${e}[22m${e}[K"
+}
+_z_spin_end() {
+  [[ ${ZSE_UI_TICK:-} == _z_spin_tick ]] || return 0
+  print -n $'\r\e[K\e[?25h'
+  unset ZSE_UI_TICK ZSE_SPIN_TEXT
+}
+
+# The panel: one row per session (P_NAME, P_UC, P_ST, P_MSG, P_T0, P_T).
+# P_ST: wait (·, dim), run (spinner), ok (✓), fail (✗), skip (–).
+# _z_panel_begin TITLE NAME... — draw it (only in a terminal; returns 1
+# otherwise, and the caller prints plain lines).
+_z_panel_begin() {
+  _z_ui_fancy 1 || return 1
+  zmodload zsh/datetime
+  typeset -g P_TITLE=$1 ZSE_UI_TICK=_z_panel_draw
+  shift
+  typeset -ga P_NAME=("$@") P_UC=() P_ST=() P_MSG=() P_T0=() P_T=()
+  typeset -gF P_START=$EPOCHREALTIME
+  typeset -gi P_LINES=0
+  local n
+  for n in $P_NAME; do
+    _z_rg "$n" use_case
+    P_UC+=("$REPLY") P_ST+=(wait) P_MSG+=('') P_T0+=(0) P_T+=('')
+  done
+  typeset -g ZSE_UI_NOTES=$(mktemp "${TMPDIR:-/tmp}/zse-ui.XXXXXX")
+  print -n $'\e[?25l'
+  _z_panel_draw
+  return 0
+}
+
+# _z_panel_set I STATE MSG — row I (1-based): state and text; `run` starts
+# its clock, `ok` / `fail` / `skip` stop it.
+_z_panel_set() {
+  [[ -n ${P_TITLE:-} ]] || return 0
+  P_ST[$1]=$2 P_MSG[$1]=$3
+  case $2 in
+    run) P_T0[$1]=$EPOCHREALTIME P_T[$1]='' ;;
+    ok | fail) ((P_T0[$1] > 0)) && P_T[$1]=$(_z_dur $((EPOCHREALTIME - P_T0[$1]))) ;;
+  esac
+  _z_panel_draw
+}
+
+# _z_panel_draw — (re)draw the panel in place.
+_z_panel_draw() {
+  emulate -L zsh
+  local e=$'\e' out="" line st mark name msg t icon col left
+  local -i cols=${COLUMNS:-$(tput cols 2>/dev/null)} w i namew pad done=0 fail=0 total=${#P_NAME}
+  ((cols > 0)) || cols=80
+  w=$((cols < 84 ? cols : 84))
+  ((w < 48)) && w=48
+  namew=$((w - 35))
+  local spin=${ZSE_SPIN[$(( ${EPOCHREALTIME%.*} * 10 + ${${EPOCHREALTIME#*.}[1]} ))%${#ZSE_SPIN}+1]}
+  local bc="${e}[38;5;240m" rs="${e}[39m"
+  # Header: ╭─ title ───── 0:09 ─╮
+  local head=" $P_TITLE " clock=" $(_z_dur $((EPOCHREALTIME - P_START))) "
+  out+="${bc}╭─${rs}${e}[1;38;5;75m${head}${e}[22;39m${bc}${(l:$((w - 4 - ${#head} - ${#clock}))::─:)}${rs}${e}[2m${clock}${e}[22m${bc}─╮${rs}${e}[K"$'\n'
+  for ((i = 1; i <= total; i++)); do
+    st=${P_ST[i]} msg=${P_MSG[i]} t=${P_T[i]}
+    ((${#msg} > 20)) && msg="${msg[1,19]}…"
+    pad=$((20 - ${#msg}))
+    [[ $st == run ]] && t=$(_z_dur $((EPOCHREALTIME - P_T0[i])))
+    icon=${ZSE_ICON[${P_UC[i]}]:-·} col=${ZSE_COLOR[${P_UC[i]}]:-245}
+    name=${P_NAME[i]}
+    ((${#name} > namew)) && name="${name[1,namew-1]}…"
+    name=${(r:namew:: :)name}
+    case $st in
+      run) mark="${e}[38;5;75m${spin}${rs}" msg="${e}[38;5;75m${msg}${rs}" ;;
+      ok) mark="${e}[38;5;78m✓${rs}" msg="${e}[38;5;78m${msg}${rs}"; ((done++)) ;;
+      fail) mark="${e}[38;5;203m✗${rs}" msg="${e}[38;5;203m${msg}${rs}"; ((fail++)) ;;
+      skip) mark="${e}[2m–${e}[22m" name="${e}[2m${name}${e}[22m" msg="${e}[2m${msg}${e}[22m" ;;
+      *) mark="${e}[2m·${e}[22m" name="${e}[2m${name}${e}[22m" msg="${e}[2m${msg}${e}[22m" ;;
+    esac
+    # │ ✓ › name msg(20) time(6) │ = 2 + 2 + 2 + namew + 1 + 20 + 6 + 2
+    out+="${bc}│${rs} ${mark} ${e}[38;5;${col}m${icon}${rs} ${name} ${msg}${(l:pad:: :)}${e}[2m${(l:6:: :)t}${e}[22m ${bc}│${rs}${e}[K"$'\n'
+  done
+  # Footer: progress bar and counts
+  local -i bw=20 fill
+  fill=$(( total ? bw * (done + fail) / total : 0 ))
+  local foot="${e}[38;5;75m${(l:fill::━:)}${e}[38;5;238m${(l:$((bw - fill))::━:)}${rs}  ${e}[1m$((done))${e}[22m/${total} done"
+  local -i footw=$((bw + 2 + ${#done} + 1 + ${#total} + 5))
+  if ((fail)); then
+    foot+="  ${e}[38;5;203m${fail} failed${rs}"
+    footw+=$((2 + ${#fail} + 7))
+  fi
+  out+="${bc}├${(l:$((w - 2))::─:)}┤${rs}${e}[K"$'\n'
+  out+="${bc}│${rs} ${foot}${(l:$((w - 4 - footw)):: :)} ${bc}│${rs}${e}[K"$'\n'
+  out+="${bc}╰${(l:$((w - 2))::─:)}╯${rs}${e}[K"$'\n'
+  ((P_LINES)) && print -n -- "${e}[${P_LINES}A"
+  print -n -r -- "$out"
+  P_LINES=$((total + 4))
+}
+
+# _z_panel_end — last draw, then the notes collected while it ran.
+_z_panel_end() {
+  [[ -n ${P_TITLE:-} ]] || return 0
+  unset ZSE_UI_TICK
+  _z_panel_draw
+  print -n $'\e[?25h'
+  local notes=$ZSE_UI_NOTES kind fd text
+  unset ZSE_UI_NOTES P_TITLE
+  if [[ -s $notes ]]; then
+    print
+    while IFS=$'\t' read -r kind fd text; do _z_say "$kind" "$fd" "$text"; done <"$notes"
+  fi
+  rm -f "$notes"
+}
+
 # ----- Zellij state -----
 
 # Print `live`, `exited` (a serialized session left over from before
@@ -200,9 +395,9 @@ _z_aws_warn() {
   now_epoch=$(date '+%s')
   remaining=$((exp_epoch - now_epoch))
   if ((remaining <= 0)); then
-    print -u2 -r "zse: ⚠ session '$name' AWS creds (profile '$profile') expired at $exp — re-authenticate."
+    _z_warn "⚠ session '$name' AWS creds (profile '$profile') expired at $exp — re-authenticate."
   elif ((remaining <= 900)); then
-    print -u2 -r "zse: ⚠ session '$name' AWS creds (profile '$profile') expire in $((remaining / 60))m — re-authenticate soon."
+    _z_warn "⚠ session '$name' AWS creds (profile '$profile') expire in $((remaining / 60))m — re-authenticate soon."
   fi
 }
 
@@ -250,13 +445,13 @@ _z_branch_worktree() {
   local root="$1" wt="$2" branch="$3" base dir
   dir="$root/.claude/worktrees/$wt"
   [[ -e $dir/.git ]] && return 0
-  print -r "zse: fetching origin in $root …"
+  _z_info "fetching origin in $root …"
   if ! git -C "$root" fetch --quiet origin; then
-    print -u2 -r "zse: ✗ git fetch origin failed in $root — not creating $dir from a stale base."
+    _z_err "✗ git fetch origin failed in $root — not creating $dir from a stale base."
     return 1
   fi
   if ! base=$(_z_default_branch "$root"); then
-    print -u2 -r "zse: ✗ cannot resolve origin's default branch in $root (origin/HEAD unset, gh failed)."
+    _z_err "✗ cannot resolve origin's default branch in $root (origin/HEAD unset, gh failed)."
     return 1
   fi
   mkdir -p "${dir:h}"
@@ -265,7 +460,7 @@ _z_branch_worktree() {
     local -a foreign
     foreign=(${(f)"$(git -C "$dir" log --format='%h %s' "$base..HEAD" 2>/dev/null | grep -v -i -F -- "$wt")"})
     if ((${#foreign})); then
-      print -u2 -r "zse: ⚠ existing branch $branch has ${#foreign} commit(s) beyond $base that do not name '$wt':"
+      _z_warn "⚠ existing branch $branch has ${#foreign} commit(s) beyond $base that do not name '$wt':"
       print -u2 -rl -- "      "${^foreign}
       print -u2 -r "      Check them before you push (git -C $dir log $base..HEAD)."
     fi
@@ -278,10 +473,10 @@ _z_branch_worktree() {
   if ! git -C "$dir" merge-base --is-ancestor "$base" HEAD || [[ -n $extra ]]; then
     git -C "$root" worktree remove --force "$dir" >/dev/null 2>&1
     git -C "$root" branch -D "$branch" >/dev/null 2>&1
-    print -u2 -r "zse: ✗ self-check failed: new branch $branch was not exactly $base (commits beyond it: ${extra:-none}); removed it again."
+    _z_err "✗ self-check failed: new branch $branch was not exactly $base (commits beyond it: ${extra:-none}); removed it again."
     return 1
   fi
-  print -r "zse: ✓ $branch created from $base ($(git -C "$dir" rev-parse --short HEAD))"
+  _z_ok "✓ $branch created from $base ($(git -C "$dir" rev-parse --short HEAD))"
 }
 
 # _z_ticket_worktree ROOT ID — the ticket's worktree `.claude/worktrees/ID`:
@@ -312,17 +507,17 @@ _z_review_worktree() {
   local root="$1" wt="$2" pr="$3" dir
   dir="$root/.claude/worktrees/$wt"
   [[ -e $dir/.git || $pr != <-> ]] && return 0
-  print -r "zse: fetching PR #$pr in $root …"
+  _z_info "fetching PR #$pr in $root …"
   if ! git -C "$root" fetch --quiet origin "pull/$pr/head"; then
-    print -u2 -r "zse: ⚠ git fetch of PR #$pr failed; the review command makes the worktree."
+    _z_warn "⚠ git fetch of PR #$pr failed; the review command makes the worktree."
     return 0
   fi
   mkdir -p "${dir:h}"
   if ! git -C "$root" worktree add --quiet --detach "$dir" FETCH_HEAD >/dev/null; then
-    print -u2 -r "zse: ⚠ git worktree add $dir failed; the review command makes the worktree."
+    _z_warn "⚠ git worktree add $dir failed; the review command makes the worktree."
     return 0
   fi
-  print -r "zse: ✓ $wt at the PR head ($(git -C "$dir" rev-parse --short HEAD))"
+  _z_ok "✓ $wt at the PR head ($(git -C "$dir" rev-parse --short HEAD))"
 }
 
 # ----- Names: <type>-<repo>-<id>-<hint> -----
@@ -409,7 +604,7 @@ _z_ticket_info() {
   emulate -L zsh
   local out
   REPLY="" REPLY_HINT=""
-  print -u2 -r "zse: reading $1 from Linear for the hint (about 10 s) …"
+  _z_info -2 "reading $1 from Linear for the hint (about 10 s) …"
   out=$(_z_claude_p mcp__claude_ai_Linear__get_issue \
     "Read Linear issue $1 with the get_issue tool. Reply with exactly two lines and nothing else. Line 1: the issue title. Line 2: $_ZSE_HINT_RULES. If you cannot read the issue, reply with the single line ERROR.") || return 0
   local -a lines
@@ -442,7 +637,7 @@ _z_hint_ask() {
   emulate -L zsh
   local hint=$3
   if [[ -t 0 && -t 2 ]]; then
-    print -u2 -r "zse: hint for $1${2:+ \"$2\"}"
+    _z_info -2 "hint for $1${2:+ \"$2\"}"
     vared -p 'zse: hint (Enter accepts, empty = none): ' hint
   fi
   REPLY=$(_z_hint_clean "$hint")
@@ -495,7 +690,7 @@ _z_cleanup_worktree() {
   local worktree="$1" wt_name="${1:t}" why
   [[ -d $worktree ]] || return 0
   if ! why=$(_z_worktree_safe "$worktree" ${2:-}); then
-    print -u2 -r "zse: keeping worktree $worktree — $why."
+    _z_warn "keeping worktree $worktree — $why."
     return 1
   fi
 
@@ -503,7 +698,7 @@ _z_cleanup_worktree() {
   common_dir=$(cd -q "$worktree" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
   repo_root="${common_dir%/.git}"
   if [[ ! -d $repo_root ]]; then
-    print -u2 -r "zse: cannot resolve parent repo for $worktree."
+    _z_err "cannot resolve parent repo for $worktree."
     return 1
   fi
 
@@ -518,7 +713,7 @@ _z_cleanup_worktree() {
     # `explore/<name>` branch stays (it holds the work, usually a PR).
     git branch -D "worktree-$wt_name" >/dev/null 2>&1 || true
   ) || return 1
-  print -r "zse: removed worktree $worktree"
+  _z_ok "removed worktree $worktree"
 }
 
 # ----- Launch -----
@@ -633,7 +828,7 @@ _z_launch() {
   local switch=""
   if [[ -z $bg && -n ${ZELLIJ:-} ]]; then
     if [[ -n $aws ]]; then
-      print -u2 -r "zse: start '$name' with -a outside Zellij (assume needs the YubiKey and a foreground shell)."
+      _z_err "start '$name' with -a outside Zellij (assume needs the YubiKey and a foreground shell)."
       return 1
     fi
     bg=1 switch=1
@@ -650,6 +845,12 @@ _z_launch() {
   local -a zcfg
   cfg="$ZSE_ZELLIJ_CONFIG_DIR/$(_z_color_type "$use_case")-$(_z_shade "$name" "$use_case").kdl"
   if [[ -r $cfg ]]; then zcfg=(--config "$cfg"); else cfg=""; fi
+  # A background start shows a spinner (unless a panel draws already).
+  local spun=""
+  if [[ -n $bg && -z ${ZSE_UI_TICK:-} ]] && _z_ui_fancy 1; then
+    _z_spin_begin "starting $'\e[1m'$name$'\e[22m'"
+    spun=1
+  fi
   # A foreground client in this terminal: tint it now, reset it when the
   # client ends.
   local fg_tty=""
@@ -671,7 +872,7 @@ _z_launch() {
       CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_BRIDGE_SESSION_ID \
       CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN
     if [[ -n $bg ]]; then
-      zellij $zcfg attach --create-background "$name" options --default-layout "$use_case"
+      _z_bg_start "$name" "$use_case" $zcfg
     elif [[ -n $aws ]]; then
       local sidecar
       sidecar=$(_z_aws_sidecar "$name")
@@ -688,10 +889,39 @@ _z_launch() {
     else
       zellij $zcfg -s "$name" -n "$use_case"
     fi
-  ) || { [[ -n $fg_tty ]] && _z_tty_reset "$fg_tty"; return 1; }
+  )
+  local rc=$?
+  [[ -n $spun ]] && _z_spin_end
   [[ -n $fg_tty ]] && _z_tty_reset "$fg_tty"
+  ((rc)) && return $rc
   [[ -n $switch ]] && _z_attach "$name"
   return 0
+}
+
+# _z_bg_start NAME USE_CASE [ZELLIJ_OPTION...] — create the session in the
+# background. A zellij server that crashes at start leaves its client
+# retrying for ever: stop the client after ZSE_START_TIMEOUT seconds
+# (default 15) and try once more. Returns 124 when both tries time out.
+_z_bg_start() {
+  emulate -L zsh
+  local name=$1 uc=$2 try pid rc=0
+  shift 2
+  for try in 1 2; do
+    if [[ -n ${ZSE_UI_TICK:-} ]]; then
+      zellij "$@" attach --create-background "$name" options --default-layout "$uc" </dev/null >/dev/null 2>&1 &
+    else
+      zellij "$@" attach --create-background "$name" options --default-layout "$uc" </dev/null &
+    fi
+    pid=$!
+    _z_ui_wait $pid $ZSE_START_TIMEOUT
+    rc=$?
+    ((rc == 0)) && return 0
+    # A crashed server can leave a dead session behind.
+    [[ $(_z_session_state "$name") == exited ]] && zellij delete-session "$name" >/dev/null 2>&1
+    [[ $(_z_session_state "$name") == live ]] && return 0
+    ((try == 1)) && sleep 1
+  done
+  return $rc
 }
 
 # _z_doc_page_id URL — the 32-hex Notion page ID at the end of the URL's last
@@ -2508,23 +2738,23 @@ _z_resume_check() {
   setopt extended_glob
   local id=$1 dir=$2 cwd pid
   if [[ $id != [0-9a-f](#c8)-[0-9a-f](#c4)-[0-9a-f](#c4)-[0-9a-f](#c4)-[0-9a-f](#c12) ]]; then
-    print -u2 -r "zse: '$id' is not a Claude session ID (see /status in that session)."
+    _z_err "'$id' is not a Claude session ID (see /status in that session)."
     return 1
   fi
   local -a f=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl(N))
   if ((! ${#f})); then
-    print -u2 -r "zse: no transcript for conversation $id."
+    _z_err "no transcript for conversation $id."
     return 1
   fi
   cwd=$(${ZSE_JQ:-jq} -r 'select(.cwd != null) | .cwd' "$f[1]" 2>/dev/null | head -n 1)
   if [[ -n $cwd && ${cwd:A} != ${dir:A} ]]; then
-    print -u2 -r "zse: conversation $id ran in $cwd, not in $dir. Start the session there."
+    _z_err "conversation $id ran in $cwd, not in $dir. Start the session there."
     return 1
   fi
   pid=$(${ZSE_TIMEOUT:-timeout} 5 claude agents --json 2>/dev/null \
     | ${ZSE_JQ:-jq} -r --arg id "$id" '.[] | select(.sessionId == $id) | "\(.pid) (\(.name // "no name"))"' 2>/dev/null | head -n 1)
   if [[ -n $pid ]]; then
-    print -u2 -r "zse: conversation $id is open in Claude pid $pid. Quit it first (/exit)."
+    _z_err "conversation $id is open in Claude pid $pid. Quit it first (/exit)."
     return 1
   fi
 }
@@ -2586,14 +2816,14 @@ _zse_start() {
       local registered_dir
       registered_dir=$(_z_reg_get "$old" dir 2>/dev/null)
       if [[ -n $registered_dir && $registered_dir != $review_cwd ]]; then
-        print -u2 -r "zse: session '$old' already belongs to $registered_dir."
+        _z_err "session '$old' already belongs to $registered_dir."
         print -u2 -r "     Run 'zse kill $old' to end it before starting this one."
         return 1
       fi
       name=$old
     else
       if [[ ! -d $review_cwd/.git ]]; then
-        print -u2 -r "zse: $review_cwd is not a git checkout. Clone $owner/$repo there first."
+        _z_err "$review_cwd is not a git checkout. Clone $owner/$repo there first."
         return 1
       fi
       if [[ $uc == review ]]; then
@@ -2625,7 +2855,7 @@ _zse_start() {
       old_id=$(_z_doc_page_id "$reg_url")
       new_id=$(_z_doc_page_id "$url")
       if [[ ${old_id:-${reg_url%%[?#]*}} != ${new_id:-${url%%[?#]*}} ]]; then
-        print -u2 -r "zse: session '$cand' already reviews another doc: $reg_url"
+        _z_err "session '$cand' already reviews another doc: $reg_url"
         print -u2 -r "     Run 'zse kill $cand' to end that review, or start this one under another name."
         return 1
       fi
@@ -2665,7 +2895,7 @@ _zse_start() {
 
   local resume=${opts[-r]:-}
   if [[ -n $resume ]] && { _z_reg_get "$name" use_case >/dev/null 2>&1 || [[ $(_z_session_state "$name") != none ]]; }; then
-    print -u2 -r "zse: session '$name' already exists; -r only works for a new session."
+    _z_err "session '$name' already exists; -r only works for a new session."
     return 1
   fi
 
@@ -2673,7 +2903,7 @@ _zse_start() {
     if [[ -n ${opts[-a]:-} ]]; then
       local running
       running=$(sed -n 's/^AWS_PROFILE=//p' "$(_z_aws_sidecar "$name")" 2>/dev/null)
-      print -u2 -r "zse: session '$name' already runs; -a ignored (session uses ${running:-<none>})."
+      _z_err "session '$name' already runs; -a ignored (session uses ${running:-<none>})."
     fi
     _z_aws_warn "$name"
     _z_attach "$name"
@@ -2691,7 +2921,7 @@ _zse_start() {
   local aws=${opts[-a]:-$reg_aws}
   local dir=${review_cwd:-${reg_dir:-$PWD}}
   if [[ ! -d $dir ]]; then
-    print -u2 -r "zse: start directory $dir of '$name' no longer exists. Run 'zse kill $name', then start it again."
+    _z_err "start directory $dir of '$name' no longer exists. Run 'zse kill $name', then start it again."
     return 1
   fi
 
@@ -2786,7 +3016,7 @@ _zse_ls() {
 _z_target() {
   local name=${1:-${ZELLIJ_SESSION_NAME:-}}
   if [[ -z $name ]]; then
-    print -u2 -r "zse: no session name given and not inside a Zellij session."
+    _z_err "no session name given and not inside a Zellij session."
     return 1
   fi
   _z_resolve "$name" 2>/dev/null || print -r -- "$name"
@@ -2804,17 +3034,17 @@ _zse_stop_all() {
   for n in $(zellij list-sessions --no-formatting --short 2>/dev/null); do
     [[ $(_z_session_state "$n") == live ]] || continue
     if [[ -n ${ZELLIJ:-} && $n == "${ZELLIJ_SESSION_NAME:-}" ]]; then
-      print -u2 -r "zse: '$n' is the current session — skipped. Run 'zse stop' in it, or 'zse stop --all' outside Zellij."
+      _z_warn "'$n' is the current session — skipped. Run 'zse stop' in it, or 'zse stop --all' outside Zellij."
       continue
     fi
     if [[ -z $force ]] && _z_is_active "$n"; then
-      print -u2 -r "zse: skipped '$n': $(_z_activity_word "$n")."
+      _z_warn "skipped '$n': $(_z_activity_word "$n")."
       ((skipped++))
       continue
     fi
     _zse_stop "$n"
   done
-  ((skipped)) && print -u2 -r "zse: $skipped active session(s) kept running — 'zse stop --all --force' stops them too."
+  ((skipped)) && _z_warn "$skipped active session(s) kept running — 'zse stop --all --force' stops them too."
   return 0
 }
 
@@ -2831,10 +3061,10 @@ _zse_stop() {
   local name
   name=$(_z_target "${1:-}") || return 1
   if ! _z_reg_get "$name" use_case >/dev/null; then
-    print -u2 -r "zse: '$name' is not registered — 'zse restore' cannot bring it back."
+    _z_err "'$name' is not registered — 'zse restore' cannot bring it back."
   fi
   if [[ $(_z_session_state "$name") == none ]]; then
-    print -r "zse: '$name' is not running."
+    _z_warn -1 "'$name' is not running."
     return 0
   fi
   zellij kill-session "$name"
@@ -2854,17 +3084,17 @@ _zse_kill() {
   local name
   name=$(_z_target "${1:-}") || return 1
   if ! _z_reg_get "$name" use_case >/dev/null && [[ $(_z_session_state "$name") == none ]]; then
-    print -u2 -r "zse: no running or registered session '$name'."
+    _z_err "no running or registered session '$name'."
     return 1
   fi
   if [[ -n $yes ]]; then
     if [[ $name == ${ZELLIJ_SESSION_NAME:-} ]]; then
-      print -u2 -r "zse: '$name' is the current session — not killed."
+      _z_err "'$name' is the current session — not killed."
       return 1
     fi
     _z_activity_load
     if _z_is_active "$name"; then
-      print -u2 -r "zse: '$name' is active ($(_z_activity_word "$name")) — not killed."
+      _z_warn "'$name' is active ($(_z_activity_word "$name")) — not killed."
       return 1
     fi
   fi
@@ -2887,7 +3117,7 @@ _zse_kill() {
       other_root=$(git -C "${other_dir:-/nonexistent}" rev-parse --show-toplevel 2>/dev/null)
       if [[ -n $other_root \
         && "$other_root/.claude/worktrees/$(_z_worktree_name "$other")" == $worktree ]]; then
-        print -r "zse: keeping worktree $worktree — session '$other' also uses it."
+        _z_warn -1 "keeping worktree $worktree — session '$other' also uses it."
         worktree=""
         break
       fi
@@ -2904,7 +3134,7 @@ _zse_kill() {
     else
       printf 'zse: remove worktree %s? [y/N] ' "$worktree"
       read -r reply
-      [[ $reply == [yY]* ]] && rm_wt=1 || print -r "zse: keeping worktree $worktree."
+      [[ $reply == [yY]* ]] && rm_wt=1 || _z_warn -1 "keeping worktree $worktree."
     fi
   fi
   conv=$(_z_conv_file "$name")
@@ -2914,7 +3144,7 @@ _zse_kill() {
     else
       printf 'zse: remove Claude conversation %s (%s)? [y/N] ' "${conv:t:r}" "$(du -h "$conv" | cut -f1 | tr -d ' ')"
       read -r reply
-      [[ $reply == [yY]* ]] && rm_conv=1 || print -r "zse: keeping conversation ${conv:t:r}."
+      [[ $reply == [yY]* ]] && rm_conv=1 || _z_warn -1 "keeping conversation ${conv:t:r}."
     fi
   fi
 
@@ -2927,7 +3157,7 @@ _zse_kill() {
   unset ZSE_REG_LOADED
   rm -f "$ZSE_CACHE_DIR/$name.env" "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$ZSE_CACHE_DIR/$name.convid" "$(_z_reg_file "$name")" \
     "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$name.pr" "$ZSE_STALE_DIR/$name"
-  print -r "zse: killed '$name'."
+  _z_ok "killed '$name'."
 }
 
 # _z_pick_kill NAME — Ctrl-X in zse pick: say what goes, ask, then
@@ -2962,36 +3192,81 @@ _z_pick_kill() {
 
 _zse_restore() {
   emulate -L zsh
-  local -a names
+  local -a names todo
+  local all=""
   if (($#)); then
     names=("$@")
   else
-    names=($(_z_reg_names))
+    names=($(_z_reg_names)) all=1
   fi
-  local n uc dir aws started=0
+  local n uc dir aws
+  # Which sessions to start; the rest is said now, before the panel.
   for n in $names; do
     if ! uc=$(_z_reg_get "$n" use_case); then
-      print -u2 -r "zse: '$n' is not registered — skipped."
+      _z_warn "'$n' is not registered — skipped."
       continue
     fi
     [[ $(_z_session_state "$n") == live ]] && continue
     dir=$(_z_reg_get "$n" dir)
     aws=$(_z_reg_get "$n" aws_profile)
     if [[ ! -d $dir ]]; then
-      print -u2 -r "zse: '$n': start directory $dir is gone — skipped (zse kill $n)."
+      _z_warn "'$n': start directory $dir is gone — skipped (zse kill $n)."
       continue
     fi
     if [[ -n $aws ]]; then
-      print -r "zse: '$n' uses AWS profile $aws — start it yourself: cd ${dir/#$HOME/~} && zse -l $uc -a $aws $n"
+      _z_warn -1 "'$n' uses AWS profile $aws — start it yourself: cd ${dir/#$HOME/~} && zse -l $uc -a $aws $n"
       continue
     fi
-    _z_launch "$n" "$uc" "$dir" "" bg && {
-      print -r "zse: started '$n' ($uc) in ${dir/#$HOME/~}"
-      ((started++))
-    }
+    todo+=("$n")
   done
-  ((started)) && print -r "zse: attach with 'zse <name>' or 'zse switch <name>'."
+  ((${#todo})) || return 0
+  _z_start_rows "zse restore${all:+ (all)}" $todo
   return 0
+}
+
+# _z_start_rows TITLE NAME... — start the sessions in the background: a
+# panel for two or more (in a terminal), else one line each. Sessions that
+# do not start are listed at the end with the zellij log.
+_z_start_rows() {
+  emulate -L zsh
+  local title=$1 n uc dir rc
+  shift
+  local -a failed
+  local -i i=0 started=0 panel=0
+  (($# > 1)) && [[ -z ${P_TITLE:-} ]] && _z_panel_begin "$title" "$@" && panel=1
+  {
+    for n in "$@"; do
+      ((i++))
+      uc=$(_z_reg_get "$n" use_case)
+      dir=$(_z_reg_get "$n" dir)
+      [[ -n ${P_TITLE:-} ]] && _z_panel_set $i run "starting…"
+      _z_launch "$n" "$uc" "$dir" "" bg
+      rc=$?
+      if ((rc == 0)); then
+        ((started++))
+        if [[ -n ${P_TITLE:-} ]]; then
+          _z_panel_set $i ok started
+        else
+          _z_ok "started '$n' ($uc) in ${dir/#$HOME/~}"
+        fi
+      else
+        failed+=("$n")
+        # The reason follows below the rows.
+        [[ -n ${P_TITLE:-} ]] && _z_panel_set $i fail "did not start"
+      fi
+    done
+  } always {
+    ((panel)) && _z_panel_end
+  }
+  if ((${#failed})); then
+    print
+    for n in $failed; do
+      _z_err "'$n' did not start: the zellij server crashed or hung (ZSE_START_TIMEOUT=$(printf %g $ZSE_START_TIMEOUT)s, 2 tries). Try again: zse restore $n"
+    done
+    _z_info -2 "log: ${${TMPDIR:-/tmp}%/}/zellij-$(id -u)/zellij-log/zellij.log"
+  fi
+  ((started)) && _z_info "attach with 'zse <name>' or 'zse switch <name>'."
+  ((${#failed} == 0))
 }
 
 # zse restart --all | NAME... — stop running sessions, then restore them
@@ -3009,37 +3284,87 @@ _zse_restart() {
   elif (($#)); then
     names=("$@")
   else
-    print -u2 -r "zse: usage: zse restart --all | NAME..."
+    _z_err "usage: zse restart --all | NAME..."
     return 1
   fi
-  local n
+  local n uc dir rc
+  local -a stopped failed
+  local -i i=0 panel=0 started=0
   for n in $names; do
     if [[ -n ${ZELLIJ:-} && $n == "${ZELLIJ_SESSION_NAME:-}" ]]; then
-      print -u2 -r "zse: '$n' is the current session — skipped. Run 'zse restart $n' from another session or outside Zellij."
+      _z_warn "'$n' is the current session — skipped. Run 'zse restart $n' from another session or outside Zellij."
       continue
     fi
     if ! _z_reg_get "$n" use_case >/dev/null; then
-      print -u2 -r "zse: '$n' is not registered — skipped."
+      _z_warn "'$n' is not registered — skipped."
       continue
     fi
     [[ $(_z_session_state "$n") == live ]] || continue
     if [[ -n $all && -n $(_z_reg_get "$n" aws_profile) ]]; then
-      print -r "zse: '$n' uses AWS — kept running. Restart it with 'zse restart $n'."
+      _z_warn -1 "'$n' uses AWS — kept running. Restart it with 'zse restart $n'."
       continue
     fi
-    zellij kill-session "$n" || continue
-    # Wait until the server is gone, so restore does not attach to it.
-    for _ in {1..20}; do
-      [[ $(_z_session_state "$n") == none ]] && break
-      sleep 0.25
-    done
     todo+=("$n")
   done
   if ((!${#todo})); then
-    print -r "zse: no running sessions to restart."
+    _z_info "no running sessions to restart."
     return 0
   fi
-  _zse_restore $todo
+  (($#todo > 1)) && _z_panel_begin "zse restart${all:+ --all}" $todo && panel=1
+  {
+    # Stop them all first, then start them again.
+    for n in $todo; do
+      ((i++))
+      if ((panel)); then
+        _z_panel_set $i run "stopping…"
+      else
+        _z_spin_begin "stopping $'\e[1m'$n$'\e[22m'"
+      fi
+      if ! zellij kill-session "$n" >/dev/null 2>&1; then
+        ((panel)) && _z_panel_set $i fail "did not stop"
+        _z_spin_end
+        _z_err "'$n' did not stop."
+        continue
+      fi
+      # Wait until the server is gone, so restore does not attach to it.
+      for _ in {1..20}; do
+        [[ $(_z_session_state "$n") == none ]] && break
+        ${ZSE_UI_TICK:-:}
+        sleep 0.25
+      done
+      _z_spin_end
+      ((panel)) && P_ST[$i]=wait P_MSG[$i]=stopped P_T0[$i]=0
+      stopped+=("$n")
+    done
+    # Start: the rows of the stopped sessions in the same panel.
+    i=0
+    for n in $todo; do
+      ((i++))
+      ((${stopped[(Ie)$n]})) || continue
+      uc=$(_z_reg_get "$n" use_case) dir=$(_z_reg_get "$n" dir)
+      ((panel)) && _z_panel_set $i run "starting…"
+      _z_launch "$n" "$uc" "$dir" "" bg
+      rc=$?
+      if ((rc == 0)); then
+        ((started++))
+        if ((panel)); then _z_panel_set $i ok restarted; else _z_ok "restarted '$n' ($uc)"; fi
+      else
+        failed+=("$n")
+        ((panel)) && _z_panel_set $i fail "did not start"
+      fi
+    done
+  } always {
+    ((panel)) && _z_panel_end
+  }
+  if ((${#failed})); then
+    print
+    for n in $failed; do
+      _z_err "'$n' did not start: the zellij server crashed or hung (ZSE_START_TIMEOUT=$(printf %g $ZSE_START_TIMEOUT)s, 2 tries). Try again: zse restore $n"
+    done
+    _z_info -2 "log: ${${TMPDIR:-/tmp}%/}/zellij-$(id -u)/zellij-log/zellij.log"
+    return 1
+  fi
+  return 0
 }
 
 # _z_conv_file NAME — the transcript of the session's own Claude
@@ -3088,7 +3413,7 @@ _z_conv_file_r() {
 _z_conv_remove() {
   rm -f -- "$1" && rm -rf -- "${1%.jsonl}"
   rmdir -- "${1:h}" 2>/dev/null
-  print -r "zse: removed conversation ${1:t:r}"
+  _z_ok "removed conversation ${1:t:r}"
 }
 
 # _z_conv_id NAME DIR — the conversation ID zse-claude derives for a session
@@ -3119,22 +3444,22 @@ _zse_migrate() {
   if [[ -n $all ]]; then
     names=($(_z_reg_names))
   elif ((!${#names})); then
-    print -u2 -r "zse: usage: zse migrate NAME... | --all [--force]"
+    _z_err "usage: zse migrate NAME... | --all [--force]"
     return 1
   fi
 
   local n uc dir aws new title hint live repo pr owner conv cand d k reply
   local -A meta
   for n in $names; do
-    uc=$(_z_reg_get "$n" use_case) || { print -u2 -r "zse: '$n' is not registered — skipped."; continue; }
-    [[ -n $(_z_reg_get "$n" names) ]] && { [[ -z $all ]] && print -r "zse: '$n' already uses the name schema."; continue; }
+    uc=$(_z_reg_get "$n" use_case) || { _z_warn "'$n' is not registered — skipped."; continue; }
+    [[ -n $(_z_reg_get "$n" names) ]] && { [[ -z $all ]] && _z_warn -1 "'$n' already uses the name schema."; continue; }
     dir=$(_z_reg_get "$n" dir)
     aws=$(_z_reg_get "$n" aws_profile)
     title="" hint="" meta=()
     case $uc in
       ticket)
         if [[ ! $n =~ '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' ]]; then
-          print -r "zse: '$n' is not a ticket ID — skipped."
+          _z_warn -1 "'$n' is not a ticket ID — skipped."
           continue
         fi
         _z_ticket_info "${n:u}"
@@ -3162,14 +3487,14 @@ _zse_migrate() {
           new="doc-${n#review-doc-}"
           meta=(slug "${n#review-doc-}")
         else
-          print -r "zse: '$n' has no PR or doc in its name — skipped."
+          _z_warn -1 "'$n' has no PR or doc in its name — skipped."
           continue
         fi
         ;;
       project) new="proj-$n" meta=(slug "$n") ;;
       explore) new="exp-$n" meta=(slug "$n" wt "$n") ;;
       *)
-        [[ -z $all ]] && print -r "zse: '$n' ($uc) keeps its name."
+        [[ -z $all ]] && _z_warn -1 "'$n' ($uc) keeps its name."
         continue
         ;;
     esac
@@ -3178,7 +3503,7 @@ _zse_migrate() {
       continue
     fi
     if _z_reg_get "$new" use_case >/dev/null 2>&1 || [[ $(_z_session_state "$new") != none ]]; then
-      print -u2 -r "zse: '$new' exists already — '$n' skipped."
+      _z_err "'$new' exists already — '$n' skipped."
       continue
     fi
 
@@ -3197,22 +3522,22 @@ _zse_migrate() {
     live=""
     if [[ $(_z_session_state "$n") == live ]]; then
       if [[ -n ${ZELLIJ:-} && $n == "${ZELLIJ_SESSION_NAME:-}" ]]; then
-        print -u2 -r "zse: '$n' is the current session — skipped. Run 'zse migrate $n' from another session or outside Zellij."
+        _z_warn "'$n' is the current session — skipped. Run 'zse migrate $n' from another session or outside Zellij."
         continue
       fi
       if [[ -z $force ]]; then
         if [[ ! -t 0 ]]; then
-          print -u2 -r "zse: '$n' is running — skipped (--force stops it)."
+          _z_warn "'$n' is running — skipped (--force stops it)."
           continue
         fi
         ((${+ZSE_ACT})) || _z_activity_load
         if _z_is_active "$n"; then
-          print -u2 -r "zse: skipped '$n': $(_z_activity_word "$n") (--force stops it)."
+          _z_warn "skipped '$n': $(_z_activity_word "$n") (--force stops it)."
           continue
         fi
         printf "zse: '%s' is running. Stop it, rename it to '%s' and restore it? [y/N] " "$n" "$new"
         read -r reply
-        [[ $reply == [yY]* ]] || { print -r "zse: '$n' skipped."; continue; }
+        [[ $reply == [yY]* ]] || { _z_warn -1 "'$n' skipped."; continue; }
       fi
       zellij kill-session "$n" || continue
       for _ in {1..20}; do
@@ -3236,10 +3561,10 @@ _zse_migrate() {
     done
     _z_reg_set "$new" conv "$conv"
     _z_reg_set "$new" names 2
-    print -r "zse: '$n' → '$new'"
+    _z_ok "'$n' → '$new'"
     if [[ -n $live ]]; then
       if [[ -n $aws ]]; then
-        print -r "zse: '$new' uses AWS profile $aws — start it yourself: zse $new"
+        _z_warn -1 "'$new' uses AWS profile $aws — start it yourself: zse $new"
       else
         _zse_restore "$new"
       fi
@@ -3263,24 +3588,24 @@ _zse_color() {
   _z_activity_load
   local n uc c pid
   for n in $targets; do
-    [[ $(_z_session_state "$n") == live ]] || { [[ ${1:-} == --all ]] || print -u2 -r "zse: '$n' is not running."; continue; }
+    [[ $(_z_session_state "$n") == live ]] || { [[ ${1:-} == --all ]] || _z_warn "'$n' is not running."; continue; }
     uc=$(_z_reg_get "$n" use_case 2>/dev/null)
     c=${ZSE_CLAUDE_COLOR[$uc]:-}
-    [[ -n $c ]] || { [[ ${1:-} == --all ]] || print -u2 -r "zse: '$n' ($uc) has no Claude colour."; continue; }
+    [[ -n $c ]] || { [[ ${1:-} == --all ]] || _z_warn "'$n' ($uc) has no Claude colour."; continue; }
     pid=""
     [[ -r $ZSE_CACHE_DIR/$n.claude-pane ]] && pid=$(<"$ZSE_CACHE_DIR/$n.claude-pane")
     if [[ -z $pid ]]; then
-      print -u2 -r "zse: skipped '$n': no claude pane ID — 'zse restart $n' (it then gets the colour on its next new conversation, or run 'zse color $n' after)."
+      _z_warn "skipped '$n': no claude pane ID — 'zse restart $n' (it then gets the colour on its next new conversation, or run 'zse color $n' after)."
       continue
     fi
     if [[ ${ZSE_ACT[$n]:-} != idle ]]; then
-      print -u2 -r "zse: skipped '$n': Claude is $(_z_activity_word "$n")."
+      _z_warn "skipped '$n': Claude is $(_z_activity_word "$n")."
       continue
     fi
     zellij --session "$n" action write-chars --pane-id "$pid" "/color $c" &&
       sleep 0.3 &&
       zellij --session "$n" action send-keys --pane-id "$pid" Enter &&
-      print -r "zse: '$n' → $c"
+      _z_ok "'$n' → $c"
   done
   return 0
 }
@@ -3289,17 +3614,17 @@ _zse_switch() {
   emulate -L zsh
   local name=${1:-}
   if [[ -z $name ]]; then
-    print -u2 -r "zse: usage: zse switch NAME"
+    _z_err "usage: zse switch NAME"
     return 1
   fi
   name=$(_z_resolve "$name" 2>/dev/null || print -r -- "$name")
   if [[ $(_z_session_state "$name") != live ]]; then
     if ! _z_reg_get "$name" use_case >/dev/null; then
-      print -u2 -r "zse: no running or registered session '$name'."
+      _z_err "no running or registered session '$name'."
       return 1
     fi
     if [[ -n $(_z_reg_get "$name" aws_profile) ]]; then
-      print -u2 -r "zse: '$name' uses AWS — start it with 'zse $name' (assume needs the YubiKey)."
+      _z_warn "'$name' uses AWS — start it with 'zse $name' (assume needs the YubiKey)."
       return 1
     fi
     _zse_restore "$name" >/dev/null || return 1
