@@ -67,7 +67,7 @@
     run = ['move-node-to-workspace 2', 'layout h_accordion']
 
     [[on-window-detected]]
-    if.app-id = 'company.thebrowser.Browser'  # Arc
+    if.app-id = 'company.thebrowser.dia'  # Dia (replaced Arc)
     run = ['move-node-to-workspace 2', 'layout h_accordion']
 
     # Workspace 3: comms
