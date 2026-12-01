@@ -698,6 +698,79 @@ unfunction claude
   rm -rf "$XDG_CACHE_HOME" "$ZSE_STATE_DIR"
 }
 
+# CLI output (#57): plain messages, the start timeout, the panel
+() {
+  setopt local_options extended_glob
+  local out e=$'\e'
+  check "say plain err"     "$(_z_err "'a' did not start." 2>&1)" "zse: 'a' did not start."
+  check "say plain glyph"   "$(_z_warn "⚠ x" 2>&1)"               "zse: ⚠ x"
+  check "say plain stdout"  "$(_z_ok "started 'a'" 2>/dev/null)"  "zse: started 'a'"
+  check "say err to fd 2"   "$(_z_err x 2>/dev/null)"             ""
+  check "say warn -1"       "$(_z_warn -1 x 2>/dev/null)"         "zse: x"
+  # Coloured (a terminal faked): own mark, no `zse:`, bold names
+  out=$(_z_ui_fancy() { true; }; _z_warn -1 "⚠ '$e' is gone")
+  out=$(_z_ui_fancy() { true; }; _z_ok "started 'abc' in /tmp")
+  check "say colour"        "${out//$e\[[0-9;]#m/}"               "✓ started abc in /tmp"
+  check "say colour bold"   "$out"                                "${e}[38;5;78m✓${e}[39m started ${e}[1mabc${e}[22m in /tmp"
+  out=$(NO_COLOR=1 _z_ok x)
+  check "say NO_COLOR"      "$out"                                "zse: x"
+  out=$(_z_ui_fancy() { true; }; _z_spin_begin "starting 'abc'" >/dev/null; print -r -- "$ZSE_SPIN_TEXT")
+  check "spinner bold name" "$out"                                "starting ${e}[1mabc${e}[22m"
+  check "dur short"         "$(_z_dur 1.44)"                      "1.4s"
+  check "dur long"          "$(_z_dur 75.2)"                      "1:15"
+
+  # A zellij server that never comes up: the start times out, retries once,
+  # and restore goes on with the next session.
+  local live=$(mktemp)
+  : >"$live"
+  zellij() {
+    case $1 in
+      list-sessions) cat "$live" ;;
+      delete-session) ;;
+      *)
+        local a
+        for a in "$@"; do
+          case $a in
+            s-hang) exec sleep 30 ;;
+            s-ok) print "s-ok [Created 1s ago]" >>"$live"; return 0 ;;
+          esac
+        done
+        ;;
+    esac
+  }
+  _z_reg_write s-hang code /tmp ""
+  _z_reg_write s-ok code /tmp ""
+  local -F t0=$EPOCHREALTIME
+  out=$(ZSE_START_TIMEOUT=0.5 _zse_restore s-hang s-ok 2>&1)
+  local -F took=$((EPOCHREALTIME - t0))
+  check "restore hang ends"  "$((took < 6))"                                   1
+  check "restore hang msg"   "$(print -r -- "$out" | command grep -c "zse: 's-hang' did not start: the zellij server crashed or hung")" 1
+  check "restore next ok"    "$(print -r -- "$out" | command grep -c "zse: started 's-ok' (code) in /tmp")" 1
+  check "restore no orphan"  "$(pgrep -f 'sleep 30' | while read p; do ps -o ppid= -p $p; done | command grep -c "^ *$$\$")" 0
+  check "bg start timeout"   "$(ZSE_START_TIMEOUT=0.3 _z_bg_start s-hang code; print $?)" 124
+  unfunction zellij
+  rm -f "$live" "$ZSE_STATE_DIR/s-hang" "$ZSE_STATE_DIR/s-ok"
+
+  # The panel: every line has the panel width
+  out=$(
+    _z_ui_fancy() { true; }
+    _z_rg() { REPLY=code; }
+    COLUMNS=60
+    _z_panel_begin "zse restore" one two-a-rather-long-session-name-that-is-cut
+    _z_panel_set 1 ok started
+    _z_panel_set 2 fail "did not start"
+    _z_panel_end
+  )
+  out=${out//$e\[[0-9;?]#[A-Za-z]/}
+  local l bad=0 n=0
+  local -a frame=(${(f)out})
+  frame=(${frame[-6,-1]})
+  for l in $frame; do ((n++)); ((${#l} == 60)) || ((bad++)); done
+  check "panel frames"       "$(( ${#${(f)out}} % 6 ))" 0
+  check "panel width"        "$bad" 0
+  check "panel counts"       "$(print -rl -- $frame | command grep -c '1/2 done  1 failed')" 1
+}
+
 # Only ever remove temporary directories.
 [[ $ZSE_STATE_DIR == ${TMPDIR:-/tmp}* || $ZSE_STATE_DIR == /tmp/* || $ZSE_STATE_DIR == /private/* ]] \
   && rm -rf "$ZSE_STATE_DIR"
