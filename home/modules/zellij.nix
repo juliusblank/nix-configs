@@ -197,6 +197,28 @@ let
         255
       ]
     ];
+    shift = [
+      [
+        255
+        95
+        95
+      ]
+      [
+        255
+        140
+        140
+      ]
+      [
+        210
+        60
+        60
+      ]
+      [
+        255
+        185
+        185
+      ]
+    ];
     daily = [
       [
         170
@@ -232,6 +254,7 @@ let
     review-doc = "cyan";
     explore = "purple";
     code = "blue";
+    shift = "red";
   };
 
   /**
@@ -923,10 +946,14 @@ let
     ${lib.concatStringsSep "\n" (lib.mapAttrsToList (k: v: "  ${k}) color=${v} ;;") zseClaudeColor)}
       *) color="" ;;
     esac
+    # ZSE_CONV_KEY: a second Claude pane in the same session (the shift
+    # layout's support and handover tabs) gets its own conversation and its
+    # own pane file; the main pane keeps `<name>.claude-pane`.
+    key=''${ZSE_CONV_KEY:-}
     if [[ -n ''${ZELLIJ_PANE_ID:-} ]]; then
       cache="''${XDG_CACHE_HOME:-$HOME/.cache}/zse/sessions"
       mkdir -p "$cache"
-      printf '%s\n' "$ZELLIJ_PANE_ID" >"$cache/$name.claude-pane"
+      printf '%s\n' "$ZELLIJ_PANE_ID" >"$cache/$name.claude-pane''${key:+-$key}"
     fi
     if [[ ''${1:-} == --first-prompt ]]; then
       first=("''${2:?zse-claude: --first-prompt needs a text}")
@@ -935,9 +962,10 @@ let
 
     # Keep in sync with `_z_conv_id` in zse.zsh. `zse migrate` stores the
     # old name's ID as `conv`, so a renamed session resumes its conversation.
-    id=$(${zseMeta}/bin/zse-meta conv)
+    id=""
+    [[ -z $key ]] && id=$(${zseMeta}/bin/zse-meta conv)
     if [[ -z $id ]]; then
-      h=$(printf 'zse:%s:%s' "$name" "$PWD" | shasum -a 256 | cut -c1-32)
+      h=$(printf 'zse:%s:%s%s' "$name" "$PWD" "''${key:+:$key}" | shasum -a 256 | cut -c1-32)
       id="''${h:0:8}-''${h:8:4}-5''${h:13:3}-8''${h:17:3}-''${h:20:12}"
     fi
 
@@ -978,8 +1006,20 @@ let
     interpolates at pane start — ticket / review sessions share one layout
     file and each sees its own name.
   */
-  mkClaudePane =
-    useCase: args:
+  mkClaudePane = useCase: mkClaudePaneWith { inherit useCase; };
+
+  /**
+    `mkClaudePane` with options: `env` (extra `NAME=value` exports, e.g.
+    `ZSE_CONV_KEY=support` for a second Claude pane with its own
+    conversation) and `attrs` (pane attributes, e.g. `size="45%"`).
+  */
+  mkClaudePaneWith =
+    {
+      useCase,
+      env ? "",
+      attrs ? "",
+    }:
+    args:
     let
       delivery =
         if
@@ -995,9 +1035,11 @@ let
           "";
     in
     ''
-      pane name="claude" {
+      pane name="claude" ${attrs} {
           command "sh"
-          args "-c" "export ZSE_USE_CASE=${useCase}${delivery}; exec ${zseEnv}/bin/zse-env ${zseClaude}/bin/zse-claude ${args}"
+          args "-c" "export ZSE_USE_CASE=${useCase}${delivery}${
+            lib.optionalString (env != "") " ${env}"
+          }; exec ${zseEnv}/bin/zse-env ${zseClaude}/bin/zse-claude ${args}"
       }
     '';
 
@@ -1019,6 +1061,120 @@ let
   # Explore: own conversation in the slug's worktree; `/explore status` on the
   # first start only, so every new session opens with goal, iteration and budget.
   exploreClaudePane = mkClaudePane "explore" ''--own --first-prompt \"/explore status $(${zseMeta}/bin/zse-meta slug)\" --worktree \"$(${zseMeta}/bin/zse-meta wt)\"'';
+
+  # ----- Shift (roadmap #55) -----
+
+  # The shift Claude panes: release (the session's main conversation),
+  # support and handover (own conversations, ZSE_CONV_KEY). The brief
+  # commands of the `shift` plugin run on the first start only; the
+  # handover command (/shift:shift-handover) is typed by hand at the end of
+  # the shift.
+  shiftClaudePane = mkClaudePaneWith {
+    useCase = "shift";
+    attrs = ''size="45%"'';
+  } ''--own --first-prompt \"/shift:rm-brief\"'';
+  shiftSupportClaudePane = mkClaudePaneWith {
+    useCase = "shift";
+    env = "ZSE_CONV_KEY=support";
+    attrs = ''size="45%"'';
+  } ''--own --first-prompt \"/shift:sh-brief\"'';
+  shiftHandoverClaudePane = mkClaudePaneWith {
+    useCase = "shift";
+    env = "ZSE_CONV_KEY=handover";
+    attrs = ''size="55%"'';
+  } "--own";
+
+  /**
+    `zse-release` — the release pane of the `shift` layout: release clock,
+    pipeline board (deployment-pipeline pages data and gh), pending QA,
+    problem list by priority, dispatch keys after a y/N (only as RM). Every
+    60 s within 06:00–17:00 UTC Mon–Fri, else every 5 min. Logic in
+    ./zse-release.sh and ./zse-release.jq; tips in ./zse-tips/release.
+  */
+  zseRelease = pkgs.writeShellScriptBin "zse-release" ''
+    export ZSE_RELEASE_JQ=${./zse-release.jq} ZSE_SOURCE=${zseSource} ZSE_TIPS_ROOT=${./zse-tips} \
+      ZSE_SHIFT_COVER=${zseShiftCover}/bin/zse-shift-cover \
+      JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout UNZIP=${pkgs.unzip}/bin/unzip
+    exec ${pkgs.bash}/bin/bash ${./zse-release.sh} "$@"
+  '';
+
+  /**
+    `zse-shift-cover request | list | accept ID | decline ID | cancel ID` —
+    incident.io cover requests for the shift roles, through `claude -p`
+    (Haiku) with only the cover-request tools. `list` writes
+    `~/.cache/zse/shift/covers.json`; the other subcommands print the exact
+    action and ask y/N first. Used by zse-release, `zse shift cover` and
+    (PR 2) zse-sh. Logic in ./zse-shift-cover.sh.
+  */
+  zseShiftCover = pkgs.writeShellScriptBin "zse-shift-cover" ''
+    export ZSE_SOURCE=${zseSource} JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout
+    exec ${pkgs.bash}/bin/bash ${./zse-shift-cover.sh} "$@"
+  '';
+
+  /**
+    `zse-tips TAB` — the tips pane under a shift list. Shows
+    `zse-tips/<TAB>/<class>.md` (rendered by `bat`) for the problem that the
+    list pane wrote to `~/.cache/zse/shift/<session>.<TAB>.tip` (class TAB
+    text). Checks every 2 s; `q` quits.
+  */
+  zseTips = pkgs.writeShellScriptBin "zse-tips" ''
+        set -uo pipefail
+        tab=''${1:-release}
+        cache=''${ZSE_SHIFT_CACHE:-''${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}
+        sel="$cache/''${ZELLIJ_SESSION_NAME:-shift}.$tab.tip"
+        root=${./zse-tips}
+        last="-"
+        while :; do
+          cur=$(cat "$sel" 2>/dev/null)
+          if [[ $cur != "$last" ]]; then
+            last=$cur
+            cls=''${cur%%$'	'*} text=''${cur#*$'	'}
+            clear
+            rows=$(($(tput lines 2>/dev/null || echo 40) - 1))
+            if [[ -z $cls ]]; then
+              printf '[2mtips · no problem selected[0m
+    '
+            elif [[ -r $root/$tab/$cls.md ]]; then
+              printf '[1mtip[0m · %s
+    ' "$text"
+              ${pkgs.bat}/bin/bat --style=plain --color=always --paging=never --language=markdown             --terminal-width="$(tput cols 2>/dev/null || echo 80)" "$root/$tab/$cls.md" | head -n "$((rows - 1))"
+            else
+              printf '[2mtips · no tip for %s yet[0m
+    ' "$cls"
+            fi
+          fi
+          if read -rsn1 -t 2 key && [[ $key == q ]]; then exit 0; fi
+        done
+  '';
+
+  /**
+    `zse-sh` — placeholder for the support pane of the `shift` layout until
+    roadmap #55 PR 2 replaces it with ./zse-sh.sh. Shows the dimmed
+    `not your shift` line when roles.json says that you are not SH.
+  */
+  zseSh = pkgs.writeShellScriptBin "zse-sh" ''
+        roles="''${ZSE_SHIFT_CACHE:-''${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}/roles.json"
+        if [[ $(${pkgs.jq}/bin/jq -r .sh "$roles" 2>/dev/null) == false ]]; then
+          printf '[2;90mnot your shift — SH: %s[0m
+    ' "$(${pkgs.jq}/bin/jq -r '.sh_names | join(", ")' "$roles")"
+        fi
+        echo "zse-sh: coming in PR 2"
+        while read -rsn1 key && [[ $key != q ]]; do :; done
+  '';
+
+  /**
+    `zse-shift-notes` — the shell of the `handover` tab: creates the week's
+    notes file `~/.local/state/zse/shift/<session>.md` when missing, prints
+    its path, then runs zsh.
+  */
+  zseShiftNotes = pkgs.writeShellScriptBin "zse-shift-notes" ''
+    name=''${ZELLIJ_SESSION_NAME:-shift}
+    dir="''${XDG_STATE_HOME:-$HOME/.local/state}/zse/shift"
+    mkdir -p "$dir"
+    [[ -e $dir/$name.md ]] || printf '# Shift notes %s\n\n' "$name" >"$dir/$name.md"
+    printf 'notes: %s\nClaude (left) adds to it when you ask; /shift:shift-handover drafts the handover post.\n' "$dir/$name.md"
+    exec zsh
+  '';
 
   /**
     Task-list pane for the `daily` layout. Runs the repo's own
@@ -1061,6 +1217,9 @@ in
   #              interviews the user for each comment (tktl-eng-delivery).
   #   daily    — claude (own conversation) · tasks pane (`scripts/tasks-pane` from
   #              the daily-tasks repo: fzf over open tasks, tick in place).
+  #   shift    — one session per ISO week (`shift-2026w49`), tabs release
+  #              (claude · zse-release · tips · shell), support (claude ·
+  #              zse-sh · tips · shell) and handover (claude · notes shell).
   #   explore  — private explorations (docs/SPEC.md → Explorations). Session
   #              name `exp-<slug>`; worktree `.claude/worktrees/<slug>` on
   #              branch `explore/<slug>`. claude (`/explore status <slug>` on
@@ -1104,6 +1263,11 @@ in
       zseCi
       zseExplore
       zseAgents
+      zseRelease
+      zseShiftCover
+      zseTips
+      zseSh
+      zseShiftNotes
       zseEnv
       zseMeta
       zseShell
@@ -1197,6 +1361,56 @@ in
                 pane {
                     command "sh"
                     args "-c" "exec ${zseEnv}/bin/zse-env claude agents --cwd \"$PWD\""
+                }
+            }
+        }
+      '';
+
+      # Shift (roadmap #55): one session per week, tabs release, support,
+      # handover. Each tab: Claude left (45 %), the list, its tips and a
+      # shell right.
+      ".config/zellij/layouts/shift.kdl".text = ''
+        layout {
+            default_tab_template {
+                children
+                ${barPane}
+            }
+            tab name="release" focus=true {
+                pane split_direction="vertical" {
+                    ${shiftClaudePane}
+                    pane split_direction="horizontal" {
+                        pane name="release" size="55%" {
+                            command "${zseRelease}/bin/zse-release"
+                        }
+                        pane name="tips" size="25%" {
+                            command "${zseTips}/bin/zse-tips"
+                            args "release"
+                        }
+                        pane name="shell"
+                    }
+                }
+            }
+            tab name="support" {
+                pane split_direction="vertical" {
+                    ${shiftSupportClaudePane}
+                    pane split_direction="horizontal" {
+                        pane name="support" size="55%" {
+                            command "${zseSh}/bin/zse-sh"
+                        }
+                        pane name="tips" size="25%" {
+                            command "${zseTips}/bin/zse-tips"
+                            args "support"
+                        }
+                        pane name="shell"
+                    }
+                }
+            }
+            tab name="handover" {
+                pane split_direction="vertical" {
+                    ${shiftHandoverClaudePane}
+                    pane name="notes" {
+                        command "${zseShiftNotes}/bin/zse-shift-notes"
+                    }
                 }
             }
         }

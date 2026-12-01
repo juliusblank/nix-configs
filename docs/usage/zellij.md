@@ -15,6 +15,7 @@ Session names follow `<type>-<repo>-<id>-<hint>` (ASCII, at most 40 chars):
 | review-doc | `doc-<title>-<id8>` (Notion) / `doc-<repo>-<n>` (PR) | PR: `pr-<n>` | — |
 | project | `proj-<slug>` | — (repo root) | — |
 | explore | `exp-<slug>` | `.claude/worktrees/<slug>` | `explore/<slug>` |
+| shift | `shift-<ISO year>w<ISO week>` | — (`$ZSE_SHIFT_REPO`) | — |
 | code, daily | `<dir name>` | — | — |
 
 `<repo>` is a short name: a map in `home/modules/zellij.nix` (`zseRepoShort`:
@@ -43,6 +44,7 @@ gives them the new names.
 | **review-doc** | `review-doc.kdl` | claude · shell · compact bar (no tig, no CI) | `zse-claude --own --first-prompt "/tktl-eng-delivery:review-doc <url>"` (`zse-meta url`; review on first start; own conversation) |
 | **daily** | `daily.kdl` | claude · tasks (40 %) · compact bar | `zse-claude --own`; tasks pane runs `scripts/tasks-pane` |
 | **explore** | `explore.kdl` | claude · (shell · exploration) · compact bar (no tig) | `zse-claude --own --first-prompt "/explore status <slug>" --worktree <slug>` |
+| **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), handover (claude · notes shell) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; handover: `ZSE_CONV_KEY=handover` |
 
 Every interactive claude pane runs `zse-claude` (installed by the
 module), which adds `--remote-control "$ZELLIJ_SESSION_NAME"` (the session
@@ -264,6 +266,118 @@ stay in view), redrawn every `$ZSE_EXPLORE_INTERVAL` seconds (default 10);
 `/explore new <idea>` in the claude pane. `zse kill <slug>` removes the
 worktree but keeps the `explore/<slug>` branch. The skill lives only in this
 repo, so the layout does nothing elsewhere (work repos are not affected).
+
+### shift
+
+For the Release Manager (RM) and Support Hero (SH) week (`docs/SPEC.md` →
+*zse: shift layout*, roadmap #55). `zse -l shift` starts or switches to the
+session of the current ISO week, `shift-2026w49`, so the Claude conversation
+lasts the whole week. It starts in `$ZSE_SHIFT_REPO` (default
+`~/github/taktile-org/workspace-services`, for hotfix cherry-picks in the
+shell; `$HOME` when the checkout is missing). The picker shows it in its own
+group, *shifts*, with the siren icon, and with the red bar while one of its
+roles is yours.
+
+**Roles.** One `claude -p` call with Haiku (incident.io `identity_show` and
+`schedule_show` only) reads the current shifts of Platform Support
+(`ZSE_REQ_SCHEDULE`) and Release Manager (`ZSE_RM_SCHEDULE`,
+`01M3KR6N98MEC21SWY1PP7HB72`) and writes `~/.cache/zse/shift/roles.json`:
+`{sh, rm, rm_name, sh_names, until}`. `sh` / `rm` are `null` when a schedule
+has no current shift; unknown counts as yours. The lookup runs when the
+session starts and from the release pane, at most once an hour.
+
+**Tabs.**
+
+| Tab | Left | Right |
+|---|---|---|
+| `release` | Claude, the session's own conversation; `/shift:rm-brief` on the first start | `zse-release` (55 %) · tips · shell |
+| `support` | Claude with its own conversation (`ZSE_CONV_KEY=support`); `/shift:sh-brief` on the first start | `zse-sh` · tips · shell |
+| `handover` | Claude with its own conversation (`ZSE_CONV_KEY=handover`); type `/shift:shift-handover` at the end of the shift | the notes shell: creates `~/.local/state/zse/shift/<session>.md` |
+
+`zse-sh` is a placeholder in this version (it prints `zse-sh: coming in PR
+2`); roadmap #55 PR 2 replaces it. When roles.json says that a role is not
+yours, the pane of that tab starts with a dimmed `not your shift — <role>:
+<name>` line. The release dispatch keys `c f R` stay bound but are locked:
+the key line shows them dimmed with 🔒, and a press only shows `Not RM — RM
+now: <name>`.
+
+**Cover requests.** zse keeps no cover state of its own: covers are
+incident.io cover requests, and an accepted one creates a schedule override
+that the roles lookup then sees. `zse-shift-cover` does the calls (`claude
+-p`, Haiku, only the cover-request tools); every action prints what it will
+send and asks y/N first:
+
+| Command | What it does |
+|---|---|
+| `zse shift cover` / `zse-shift-cover request` | asks for the role (only yours now), start and end (no defaults; `14:00`, `tomorrow 09:00`, `2026-12-02 09:00`, ISO; local time, sent as UTC `…Z`), an optional person (resolved with `user_list`) and an optional message, then creates the request |
+| `zse-shift-cover list` | writes `~/.cache/zse/shift/covers.json` (`{at, items: [{id, schedule_id, role, start_at, end_at, requester, state, me_as, message}]}`, `state` as incident.io has it: `created`, `accepted`, `declined`, `cancelled`) |
+| `zse-shift-cover accept ID` / `decline ID` | responds to a request that asks you; an accept also looks up your roles again |
+| `zse-shift-cover cancel ID` | cancels your own pending request |
+
+**`zse-release`** (`home/modules/zse-release.sh` and `.jq`), from `gh` only:
+every 60 s within 06:00–17:00 UTC Mon–Fri, else every 5 min. The fetch runs
+in the background; the keys always respond.
+
+- **Clock:** UTC and Berlin time; on Mon–Thu the tag (~05:20), canary cron
+  06:23, the soak end (the canary run's end + 1 h), the full cron 09:23 and
+  the cut-off 17:00 UTC with the time left; `manual` for a dispatched run.
+  Then the deploy windows: taktile-services 07:00–18:00 Berlin (Fri to
+  15:00), taktile-infra Mon–Thu 06–17 UTC, Fri 06–12 UTC, holiday freeze
+  2026-12-23 → 2027-01-03. A dispatched scheduler run has no stage in its
+  title: it counts as the canary until a canary succeeded that day, then as
+  the full run.
+- **Pipeline board:** the newest `github-pages` artifact of
+  `taktile-org/deployment-pipeline` (2 REST calls, download only when it
+  changed, at most every 5 min; cache `~/.cache/zse/shift/pages/`): one line
+  per stage of workspace-services and taktile-services with ref, age, waiting
+  PRs and a deploy in progress; the prod workspace counts (`updated ·
+  deploying · failed · excluded`). Then taktile-infra (`deploy-to-prod.yaml`:
+  last green run, `n merges not applied`, latest failure) and the E2E PR
+  (label `release-process`, the last 36 h) with its Release QA Check and
+  check counts, and the services QA gate (`notion-qa-prod-trigger.yaml`).
+- **Pending QA:** when the Release QA Check fails, the rows from its job
+  log (`Commit not QAd: …`). Since November 2026 the log no longer names the
+  commits (they go to Slack): the block then says so, and `n` opens today's
+  release page, whose URL the log still has.
+- **Problems,** by priority, then age; the top one also in the tab name
+  (`release ⚠ …`):
+  1. customer impact (red, blinking; no detector yet),
+  2. today's release blocked before the cut-off (red): tag CI or layer
+     upload, Lambda code storage, QA ticks, E2E PR checks or not merged
+     before the next cron, a failed scheduler run, a halted fleet rollout,
+     the full release not started an hour before the cut-off,
+  3. taktile-infra or taktile-services (CP) deploy failed with no newer green
+     run (orange); a priority-2 problem after the cut-off,
+  4. stragglers after the rollout, a stuck stg module operation (yellow),
+  5. information (grey).
+
+  The failed job and step of a failed run are read once per run attempt
+  (`gh run view --json jobs`), and its failed-job log sets the class
+  (for example "Code storage limit exceeded" → Lambda code storage).
+- **Tips pane** (`zse-tips release`): `home/modules/zse-tips/release/<class>.md`
+  for the problem on the cursor: how it is detected, next steps, prior art,
+  what not to do.
+- **Keys:** `j`/`k` or arrows move the cursor; `c` canary and `f` full
+  (`gh workflow run ws-release-scheduler.yaml -R taktile-org/taktile-services
+  -f stage=…`; `f` refuses before the soak end and after 17:00 UTC); `R`
+  re-runs the failed jobs of the run on the cursor (`gh run rerun <id>
+  --failed`), and asks a second time when that run already ran twice
+  (PM-180). `c f R` ask `y/N` first and work only when you are RM. `o` opens
+  the problem's link (else the pages site), `n` today's Notion release page
+  (else the release database), `a` types a prompt about the problem into
+  the release Claude pane (no pane found: the prompt goes to the
+  clipboard), `r` refreshes, `q` quits. `v` requests cover; on a
+  `Cover request from …` row (priority 2) `y` accepts and `d` declines; on
+  your own request (grey, with its state) `x` cancels. The pane refreshes
+  covers.json in the background every 5 min.
+- **Status line:** the age of the gh and pages data (grey after 10 min);
+  the board of a pages file older than 10 min is grey too.
+
+Tests: `bash home/modules/zse_release_test.sh` (gh, zellij, open and
+zse-shift-cover are stubs; nothing is dispatched), `bash
+home/modules/zse_shift_cover_test.sh` (claude is a stub; time parsing with
+`TZ=Europe/Berlin`) and `zsh home/modules/zse_test.zsh` (the roles parsing,
+`zse shift cover`).
 
 ## CLI — `zse`
 
