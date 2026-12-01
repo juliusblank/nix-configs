@@ -878,6 +878,35 @@ typeset -gA ZSE_GROUP_LABEL=(review reviews review-doc 'doc reviews' ticket tick
 # Row background in the picker: ZSE_TINT_PCT % of the session's shade mixed
 # into ZSE_TERM_BG (see "Terminal tint").
 typeset -gi ZSE_TINT_PCT=${ZSE_TINT_PCT:-14}
+# Sessions view (roadmap #56): the STATUS column width; the row tint for
+# rows that need you (amber; SH rows red), mixed into ZSE_TERM_BG; the age
+# of a row that needs you turns yellow after ZSE_AGE_WARN and red after
+# ZSE_AGE_LATE seconds; done rows in grey; a text colour per repo.
+typeset -gi ZSE_STATUS_W=${ZSE_STATUS_W:-18} ZSE_ATT_PCT=${ZSE_ATT_PCT:-18}
+typeset -g ZSE_TINT_ACT=${ZSE_TINT_ACT:-d29922} ZSE_TINT_SH=${ZSE_TINT_SH:-f85149} ZSE_DONE_COLOR=8a8a8a
+typeset -gi ZSE_AGE_WARN=86400 ZSE_AGE_LATE=$((3 * 86400))
+typeset -gA ZSE_REPO_COLOR=(taktile-infra 4fb3bf workspace-services 6c9ef8 taktile-services b48ead
+  claude_code_fleet e0a050 taktile-skills d987b0 claude-skills d987b0 nix-configs 7fbf7f)
+typeset -g ZSE_REPO_COLOR_OTHER=9aa0a6
+
+# _z_hex_bg_r RRGGBB PCT — REPLY: the SGR background (without ESC [ … m) of
+# PCT % of the colour mixed into ZSE_TERM_BG.
+_z_hex_bg_r() {
+  local -a b=(${(s:;:)ZSE_TERM_BG}) c=($((16#${1[1,2]})) $((16#${1[3,4]})) $((16#${1[5,6]}))) out
+  local i
+  for i in 1 2 3; do out+=$((b[i] + (c[i] - b[i]) * $2 / 100)); done
+  REPLY="48;2;${(j:;:)out}"
+}
+
+# _z_cut_r TEXT WIDTH — REPLY: TEXT cut to WIDTH cells, with `…` when cut
+# (Nerd Font glyphs count as one cell, see _z_width_r).
+_z_cut_r() {
+  local t=$1
+  _z_width_r "$t"
+  if ((REPLY <= $2)); then REPLY=$t; return 0; fi
+  while ((REPLY > $2 - 1)) && [[ -n $t ]]; do t=${t[1,-2]}; _z_width_r "$t"; done
+  REPLY="${t%% #}…"
+}
 
 # _z_group USE_CASE — the picker group of a use case.
 _z_group() {
@@ -948,7 +977,19 @@ _z_review_badge_r() {
   _z_review "$1" || { REPLY=""; return 0; }
   local e=$'\e' st=$REPLY text="${${REPLY_SUMMARY:-$REPLY_LABEL}:-$REPLY}"
   REPLY_STATE=$st
-  if [[ $3 != running && -n $REPLY_AT ]]; then _z_age_r "$REPLY_AT"; text+=" · $REPLY"; fi
+  # State files from before #56 (zse-ci writes the short texts now).
+  case $text in
+    'not reviewed') text=pending ;;
+    'changes requested') text='chg requested' ;;
+    *' new '*)
+      setopt local_options extended_glob
+      text=${text// · / | }
+      text=${text//(#b)([0-9]##) new commit(s|)/+$match[1] $'\uf417'}
+      text=${text//(#b)([0-9]##) new comment(s|)/+$match[1] $'\uf41f'}
+      text=${text//(#b)([0-9]##) new review(s|)/+$match[1] $'\uf4af'}
+      ;;
+  esac
+  _z_cut_r "$text" $ZSE_STATUS_W; text=$REPLY
   case $st in
     new) REPLY="${e}[1m${text}${e}[22m" ;;
     submitted) REPLY="${e}[2m${text}${e}[22m" ;;
@@ -1183,15 +1224,15 @@ _z_pick_lines() {
     live[$l]=1
   done
   local n uc st act sort badge agents title fg bg icon age started g
-  local head plain row bar agec agefg actcol u sicon rh rb rt ro rr rs stw au
+  local head plain row bar agec agefg actcol u sicon rh rb rt ro rr rs stw au tk rc nm
   # SH requests in your shift (the requests cache): PR URL → oldest request.
   local -A shurl shat
   local -a shl
   shl=(${(f)"$(${ZSE_JQ:-jq} -r '[.[] | select(.group == "sh")] | group_by(.url)[] | "\(.[0].url)\t\(map(.at) | min)"' \
     "$ZSE_REQ_DIR/slack.json" 2>/dev/null)"})
   for l in $shl; do shurl[${l%%$'\t'*}]=${l#*$'\t'}; done
-  local -i width=$(_z_pick_width) rest namew=0 badgew=0
-  local -A badges sorts authors bots news trees tickets stales ucs
+  local -i width=$(_z_pick_width) rest namew=0 badgew=0 authw=0 tkw=0 needs done
+  local -A badges sorts authors bots news trees tickets stales ucs states
   local -a rows prs
   local -A order=(busy 1 waiting 2 idle 3 '?' 4)
   local -a names=($(_z_reg_names) ${(k)live})
@@ -1219,8 +1260,8 @@ _z_pick_lines() {
     # reason in the badge column when the review badge does not say it.
     _z_stale "$n"
     case $? in
-      0) stales[$n]=1 sort=7; [[ $uc == review* && -n $badge ]] || badge="${e}[90m$REPLY${e}[39m" ;;
-      2) [[ -n $badge ]] || badge="${e}[90m$REPLY${e}[39m" ;;
+      0) stales[$n]=1 sort=7; [[ $uc == review* && -n $badge ]] || { _z_cut_r "$REPLY" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"; } ;;
+      2) [[ -n $badge ]] || { _z_cut_r "$REPLY" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"; } ;;
     esac
     # SH review sessions first in reviews.
     if [[ $uc == review ]]; then
@@ -1228,14 +1269,18 @@ _z_pick_lines() {
       [[ -n $u && -n ${shurl[$u]:-} && -z ${stales[$n]:-} ]] && shat[$n]=${shurl[$u]} sort=-1
     fi
     _z_review "$n" # REPLY_* again for the groups below
-    badges[$n]=$badge sorts[$n]=$sort
+    badges[$n]=$badge sorts[$n]=$sort states[$n]=$REPLY
     # A review that needs me: the whole row bold.
     [[ $REPLY == new && -z ${stales[$n]:-} ]] && news[$n]=1
-    # The PR author after a review's name: `rev-… (Theo)`; a Claudius PR:
-    # `(🤖 Matei)` in italics. (C): state files from before the capitals.
+    # The PR author in the AUTHOR column: `Theo`; a Claudius PR: `🤖 Matei`
+    # in italics. (C): state files from before the capitals.
     [[ $REPLY_AUTHOR == claudius ]] && REPLY_AUTHOR="🤖 claudius" REPLY_BOT=1
-    [[ -n $REPLY_AUTHOR ]] && authors[$n]=" (${(C)REPLY_AUTHOR})"
+    [[ -n $REPLY_AUTHOR ]] && authors[$n]=${(C)REPLY_AUTHOR}
     [[ -n $REPLY_BOT ]] && bots[$n]=1
+    # The ticket ID: a review's ticket (the group below may replace it), a
+    # ticket session's ID from its name.
+    [[ -n $REPLY_TICKET ]] && tickets[$n]=$REPLY_TICKET
+    [[ $uc == ticket && $n == (#b)*-([A-Z](#c2,6)-[0-9](#c3,))(-*|) ]] && tickets[$n]=$match[1]
     # Review sessions: stacks and ticket groups (pr_groups, below); one jq
     # call for all of them.
     if [[ $uc == review ]]; then
@@ -1251,11 +1296,11 @@ _z_pick_lines() {
   # Review sessions in group order: the position becomes the sort key, with
   # the stack prefix before the name and the ticket ID before the title.
   if (($#prs)); then
-    local pn pos tr tk
-    while IFS=$'\t' read -r pn pos tr tk; do
+    local pn pos tr tg
+    while IFS=$'\t' read -r pn pos tr tg; do
       sorts[$pn]=$pos
       [[ $tr != . ]] && trees[$pn]=$tr
-      [[ $tk != . ]] && tickets[$pn]=$tk
+      [[ $tg != . ]] && tickets[$pn]=$tg
     done < <(print -rl -- $prs | ${ZSE_JQ:-jq} -Rrs "$ZSE_GROUP_JQ"'
       [split("\n")[] | select(. != "") | split("\t") | map(fromjson? // .)
        | {url: .[0], repo: .[1], head: .[2], base: .[3], ticket: .[4], g: (.[5] | tonumber),
@@ -1265,9 +1310,17 @@ _z_pick_lines() {
          (if .value.tshow == "" then "." else .value.tshow end)] | @tsv' 2>/dev/null)
   fi
   for n in $names; do
-    l="${trees[$n]:-}$n${authors[$n]:-}"
+    l="${trees[$n]:-}$n"
     ((${(m)#l} > namew)) && namew=${(m)#l}
+    ((${(m)#authors[$n]} > authw)) && authw=${(m)#authors[$n]}
+    ((${#tickets[$n]} > tkw)) && tkw=${#tickets[$n]}
   done
+  # STATUS has a fixed width (roadmap #56); a column is at least as wide as
+  # its header.
+  ((badgew)) && badgew=$ZSE_STATUS_W
+  ((namew < 7)) && namew=7
+  ((authw && authw < 6)) && authw=6
+  ((tkw && tkw < 6)) && tkw=6
   for n in $names; do
     uc=${ucs[$n]}
     if [[ -n ${live[$n]:-} ]]; then
@@ -1280,7 +1333,6 @@ _z_pick_lines() {
     _z_rg "$n" title; title=$REPLY
     [[ -z $title ]] && { _z_rg "$n" url; title=$REPLY; }
     _z_sgr_r "$n" "$uc"; fg=$REPLY
-    _z_tint_r "$n" "$uc"; bg=$REPLY
     icon=${ZSE_ICON[$uc]:-·}
     _z_rg "$n" last_started; started=$REPLY
     _z_age_r "$started"; age=$REPLY
@@ -1311,21 +1363,60 @@ _z_pick_lines() {
       _z_hex_fg_r ${ZSE_ACT_COLOR[$act]:-8a8a8a}; actcol="${REPLY}${ZSE_ACT_ICON[$act]:-·}${e}[39m"
       stw=${ZSE_ACT_WORD[$act]:-running}
     fi
+    # Attention (roadmap #56): a row needs you when its review has something
+    # new, its Claude waits for input, or its ticket / project is in
+    # progress. Done: approved, merged, closed or stale.
+    needs=0 done=0
+    if [[ -z ${stales[$n]:-} ]]; then
+      [[ $uc == review* && ${states[$n]} == new ]] && needs=1
+      [[ $st == running && $act == waiting ]] && needs=1
+      if [[ $uc == (ticket|project) ]]; then _z_sg "$n" lin; [[ $REPLY == started ]] && needs=1; fi
+    fi
+    [[ -n ${stales[$n]:-} || ${states[$n]} == (approved|merged|closed) ]] && done=1 needs=0
+    bg=""
+    if ((needs)); then
+      [[ -n ${shat[$n]:-} ]] && _z_hex_bg_r $ZSE_TINT_SH $ZSE_ATT_PCT || _z_hex_bg_r $ZSE_TINT_ACT $ZSE_ATT_PCT
+      bg=$REPLY
+      # The age of a row that needs you (SH rows keep their own limits).
+      if [[ -z ${shat[$n]:-} ]]; then
+        _z_age_r "$started"
+        ((REPLY_SECS > ZSE_AGE_LATE)) && agec=ff5f5f || { ((REPLY_SECS > ZSE_AGE_WARN)) && agec=ffff5f; }
+      fi
+    fi
     agefg=""
     [[ -n $agec ]] && { _z_hex_fg_r $agec; agefg=$REPLY; }
-    # [bar][icon] STATUS  SESSION (author)  [activity] STATE  AGE  TITLE
+    # The repo colour: the repo part of a review's name (`infra-7812`) and
+    # the ticket ID.
+    _z_rg "$n" repo; rr=$REPLY rc=""
+    if [[ -n $rr ]]; then _z_hex_fg_r ${ZSE_REPO_COLOR[$rr]:-$ZSE_REPO_COLOR_OTHER}; rc=$REPLY; fi
+    nm=$n
+    [[ -n $rc && -z ${stales[$n]:-} && $n == (#b)([^-]##-)([^-]##-[0-9]##)(*) ]] \
+      && nm="$match[1]${rc}$match[2]${e}[39m$match[3]"
+    # The title without the ticket ID (it has its own column).
+    tk=${tickets[$n]:-}
+    if [[ -n $tk ]]; then
+      title=${title//\[$tk\] /}
+      title=${title#$tk: }
+      title=${title#$tk · }
+      title=${title#$tk }
+    fi
+    # [bar][icon] STATUS  SESSION  AUTHOR  TICKET  [activity] STATE  AGE  TITLE
     head="${bar}${icon} "
     if ((badgew)); then
       plain=${badge//$e\[[0-9;]#m/}
-      head+="${badge}${(l:badgew - ${(m)#plain}:: :)}  "
+      _z_width_r "$plain"
+      head+="${badge}${(l:badgew - REPLY:: :)}  "
     fi
-    au=${authors[$n]:-}
-    [[ -n $au && -n ${bots[$n]:-} ]] && au=" ${e}[3m${au# }${e}[23m"
-    head+="${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9;2m}$n${stales[$n]:+${e}[29;22m}${au:+${e}[2m${au}${e}[22m}${(l:namew - ${(m)#l} - ${(m)#n} - ${(m)#authors[$n]}:: :)}"
+    head+="${l:+${e}[2m$l${e}[22m}${stales[$n]:+${e}[9m}$nm${stales[$n]:+${e}[29m}${(l:namew - ${(m)#l} - ${(m)#n}:: :)}"
+    if ((authw)); then
+      au=${authors[$n]:-}
+      [[ -n $au && -n ${bots[$n]:-} ]] && au="${e}[3m${au}${e}[23m"
+      head+="  ${au}${(l:authw - ${(m)#authors[$n]}:: :)}"
+    fi
+    ((tkw)) && head+="  ${tk:+${rc}${tk}${rc:+${e}[39m}}${(l:tkw - ${#tk}:: :)}"
     [[ $stw == 'input needed' ]] && stw="${e}[1m${stw}${e}[22m" plain=$stw || plain=$stw
     plain=${plain//$e\[[0-9;]#m/}
     head+="  ${actcol} ${stw}${(l:12 - ${#plain}:: :)} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
-    [[ -n ${tickets[$n]:-} ]] && title="${tickets[$n]} · $title"
     ((agents)) && head+="  [$agents agents]"
     plain=${head//$e\[[0-9;]#m/}
     _z_width_r "$plain"
@@ -1335,9 +1426,15 @@ _z_pick_lines() {
     _z_width_r "$plain"
     rest=$((width - REPLY))
     ((rest > 0)) && head+=${(l:rest:: :)}
-    # A stopped session: the whole row dimmed (keep dim through the parts
+    # A done row: grey text on the plain background (readable, no dim). A
+    # stopped session: the whole row dimmed (keep dim through the parts
     # that end their own dim or bold).
-    if [[ $st != stopped && -n ${news[$n]:-} ]]; then
+    if ((done)); then
+      _z_hex_fg_r $ZSE_DONE_COLOR
+      head=${head//$e\[39m/$REPLY}
+      head=${head//$e\[2m/}
+      head="${REPLY}${head}${e}[39m"
+    elif [[ $st != stopped && -n ${news[$n]:-} ]]; then
       # A review that needs me: the whole row bold (a dim part ends with
       # 22, which also ends bold: turn bold on again after it).
       head=${head//$e\[22m/${e}[22;1m}
@@ -1356,14 +1453,16 @@ _z_pick_lines() {
   # Column header (fzf --header-lines=1: fixed, not selectable)
   head="   "
   ((badgew)) && head+="${(r:badgew:: :):-STATUS}  "
-  head+="${(r:namew:: :):-SESSION}    ${(r:12:: :):-STATE} ${(l:4:: :):-AGE}"
+  head+="${(r:namew:: :):-SESSION}"
+  ((authw)) && head+="  ${(r:authw:: :):-AUTHOR}"
+  ((tkw)) && head+="  ${(r:tkw:: :):-TICKET}"
+  head+="    ${(r:12:: :):-STATE} ${(l:4:: :):-AGE}"
   print -r -- "	${e}[2m${head}  TITLE${e}[22m"
   (($#rows)) || return 0
   # Rows are "group activity last_started<TAB>name<TAB>display": sort by
   # group, activity, then newest first; drop the sort key; a separator
   # before each group.
-  local last="" gi label line ul
-  _z_hex_ul_r ${ZSE_REQ_UL_COLOR[other]}; ul=$REPLY
+  local last="" gi label line
   for line in ${(f)"$(print -rl -- $rows | sort -k1,1n -k2,2n -k3,3r)"}; do
     gi=${line%% *}
     if [[ $gi != $last ]]; then
@@ -1373,7 +1472,7 @@ _z_pick_lines() {
       print -r -- "	${e}[38;5;${ZSE_COLOR[$g]:-245}m${label}${e}[0m"
       last=$gi
     fi
-    print -r -- "${${line#*	}/	/	$ul}"
+    print -r -- "${line#*	}"
   done
 }
 
@@ -2122,7 +2221,7 @@ _zse_pick() {
   (_z_activity_refresh) &>/dev/null &!
   choice=$(COLUMNS=${COLUMNS:-$(tput cols 2>/dev/null)} _z_pick_lines --cached \
     | fzf --ansi --delimiter=$'\t' --with-nth=2.. --layout=reverse --cycle \
-    --color='fg+:underline,bg+:-1,pointer:#8a8a8a' \
+    --color='fg+:bold,bg+:#3a3a3a,pointer:#ffaf00' --pointer='▌' \
     --listen-unsafe="$ZSE_FZF_SOCK" --track --id-nth=1 --header-lines=1 \
     --header="$(_z_pick_header)" \
     --preview="zsh -c 'source \"\$ZSE_SOURCE\"; _z_pick_preview \"\$1\"' zse {1}" \

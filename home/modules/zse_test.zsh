@@ -184,8 +184,10 @@ printf 'state=submitted\nlabel=changes requested\nauthor=theo\nat=2026-11-01T10:
 _z_review rev-a
 check "review state"      "$REPLY"                           submitted
 check "review label"      "$REPLY_LABEL"                     "changes requested"
-check "review badge run"  "${$(_z_review_badge rev-a 32 running)//$'\e'\[[0-9;]#m/}" "changes requested"
-check "review badge age"  "${${$(_z_review_badge rev-a 32 stopped)//$'\e'\[[0-9;]#m/}% · *}" "changes requested"
+check "review badge run"  "${$(_z_review_badge rev-a 32 running)//$'\e'\[[0-9;]#m/}" "chg requested"
+check "review badge stop" "${$(_z_review_badge rev-a 32 stopped)//$'\e'\[[0-9;]#m/}" "chg requested"
+_z_cut_r "+12 x | +3 y | +2 z | more" 18
+check "status cut"        "$REPLY" "+12 x | +3 y | +2…"
 printf 'new=2\nsummary=2 commits\n' >"$XDG_CACHE_HOME/zse/activity/rev-b.pr"
 _z_review rev-b
 check "review old file"   "$REPLY/$REPLY_SUMMARY"            "new/2 commits"
@@ -197,9 +199,12 @@ lines=("${(@f)$(FZF_COLUMNS=120 _z_pick_lines)}")
 picked=(${lines[@]%%$'\t'*})
 row_a=${(M)lines:#rev-a$'\t'*}; row_a=${${row_a#*$'\t'}//$'\e'\[[0-9;]#m/}
 row_b=${(M)lines:#rev-b$'\t'*}; row_b=${${row_b#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "pick author"       "${${row_a#*rev-a }%% *}"          "(Theo)"
+check "pick author"       "${${${row_a#*rev-a }## #}%% *}"   "Theo"
 check "pick author align" "${#${row_a%%running*}}"           "${#${row_b%%running*}}"
 check "pick new first"    "${(j:,:)${(@M)picked:#rev-*}}"     "rev-b,rev-a"
+_z_hex_bg_r $ZSE_TINT_ACT $ZSE_ATT_PCT; att=$REPLY
+check "attention tint"    "$([[ ${(M)lines:#rev-b$'\t'*} == *$'\e['$att'm'* ]] && print yes)" yes
+check "no tint waiting"   "$([[ ${(M)lines:#rev-a$'\t'*} == *$'\e[48;2;'* ]] || print yes)" yes
 unfunction zellij
 rm -rf "$XDG_CACHE_HOME"; unset XDG_CACHE_HOME
 # Stacks and ticket groups in the sessions view (review sessions)
@@ -225,7 +230,7 @@ check "pick stack order"  "${(j:,:)${(@M)picked:#rev-s*}}" "rev-s1,rev-s2,rev-s4
 row=${(M)lines:#rev-s2$'\t'*}; row=${${row#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "pick stack tree"   "${${row#*└ }%% *}" "rev-s2"
 row=${(M)lines:#rev-s4$'\t'*}; row=${${row#*$'\t'}//$'\e'\[[0-9;]#m/}
-check "pick ticket title" "$([[ $row == *"  OPT-555 · Four"* ]] && print yes)" yes
+check "pick ticket col"   "$([[ $row == *"  OPT-555  "*"  Four"* && $row != *"OPT-555 · Four"* ]] && print yes)" yes
 for n in rev-s1 rev-s2 rev-s3 rev-s4; do rm -f "$ZSE_STATE_DIR/$n"; done
 unfunction zellij
 rm -rf "$XDG_CACHE_HOME"; unset XDG_CACHE_HOME
@@ -571,7 +576,7 @@ unfunction claude
   zellij() { :; }
   claude() { print '[]'; }
   local out=$(FZF_COLUMNS=100 _z_pick_lines)
-  check "struck through"    "$([[ $out == *$'\e[9;2m'tkt-s2$'\e[29'* ]] && print yes)" yes
+  check "struck through"    "$([[ $out == *$'\e[9m'tkt-s2$'\e[29'* ]] && print yes)" yes
   check "status header"     "$([[ ${${(f)out}[1]} == *STATUS* ]] && print yes)" yes
   local -a ol=("${(@f)out}")
   check "sh first"          "${ol[3]%%$'\t'*}" rev-s5
