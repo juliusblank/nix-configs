@@ -96,6 +96,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 56 | zse: sessions view columns, short status, attention shading | Done — a short fixed-width STATUS (`pending`, `+2  | +1 `, `re-review`, `chg requested`); AUTHOR and TICKET get their own columns; a bar and bold text show rows that need you (amber, SH red), not a background; repo colours as text; done rows grey and readable; a brighter current row instead of the underline; the age turns red over time. Spec in *zse: sessions view columns, short status and attention shading* below. |
 | 57 | zse: CLI output and a start timeout | Done — coloured messages (`_z_ok`, `_z_info`, `_z_warn`, `_z_err`: `✓ › ⚠ ✗`, names in bold), a spinner for one background start or stop, and a panel for `restore` / `restart` of two or more sessions (one row per session with type icon, step and time; elapsed time; progress bar; redrawn in place every 0.1 s; messages follow below it). Plain `zse: <text>` when the output is not a terminal, or with `NO_COLOR` / `ZSE_UI=plain`. A background start that does not finish in `ZSE_START_TIMEOUT` s (15) is stopped and tried once more; then `did not start`, the next session goes on, and the end names `zse restore NAME` and `zellij.log` (a zellij server that panicked at start left `zse restart --all` hanging). See `docs/usage/zellij.md`. |
 | 58 | zse: requests view like the sessions view; NEW column; review wait | Done — sessions view: STATUS holds only the state word (13 cells); a NEW column with three fixed slots (Nerd Material `󰜘` commits, `󰆉` comments, `󰈈` reviews by others since my last review; `zse-ci` writes `commits`, `comments`, `reviews`); AGE of a review is the author's wait (`wait_since` from `zse-ci`: PR creation before my first review, else the first push / comment / review after it; reset by my next review or comment, `—` while nothing is new); TITLE at most `ZSE_TITLE_PCT` % (40); a Claudius PR shows `Robin 🤖` (robot after the name); header legend for NEW and AGE. Requests view, same order and colours: VIA, PR (repo part in the repo colour), AUTHOR (first name from GitHub; Claudius PR: the person it is for + 🤖), TICKET (repo colour), STATE (`↪ session · <state>`, `☑ reviewed 4d ago`; replaces the `→ … (Enter switches)` note), WAIT (since the request or the first push after my review; a local review marker resets it), AGE (PR age, dim), TITLE; rows grouped by tier under separators with counts (a stack or ticket group stays with its first PR); `_z_req_prinfo` reads author name, assignee, creation time, my reviews and commits in the same GraphQL call. Repo colours muted (`ZSE_REPO_COLOR`, others from `ZSE_REPO_COLOR_POOL` by hash). A test checks that every row's TITLE starts at the header's TITLE column in both views (emoji author, NEW glyphs). See `docs/usage/zellij.md`. |
+| 59 | AWS MCP: read-only profiles from the context; AWS links in Firefox (concinnity) | Planned — the AWS MCP Server runs through `mcp-proxy-for-aws` (SigV4) instead of OAuth; only `*.core-admin-read` profiles, `--read-only`; the session's profiles first, the model names `aws_profile` per call and asks when the account is unclear; Finicky sends all AWS links to Firefox (a container per profile), everything else to Dia. Spec in *AWS MCP: read-only profiles from the context* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -621,6 +622,90 @@ role_arn       = arn:aws:iam::<account-id>:role/tktl-core-engineer
 **1Password item requirements:** The base item (e.g. `granted-tktliam` in vault `aws-vault`)
 must have fields `access_key_id` and `secret_access_key`. The session cache item
 (`session-granted-tktliam`) is created/updated automatically by `op-credential-process`.
+
+### AWS MCP: read-only profiles from the context (roadmap #59)
+
+Concinnity only. Today `aws-mcp` is a remote HTTP server with OAuth: it acts as
+whoever signs in in the browser, has no AWS profile, and its auth link opens in the
+default browser (Dia), where no AWS session lives.
+
+**Server.** A user-scope stdio entry `aws-mcp` replaces the HTTP entry:
+`mcp-proxy-for-aws` (1.6 or later, pinned; from nixpkgs when packaged, else `uvx`
+with a pinned version) against `https://aws-mcp.eu-central-1.api.aws/mcp`, with
+`--read-only`. The proxy signs each request with SigV4 from local credentials, so
+AWS sees the role, and a read role cannot write. No OAuth, no browser link.
+
+**Read-only, writes by humans only.** Two layers:
+
+1. The proxy gets only `*.core-admin-read` profiles. No `admin`,
+   `core-engineer`, `on-call-engineer-*` or other profile can reach the MCP.
+2. `--read-only` drops the tools that need write permissions.
+
+Any write stays with a human (`assume`, `login`, the console).
+
+**Credentials.** The `core-admin-read` profiles chain from an IAM user base
+profile with `mfa_serial`; botocore in a stdio server cannot ask for an MFA code. A generated
+config file `~/.config/aws-mcp/config` (the proxy's `AWS_CONFIG_FILE`) holds:
+
+- a base profile `aws-mcp-base` with `credential_process = op-credential-process
+  op://<vault>/<item> <mfa ARN>` (one YubiKey touch per session, the
+  session cached in 1Password; see *Granted + YubiKey setup* above);
+- one profile per `*.core-admin-read` profile of `~/.aws/config`: the same name,
+  `role_arn` and `region`, `source_profile = aws-mcp-base`, no `mfa_serial`.
+
+A script `aws-mcp-config` generates it from `~/.aws/config` (generated outside
+this repo); the MCP wrapper runs it
+when `~/.aws/config` is newer. When the base session has expired, the first call
+asks for a YubiKey touch (ykman notification).
+
+**Which profile.** The proxy reads its list from `AWS_MCP_PROXY_PROFILES`
+(space-separated; the first is the default). A wrapper `aws-mcp` builds it:
+
+1. the session's profiles first: `ZSE_AWS_PROFILES` (space-separated), else
+   `AWS_PROFILE` when it is a `core-admin-read` profile;
+2. then all other `*.core-admin-read` profiles of the generated config.
+
+The model then passes `aws_profile` on `run_script`, `get_presigned_url` and
+`get_tasks`; a profile outside the list is refused by the proxy. A tool hint (in
+the use-case instructions for ticket and review sessions) says: name `aws_profile`
+on every call; take the account from the ticket, the PR or the session; when it is
+not clear, ask the user and do not guess.
+
+**Context.** The profile depends on the task: one account (a ticket about one
+dev account: `<account>.core-admin-read`) or several (audit-log work that reads
+two accounts at once).
+
+- zse's registry already has `aws_profile`. It becomes a list: `zse -a` takes
+  one or more profiles (comma-separated); a `*.core-admin-read` profile goes to
+  `ZSE_AWS_PROFILES` for the MCP. A write profile keeps today's flow (`assume` with
+  the YubiKey), and its `core-admin-read` sibling becomes the MCP default.
+- Ticket sessions: `/ticket-start` proposes the profiles from the ticket (account
+  names in the text, labels, the repo) and asks; the answer goes into the registry
+  with `zse aws NAME PROFILE...`. A change applies after `/mcp` reconnect (the
+  proxy reads profiles at start).
+
+**Risk.** The docs state no limit on the profile list. If several hundred
+profiles are too many for the proxy or the tool schema, the list is only the session's profiles,
+and a profile change needs `zse aws` and a reconnect.
+
+**AWS links in Firefox.** Finicky (Homebrew cask in `hosts/concinnity/configuration.nix`,
+config `~/.finicky.js` from home-manager) becomes the default browser (manual step:
+macOS asks once):
+
+- every AWS host → Firefox: `*.aws.amazon.com`, `*.aws`, `*.amazonaws.com`,
+  `*.awsapps.com`, `*.aws.dev`;
+- everything else → Dia.
+
+Each profile has its own container. A link that names a role (the access portal,
+`login <profile>`) opens in that profile's container through the
+`open-url-in-container` add-on (`ext+container:name=<profile>&url=…`; the add-on is
+already installed). A console deep link carries no role: it opens in Firefox, and
+the container comes from the Firefox side (the active container or the picker).
+Finicky does not guess a container.
+
+**Docs.** `docs/usage/` gets an AWS MCP page; README lists Finicky.
+
+**Out of scope.** Write access through the MCP; serenity; the other MCP servers.
 
 ## Git Identity Isolation
 
