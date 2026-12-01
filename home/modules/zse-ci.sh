@@ -43,6 +43,9 @@ tab_id=$(zellij action list-panes --tab --json 2>/dev/null \
     '.[] | select((.is_plugin | not) and ((.id | tostring) == $id)) | .tab_id' | head -n 1)
 
 # Tab-name markers per review state (the same in zse.zsh, ZSE_REVIEW_MARK).
+# Nerd Font glyphs for the short summary: oct-git_commit, oct-comment,
+# oct-code_review.
+glyph_commit=$'\uf417' glyph_comment=$'\uf41f' glyph_review=$'\uf4af'
 declare -A mark=([new]='☐' [submitted]='☑' [approved]=$'\U000f0e1e' [closed]='✗' [merged]=$'\uf419')
 # The marks of older versions, removed from tab names too.
 old_marks=('✱' '↩' '✔' '⇥')
@@ -152,20 +155,27 @@ render() {
     new)
       if [[ $(q '.base == null') == true ]]; then
         printf '%s ☐ not reviewed yet %s\n' "$hl" "$reset"
-        write_state new "not reviewed" "not reviewed"
+        write_state new pending pending
       else
         local nc ncm nrv summary
         nc=$(q '.new_commits | length')
         ncm=$(q '[.new_others[] | select(.kind == "comment")] | length')
         nrv=$(q '[.new_others[] | select(.kind != "comment")] | length')
-        # Comments and reviews count only when someone else wrote them.
+        # Short, for the fixed-width STATUS column of the picker: +N commits,
+        # comments, reviews (comments and reviews only when someone else
+        # wrote them). New commits after my approval or change request:
+        # `re-review` (my review is superseded).
         local parts=()
-        ((nc)) && parts+=("$nc new commit$( ((nc > 1)) && echo s)")
-        ((ncm)) && parts+=("$ncm new comment$( ((ncm > 1)) && echo s)")
-        ((nrv)) && parts+=("$nrv new review$( ((nrv > 1)) && echo s)")
+        if ((nc)) && [[ $my_review == approved || $my_review == "changes requested" ]]; then
+          parts+=(re-review)
+        elif ((nc)); then
+          parts+=("+$nc $glyph_commit")
+        fi
+        ((ncm)) && parts+=("+$ncm $glyph_comment")
+        ((nrv)) && parts+=("+$nrv $glyph_review")
         summary=${parts[0]}
         local pt
-        for pt in "${parts[@]:1}"; do summary+=" · $pt"; done
+        for pt in "${parts[@]:1}"; do summary+=" | $pt"; done
         printf '%s ☐ new since your %s (%s UTC): %s %s\n' "$hl" "$(q .base.kind)" "$(q .base.at)" "$summary" "$reset"
         q '.new_commits[-5:][] | "  + " + .oid + " " + .line'
         ((nc > 5)) && printf '  … %s more\n' "$((nc - 5))"
@@ -179,7 +189,9 @@ render() {
       ;;
     *)
       printf '%s☑ submitted (%s) · nothing new since your %s (%s UTC)%s\n' "$dim" "${my_review:-comment}" "$(q .base.kind)" "$(q .base.at)" "$reset"
-      write_state submitted "${my_review:-commented}"
+      local label=commented
+      [[ $my_review == "changes requested" ]] && label="chg requested"
+      write_state submitted "$label"
       ;;
   esac
 

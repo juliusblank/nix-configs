@@ -207,7 +207,7 @@ owner), `zse` stops with an error instead of resuming that review. No tig pane �
 | approved | your latest review approves, nothing new since | `󰸞` (md-check_bold) |
 | closed / merged | the PR is closed or merged | `✗` / `` (oct-git_merge) |
 
-New commits after an approval make the state `new` again. The pane only runs in a running session: a stopped session keeps its last state, and the picker shows its age (`commented · 2d`). `zse kill` removes the state file; `zse migrate` moves it. Keys: `r` refreshes at once; `t` shows the status of the Linear ticket named in the PR title or branch (one `claude -p` call with Haiku through the Linear connector, about 10 s; on demand only); `q` quits (Enter restarts the pane). To have Claude look at new commits, run `/tktl-eng-delivery:review <PR URL>` again. `zse kill` in a review
+New commits after an approval make the state `new` again. The pane only runs in a running session: a stopped session keeps its last state, and the picker shows its last state. `zse kill` removes the state file; `zse migrate` moves it. Keys: `r` refreshes at once; `t` shows the status of the Linear ticket named in the PR title or branch (one `claude -p` call with Haiku through the Linear connector, about 10 s; on demand only); `q` quits (Enter restarts the pane). To have Claude look at new commits, run `/tktl-eng-delivery:review <PR URL>` again. `zse kill` in a review
 session offers to remove `.claude/worktrees/pr-<n>`.
 
 ### review-doc
@@ -361,19 +361,28 @@ sessions: stop them with `zse stop --all` before you change it, and run
 - **`zse pick`** — fzf over all registered and running sessions (a fixed
   first line names the columns in both views), one line each, every
   column in the same cell on every row:
-  `[SH bar][status icon] STATUS  SESSION (author)  [activity] STATE  AGE  TITLE`.
+  `[SH bar][status icon] STATUS  SESSION  AUTHOR  TICKET  [activity] STATE  AGE  TITLE`.
   The SH bar (`▊`, red) marks a review requested from Support Hero in
   your shift. The status icon of a review says whether you need to act:
   `☐` white (not reviewed, or something new), `☑` grey (you commented or
   requested changes), `󰸞` green (approved), `` violet (merged), `✗` grey
   (closed); tickets and projects show their Linear status, other use
   cases their use-case colour. STATUS is the review state from the
-  `zse-ci` pane: `not reviewed`, `2 new commits · 1 new comment ·
-  1 new review` (comments and reviews by others only), `commented`,
-  `changes requested`, `approved`, `merged`, `closed`; a stopped session
-  adds the age. A row that needs you (`☐`) is bold as a whole. A review
-  adds the PR author's first name: `rev-… (Theo)`; a Claudius PR shows the
-  person who asked for it in italics: `(🤖 Matei)`. Then background
+  `zse-ci` pane, 18 cells wide (`ZSE_STATUS_W`, longer text ends in `…`):
+  `pending`, `+2  | +1  | +1 ` (new commits, and comments and
+  reviews by others), `re-review` (new commits after your approval or
+  change request), `commented`, `chg requested`, `approved`, `merged`,
+  `closed`. A row that needs you (`☐`) is bold as a whole. AUTHOR is the
+  PR author's first name; a Claudius PR shows the person who asked for it
+  in italics: `🤖 Matei`. TICKET is the ticket ID (from the PR title or
+  branch, or a ticket session's name); it is not repeated in the title.
+  The repo part of a review's name (`infra-7812`) and the ticket ID have a
+  colour per repo (`ZSE_REPO_COLOR`). The background shows attention: amber
+  when the row needs you (something new, input needed, a ticket or project
+  in progress), red for an SH review that needs you, none otherwise; the
+  AGE of such a row turns yellow after 1 day and red after 3 days. Done
+  rows (approved, merged, closed, stale) are grey. The current row is
+  bold on a light grey background with an amber `▌`. Then background
   agents and the title. Reviews that need attention come first in their
   group, closed and merged ones last. `zse ls` has a REVIEW column. Sessions are
   grouped by type, each group under a separator line (`reviews ───`):
