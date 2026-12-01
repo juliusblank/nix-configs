@@ -91,13 +91,19 @@ def outcome:
 | {
     title,
     # The author's first name, capitalised (the login without a name). A
-    # Claudius PR: the person who asked for it (the first assignee), with a
-    # robot: "🤖 Matei"; no assignee: "🤖 Claudius".
+    # Claudius PR: the person who asked for it, from the footer's
+    # `requested by @login` (their name when they are an assignee), with a
+    # robot after it: "Matei 🤖". No footer (a software-factory build):
+    # "Claudius 🤖". Assignees are not used: GitHub returns them in no fixed
+    # order, and anyone can assign themselves.
     author: (def first_name: ((.name // "" | split(" ") | .[0] // "") as $f
                | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | sub("-taktile$"; "") | sub("^taktile-"; "") | split("-")[0] | split(".")[0] | split("_")[0]) end
                | ascii_downcase | (.[0:1] | ascii_upcase) + .[1:]);
       if (.author.login // "") | test("taktile-claudius")
-      then ((.assignees // [])[0] // {login: "claudius"} | first_name) + " 🤖"
+      then (([.body // "" | capture("requested by @(?<l>[A-Za-z0-9-]+)"; "i").l] | first) as $r
+            | if $r == null then {login: "claudius"}
+              else ([(.assignees // [])[] | select(.login == $r)] | first // {login: $r}) end
+            | first_name) + " 🤖"
       else (.author | first_name) end),
     bot: ((.author.login // "") | test("taktile-claudius")),
     state, draft: .isDraft, decision: (.reviewDecision // ""), mergeable: (.mergeable // ""),

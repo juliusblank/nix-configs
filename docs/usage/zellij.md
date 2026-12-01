@@ -383,7 +383,8 @@ sessions: stop them with `zse stop --all` before you change it, and run
   last review; the header line has the legend. A row that needs you
   (`☐`) is bold as a whole. AUTHOR is the PR author's first name; a
   Claudius PR shows the person who asked for it in italics, with the
-  robot after the name: `Matei 🤖`. TICKET is the ticket ID (from the PR title or
+  robot after the name: `Matei 🤖` (from `requested by @…` in the PR
+  footer; without it, `Claudius 🤖`). TICKET is the ticket ID (from the PR title or
   branch, or a ticket session's name); it is not repeated in the title.
   The repo part of a review's name (`infra-7812`) and the ticket ID have a
   colour per repo (`ZSE_REPO_COLOR`, muted; any other repo gets a stable

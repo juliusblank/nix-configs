@@ -312,7 +312,7 @@ Every column starts in the same cell on every row: a row without the SH bar has 
   - `N new commit(s) · N new comment(s) · N new review(s)`: since your last review or comment; comments and reviews count only when someone else wrote them (the old `N by others`)
   - `commented`, `changes requested`, `approved`, `merged`, `closed`, with `· <age>` for a stopped session as before
 - **Highlight:** a row where you need to act (`☐`) is bold as a whole; no reverse video any more. Other rows keep their normal weight; stale rows stay struck through and dim.
-- **Author:** the first name, capitalised (`Katia`). A Claudius PR shows the person who asked for it (the first assignee): `(🤖 Matei)`, in italics. No assignee: `(🤖 Claudius)`.
+- **Author:** the first name, capitalised (`Katia`). A Claudius PR shows the person who asked for it, from the footer's `requested by @login` (not the assignees: GitHub returns them in no fixed order, and people assign themselves): `Matei 🤖`, in italics. No footer (a software-factory build): `Claudius 🤖`.
 - **Activity** (left of STATE, one cell, coloured), and the STATE word:
 
 | Activity | Icon | STATE |

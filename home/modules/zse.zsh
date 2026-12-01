@@ -2084,7 +2084,7 @@ _z_req_prinfo() {
   for i in {1..$#urls}; do
     [[ $urls[i] =~ '^https://github.com/([^/]+)/([^/]+)/pull/([0-9]+)$' ]] || continue
     q+=" p$i: repository(owner: \"$match[1]\", name: \"$match[2]\") { pullRequest(number: $match[3]) { url headRefName baseRefName title body createdAt"
-    q+=" author { login ... on User { name } } assignees(first: 1) { nodes { login name } }"
+    q+=" author { login ... on User { name } } assignees(first: 10) { nodes { login name } }"
     q+=" commits(last: 30) { nodes { commit { committedDate } } } reviews(last: 30) { nodes { author { login } submittedAt } } } }"
   done
   q+=' }'
@@ -2116,10 +2116,15 @@ _z_req_prinfo() {
       | {key: .url, value: {head: .headRefName, base: .baseRefName, created: .createdAt,
           ticket: ([(.headRefName // "" | tickets), (.title // "" | tickets), (.body // "" | tickets)]
                    | map(first // empty) | first),
-          # The author by first name; a Claudius PR: the person it is for.
+          # The author by first name; a Claudius PR: the person it is for,
+          # from the footer (`requested by @login`), else Claudius (as in
+          # zse-ci.jq; assignees come in no fixed order).
           bot: ((.author.login // "") | test("claudius")),
           name: (if (.author.login // "") | test("claudius")
-                 then ((.assignees.nodes[0] // {login: "claudius"}) | first_name)
+                 then (([.body // "" | capture("requested by @(?<l>[A-Za-z0-9-]+)"; "i").l] | first) as $r
+                       | if $r == null then {login: "claudius"}
+                         else ([.assignees.nodes[]? | select(.login == $r)] | first // {login: $r}) end
+                       | first_name)
                  else (.author | first_name) end),
           mine: $mine,
           first_push: (if $mine == null then null
