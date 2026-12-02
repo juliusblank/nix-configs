@@ -279,6 +279,7 @@ zse restore [NAME...]                       start stopped sessions in the backgr
 zse restart --all | NAME...                 stop running sessions, start them again
 zse switch NAME                             switch to NAME (start it if stopped)
 zse migrate NAME... | --all [--force]       give old-style sessions the new names
+zse log [-f] [-n N]                         show the log (background searches, errors)
 zse help
 ```
 
@@ -404,7 +405,8 @@ sessions: stop them with `zse stop --all` before you change it, and run
   waiting, idle), then stopped ones; newest first. The list cycles: down on the last row goes to the first, up on
   the first to the last; the cursor skips the separators. Enter switches
   (`zse switch`: a stopped session starts first; Enter on a separator does
-  nothing), `Ctrl-R` reloads, `Ctrl-X` kills the session on the row (one
+  nothing), `Ctrl-R` reloads, `Ctrl-L` opens the log (`zse log`) in
+  `less` at its end, `Ctrl-X` kills the session on the row (one
   confirmation line lists what goes, for example `kill tkt-SEC-3045-…:
   session, worktree, conversation (2.1M)? [y/N]`; then `zse kill
   --yes-safe`), the preview shows the registry keys and the worktree.
@@ -495,8 +497,17 @@ sessions: stop them with `zse stop --all` before you change it, and run
     SH and DM/`@` rows have a bold title. A dimmed row keeps its bar in
     grey. The current row is underlined, in a muted color of its tier
     (grey for sessions and dimmed rows); the pointer is grey. The status
-    line says per source whether it still searches, failed, or how old
-    its result is.
+    line says per source whether it still searches, failed (the time and
+    a short reason: `timeout`, `rate limit`, `auth`, `network`, else the
+    first line of the error, for example `team ✗ failed 10:23 (rate
+    limit)`), or how old its result is. The full error (stderr) is in
+    the log: `Ctrl-L` or `zse log`. A source whose result is younger than
+    `ZSE_REQ_MIN_AGE` seconds (20) is not searched again, so that a
+    reload right after a search does not hit GitHub's search limit (30
+    a minute, fewer in a burst). After a rate limit, zse plans one retry
+    for when the limit resets (if within `ZSE_REQ_RETRY_MAX` seconds,
+    120; the reason then says `rate limit, retry 10:24:05`) and searches
+    that source not before it; `ZSE_REQ_RETRY=0` turns the retry off.
     PRs that belong together stay together (both views): a stack (a PR
     based on another listed PR's branch) shows as one block, base first,
     the PRs above it indented with `├` / `└`; PRs with the same ticket ID
@@ -593,6 +604,16 @@ look different. The shade shows in:
 - **`zse switch NAME`** — switch to NAME; restore it first if it is
   stopped. Inside Zellij it switches in place (`zellij action
   switch-session`), outside it attaches.
+- **`zse log [-f] [-n N]`** — the last N lines (default 50) of the zse
+  log; `-f` follows it. The log is `ZSE_LOG` (default
+  `~/.local/state/zse/zse.log`, mode 600). It has every CLI message
+  (`✓ › ⚠ ✗`), and per request source a line for each search (rows and
+  time, or the reason and the error output, at most 20 lines). One line
+  per event: `2026-12-02T10:23:15+0100 ERROR req/team [4711] failed after
+  0.1s: rate limit`, with the error output below it, indented with
+  `  | `. `ZSE_LOG_LEVEL` (`debug`, `info` (default), `warn`, `error`) is
+  the lowest level written; `debug` adds skipped and started searches.
+  At 1 MB (`ZSE_LOG_MAX`) the log moves to `zse.log.1`.
 - **`zse migrate NAME... | --all [--force]`** — give sessions from before the
   name schema their new names: `PCS-123` → `tkt-PCS-123-<hint>`,
   `review-<repo>-pr<n>` → `rev-<repo>-<n>-<hint>`, `review-doc-…` → `doc-…`,

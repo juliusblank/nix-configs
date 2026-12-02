@@ -11,6 +11,7 @@
 #   zse restore [NAME…]                         start stopped sessions in the background
 #   zse switch NAME                             switch to a session (start it if stopped)
 #   zse migrate NAME... | --all [--force]       old-style session → name schema
+#   zse log [-f] [-n N]                         the zse log (ZSE_LOG)
 #
 # Zellij session serialization is off (config.kdl). The registry below is the
 # record of which sessions exist; each session is always (re)created from the
@@ -55,6 +56,11 @@ _z_say() {
     print -r -- "$kind	$fd	$text" >>"$ZSE_UI_NOTES"
     return 0
   fi
+  case $kind in
+    err) _z_log error cli "${text#[✓⚠✗] }" ;;
+    warn) _z_log warn cli "${text#[✓⚠✗] }" ;;
+    *) _z_log info cli "${text#[✓⚠✗] }" ;;
+  esac
   if ! _z_ui_fancy "$fd"; then
     print -u "$fd" -r -- "zse: $text"
     return 0
@@ -74,6 +80,81 @@ _z_ok() { local fd=1; [[ $1 == -2 ]] && { fd=2; shift; }; _z_say ok $fd "$*"; }
 _z_info() { local fd=1; [[ $1 == -2 ]] && { fd=2; shift; }; _z_say info $fd "$*"; }
 _z_warn() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say warn $fd "$*"; }
 _z_err() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say err $fd "$*"; }
+
+# ----- Log -----
+#
+# One log for zse and its background jobs (request searches and the
+# picker's refreshes), so that a failure in the background can be read
+# later: ZSE_LOG (default ~/.local/state/zse/zse.log, mode 600). One line
+# per event, `2026-12-02T10:23:15+0100 ERROR req/team [4711] message`;
+# more lines (for example a command's stderr, at most 20) follow, indented
+# with `  | `. Levels: debug, info, warn, error; ZSE_LOG_LEVEL (default
+# info) is the lowest level written. Every CLI message (_z_ok … _z_err) is
+# logged too. Over ZSE_LOG_MAX bytes (1 MB) the log moves to zse.log.1 (one
+# old file is kept). Read it with `zse log [-f]` or Ctrl-L in the picker.
+typeset -g ZSE_LOG="${ZSE_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/zse.log}"
+typeset -g ZSE_LOG_LEVEL=${ZSE_LOG_LEVEL:-info}
+typeset -gi ZSE_LOG_MAX=${ZSE_LOG_MAX:-1048576}
+typeset -gA ZSE_LOG_RANK=(debug 1 info 2 warn 3 error 4)
+
+# _z_log LEVEL AREA MESSAGE [DETAIL] — DETAIL: more lines (stderr). Never
+# fails: a log that cannot be written is skipped.
+_z_log() {
+  emulate -L zsh
+  setopt extended_glob
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  zmodload -F zsh/stat b:zstat
+  zmodload -F zsh/system p:sysparams
+  local level=$1 area=$2 msg=$3 detail=${4:-} entry l
+  local -a sz dl
+  (( ${ZSE_LOG_RANK[$level]:-2} >= ${ZSE_LOG_RANK[$ZSE_LOG_LEVEL]:-2} )) || return 0
+  if [[ ! -e $ZSE_LOG ]]; then
+    mkdir -p "${ZSE_LOG:h}" 2>/dev/null && : >>"$ZSE_LOG" 2>/dev/null && chmod 600 "$ZSE_LOG" 2>/dev/null \
+      || return 0
+  elif zstat -A sz +size "$ZSE_LOG" 2>/dev/null && ((sz[1] > ZSE_LOG_MAX)); then
+    mv -f "$ZSE_LOG" "$ZSE_LOG.1" 2>/dev/null
+    : >>"$ZSE_LOG" 2>/dev/null && chmod 600 "$ZSE_LOG" 2>/dev/null
+  fi
+  msg=${msg//$'\e'\[[0-9;]#m/}
+  entry="$(strftime '%Y-%m-%dT%H:%M:%S%z' $EPOCHSECONDS) ${(U)level} $area [${sysparams[pid]}] ${msg//$'\n'/ }"
+  if [[ -n $detail ]]; then
+    dl=("${(@f)detail}")
+    for l in "${(@)dl[1,20]}"; do entry+=$'\n'"  | ${l//$'\e'\[[0-9;]#m/}"; done
+    ((${#dl} > 20)) && entry+=$'\n'"  | … $((${#dl} - 20)) more lines"
+  fi
+  print -r -- "$entry" >>"$ZSE_LOG" 2>/dev/null
+  return 0
+}
+
+# zse log [-f] [-n N] — the last N lines of the log (default 50); -f
+# follows it.
+_zse_log() {
+  emulate -L zsh
+  local -i n=50 follow=0
+  while (($#)); do
+    case $1 in
+      -f) follow=1 ;;
+      -n) n=$2; shift ;;
+      *) print -u2 -r -- "usage: zse log [-f] [-n N]"; return 2 ;;
+    esac
+    shift
+  done
+  if [[ ! -r $ZSE_LOG ]]; then
+    print -r -- "zse: no log yet ($ZSE_LOG)"
+    return 0
+  fi
+  if ((follow)); then tail -n $n -F "$ZSE_LOG"; else tail -n $n "$ZSE_LOG"; fi
+}
+
+# _z_log_view — the log in a pager, at its end (Ctrl-L in the picker).
+_z_log_view() {
+  if [[ -r $ZSE_LOG ]]; then
+    ${=ZSE_PAGER:-less -R +G} "$ZSE_LOG"
+  else
+    print -r -- "zse: no log yet ($ZSE_LOG)"
+    sleep 2
+  fi
+}
 
 # _z_dur SECONDS — `1.4s`, `0:41` from one minute on.
 _z_dur() {
@@ -1895,6 +1976,11 @@ typeset -gA ZSE_REQ_QUERY=(
 # squad, Matei, Robin.
 typeset -ga ZSE_REQ_BOT_OWNERS=(${=ZSE_REQ_BOT_OWNERS:-katia-recard-taktile tplessas GabrielScinteie ivaylostaykov-work mateimicu r-raymond})
 typeset -gi ZSE_REQ_DAYS=7
+# A source whose cache is younger than this (seconds) is not searched again.
+typeset -gi ZSE_REQ_MIN_AGE=${ZSE_REQ_MIN_AGE:-20}
+# After a rate limit: one retry when the limit resets within
+# ZSE_REQ_RETRY_MAX seconds (ZSE_REQ_RETRY=0: none).
+typeset -gi ZSE_REQ_RETRY=${ZSE_REQ_RETRY:-1} ZSE_REQ_RETRY_MAX=${ZSE_REQ_RETRY_MAX:-120}
 typeset -gi ZSE_REQ_SLACK_TIMEOUT=${ZSE_REQ_SLACK_TIMEOUT:-300}
 # The Slack and Linear search (claude -p, Haiku, only the tools below). The
 # model only runs the calls: zse reads the raw tool results from the
@@ -1917,8 +2003,12 @@ typeset -ga ZSE_REQ_SLACK_QUERIES=('is:dm ' 'to:me ' '@me ' 'in:#team-platform '
 # A command for fzf actions: run a zse function in a fresh zsh.
 typeset -g ZSE_ZCALL='zsh -c '\''source "$ZSE_SOURCE"; "$@"'\'' zse'
 
-# _z_req_fetch SOURCE — run one GitHub source; write its cache (or
-# <source>.error), then tell the picker.
+# _z_req_fetch SOURCE — run one source; write its cache, or on a failure
+# <source>.error (the time, then a short reason: timeout, rate limit, auth,
+# network or the first line of stderr) and log the stderr; then tell the
+# picker. Skips the search while the cache is younger than
+# ZSE_REQ_MIN_AGE seconds, and after a rate limit plans one retry
+# (<source>.retry) for when the limit resets.
 # Ticket IDs: 2–6 letters, a dash, at least 3 digits (PCS-16523); not these
 # words (UTF-8 has too few digits anyway).
 typeset -g ZSE_TICKET_RE='(?:^|[^A-Za-z0-9])([A-Za-z]{2,6}-[0-9]{3,})(?![0-9])'
@@ -1979,10 +2069,21 @@ _z_req_prinfo() {
     q+=" commits(last: 30) { nodes { commit { committedDate } } } reviews(last: 30) { nodes { author { login } submittedAt } } } }"
   done
   q+=' }'
-  if ((! $#urls)) || ! data=$(${ZSE_TIMEOUT:-timeout} 30 gh api graphql -f query="$q" 2>/dev/null); then
+  if ((! $#urls)); then
     print -r -- "$in"
     return 0
   fi
+  local errf rc
+  errf=$(mktemp "${TMPDIR:-/tmp}/zse-prinfo.XXXXXX")
+  data=$(${ZSE_TIMEOUT:-timeout} 30 gh api graphql -f query="$q" 2>"$errf")
+  rc=$?
+  if ((rc)); then
+    _z_log warn req/prinfo "PR details for $#urls PRs failed ($(_z_req_why $rc "$errf")); the rows keep the search data" "$(<"$errf")"
+    rm -f "$errf"
+    print -r -- "$in"
+    return 0
+  fi
+  rm -f "$errf"
   print -r -- "$in" | $jq -c --argjson d "$data" --arg re "$ZSE_TICKET_RE" --arg not "${(j:|:)ZSE_TICKET_NOT}" '
     def tickets: [match($re; "g").captures[0].string | ascii_upcase
                   | select(split("-")[0] | test("^(" + $not + ")$") | not)];
@@ -2013,42 +2114,123 @@ _z_req_prinfo() {
                         else (.mine as $m | [(.at | select(. > $m)), .first_push] | map(select(. != null)) | min) end)})'
 }
 
+# _z_req_why EXIT ERRFILE — a short reason for a failed call: timeout,
+# rate limit, auth, network, else the first line of its stderr (or the
+# exit status).
+_z_req_why() {
+  emulate -L zsh
+  setopt extended_glob
+  local -i rc=$1
+  local err='' l
+  [[ -r ${2:-} ]] && err=$(<"$2")
+  if ((rc == 124)); then
+    print -r -- timeout
+  elif [[ $err == (#i)*(rate limit|secondary rate|abuse detection|HTTP 429|HTTP 403: API)* ]]; then
+    print -r -- 'rate limit'
+  elif [[ $err == (#i)*(HTTP 401|bad credentials|gh auth login|not logged in*)* ]]; then
+    print -r -- auth
+  elif [[ $err == (#i)*(could not resolve|connection refused|connection reset|network is unreachable|no such host|i/o timeout|TLS handshake)* ]]; then
+    print -r -- network
+  else
+    for l in "${(@f)err}"; do
+      l=${${l##[[:space:]]#}%%[[:space:]]#}
+      [[ -n $l ]] && { print -r -- "${l[1,60]}"; return 0; }
+    done
+    print -r -- "exit $rc"
+  fi
+}
+
+# _z_req_retry_r SOURCE — after a rate limit: the seconds until GitHub's
+# limit for this source resets (search or GraphQL), at least 5; empty when
+# it is more than ZSE_REQ_RETRY_MAX seconds away or unknown.
+_z_req_retry_r() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  local res=graphql reset
+  [[ $1 == (github|team|bot) ]] && res=search
+  REPLY=''
+  reset=$(${ZSE_TIMEOUT:-timeout} 10 gh api rate_limit --jq ".resources.$res.reset" 2>/dev/null) || return 0
+  [[ $reset == <-> ]] || return 0
+  local -i w=$((reset - EPOCHSECONDS + 2))
+  ((w < 5)) && w=5
+  ((w <= ZSE_REQ_RETRY_MAX)) && REPLY=$w
+}
+
 _z_req_fetch() {
   emulate -L zsh
   setopt extended_glob
-  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
-  local src=$1 lock="$ZSE_REQ_DIR/$1.lock" q json
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS p:EPOCHREALTIME
+  local src=$1 lock="$ZSE_REQ_DIR/$1.lock" q json why='' rf dur note
+  local -i rc=0
+  local -F t0=$EPOCHREALTIME
   mkdir -p "$ZSE_REQ_DIR"
+  rf="$ZSE_REQ_DIR/$src.retry"
+  # A rate limit with a retry planned: no other call before it.
+  if [[ -z ${ZSE_REQ_RETRIED:-} && -r $rf ]] && (($(<"$rf") > EPOCHSECONDS)); then
+    _z_log debug req/$src "skipped: rate limit, retry at $(strftime '%H:%M:%S' $(<"$rf"))"
+    _z_req_notify
+    return 0
+  fi
+  # A fresh cache and no error: skip, so that a reload right after a search
+  # does not run it again (GitHub allows 30 searches a minute, and fewer in
+  # a short burst).
+  if [[ ! -e $ZSE_REQ_DIR/$src.error && -n $ZSE_REQ_DIR/$src.json(#qN.ms-$ZSE_REQ_MIN_AGE) ]]; then
+    _z_log debug req/$src "skipped: cache is younger than ${ZSE_REQ_MIN_AGE}s"
+    _z_req_notify
+    return 0
+  fi
   # A lock older than 5 minutes is left over from a run that died.
   [[ -n $lock(#qN/mm+5) ]] && rm -rf "$lock"
-  mkdir "$lock" 2>/dev/null || return 0
+  mkdir "$lock" 2>/dev/null || { _z_log debug req/$src "skipped: a search runs"; return 0; }
+  _z_log debug req/$src "search starts${ZSE_REQ_RETRIED:+ (retry)}"
+  typeset -g ZSE_REQ_WHY=''
   if [[ $src == slack || $src == rereview ]]; then
     if _z_req_$src "$lock"; then
       _z_req_prinfo <"$ZSE_REQ_DIR/$src.json" >"$lock/info" && [[ -s $lock/info ]] \
         && mv "$lock/info" "$ZSE_REQ_DIR/$src.json"
-      rm -f "$ZSE_REQ_DIR/$src.error"
     else
-      print -r -- "$(strftime '%H:%M' $EPOCHSECONDS)" >"$ZSE_REQ_DIR/$src.error"
+      why=${ZSE_REQ_WHY:-$(_z_req_why 1 "$lock/err")}
     fi
-    rm -rf "$lock"
-    _z_req_notify
-    return 0
-  fi
-  q=${ZSE_REQ_QUERY[$src]:-}
-  [[ $src == (team|bot) ]] && q+=" updated:>=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))"
-  if [[ -n $q ]] \
-    && json=$(${ZSE_TIMEOUT:-timeout} 30 gh search prs --state=open --limit 100 \
-      --json url,repository,number,title,author,createdAt,assignees -- ${=q} 2>/dev/null) \
-    && json=$(print -r -- "$json" | ${ZSE_JQ:-jq} -c --arg s "$src" --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" \
-      '($owners | split(" ")) as $o
-       | [.[] | select($s != "bot" or ([.assignees[]?.login] | any(. as $a | $o | index($a))))
-       | {url, repo: .repository.nameWithOwner, number, title,
-               author: (.author.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "")), at: .createdAt, source: $s}]' \
-      | _z_req_prinfo); then
-    print -r -- "$json" >"$lock/out" && mv "$lock/out" "$ZSE_REQ_DIR/$src.json"
-    rm -f "$ZSE_REQ_DIR/$src.error"
   else
-    print -r -- "$(strftime '%H:%M' $EPOCHSECONDS)" >"$ZSE_REQ_DIR/$src.error"
+    q=${ZSE_REQ_QUERY[$src]:-}
+    [[ $src == (team|bot) ]] && q+=" updated:>=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))"
+    if [[ -z $q ]]; then
+      why='no query'
+    else
+      json=$(${ZSE_TIMEOUT:-timeout} 30 gh search prs --state=open --limit 100 \
+        --json url,repository,number,title,author,createdAt,assignees -- ${=q} 2>"$lock/err")
+      rc=$?
+      if ((rc)); then
+        why=$(_z_req_why $rc "$lock/err")
+      elif ! json=$(print -r -- "$json" | ${ZSE_JQ:-jq} -c --arg s "$src" --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" \
+        '($owners | split(" ")) as $o
+         | [.[] | select($s != "bot" or ([.assignees[]?.login] | any(. as $a | $o | index($a))))
+         | {url, repo: .repository.nameWithOwner, number, title,
+                 author: (.author.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "")), at: .createdAt, source: $s}]' \
+        2>>"$lock/err" | _z_req_prinfo); then
+        why='unexpected gh output'
+      else
+        print -r -- "$json" >"$lock/out" && mv "$lock/out" "$ZSE_REQ_DIR/$src.json"
+      fi
+    fi
+  fi
+  printf -v dur '%.1fs' $((EPOCHREALTIME - t0))
+  if [[ -z $why ]]; then
+    rm -f "$ZSE_REQ_DIR/$src.error" "$rf"
+    _z_log info req/$src "$(${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/$src.json" 2>/dev/null || print '?') rows in $dur"
+  else
+    note=$why
+    rm -f "$rf"
+    if [[ $why == 'rate limit' && -z ${ZSE_REQ_RETRIED:-} ]] && ((ZSE_REQ_RETRY)); then
+      _z_req_retry_r "$src"
+      if [[ -n $REPLY ]]; then
+        print -r -- $((EPOCHSECONDS + REPLY)) >"$rf"
+        note+=", retry $(strftime '%H:%M:%S' $((EPOCHSECONDS + REPLY)))"
+        ( sleep $REPLY && rm -f "$rf" && ZSE_REQ_RETRIED=1 _z_req_fetch "$src" ) </dev/null >/dev/null 2>&1 &!
+      fi
+    fi
+    print -rl -- "$(strftime '%H:%M' $EPOCHSECONDS)" "$note" >"$ZSE_REQ_DIR/$src.error"
+    _z_log error req/$src "failed after $dur: $note" "$([[ -r $lock/err ]] && <"$lock/err")"
   fi
   rm -rf "$lock"
   _z_req_notify
@@ -2080,13 +2262,13 @@ _z_req_shifts() {
     ${ZSE_TIMEOUT:-timeout} 120 claude -p --model haiku \
       --allowedTools mcp__claude_ai_incident_io__identity_show,mcp__claude_ai_incident_io__schedule_show \
       --output-format text "$p" </dev/null 2>/dev/null
-  ) || return 1
+  ) || { _z_log warn req/shifts "incident.io lookup failed (exit $?); SH requests are not filtered by shift"; return 1; }
   json=$(print -r -- "$out" | ${ZSE_JQ:-jq} -Rc 'fromjson? | select(.me and .shifts)
     | .me as $me | [.shifts[] | select(.user_id == $me) | {start: .start_at[0:19], end: .end_at[0:19]}]
     | sort_by(.start)
     | reduce .[] as $s ([]; if length > 0 and $s.start <= .[-1].end
         then .[-1].end = ([.[-1].end, $s.end] | max) else . + [$s] end)' | head -n 1)
-  [[ -n $json ]] || return 1
+  [[ -n $json ]] || { _z_log warn req/shifts "no shifts in the reply" "$out"; return 1; }
   print -r -- "$json" >"$f.tmp" && mv "$f.tmp" "$f"
 }
 
@@ -2190,13 +2372,14 @@ _z_req_slack() {
       CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION
     MAX_MCP_OUTPUT_TOKENS=60000 ${ZSE_TIMEOUT:-timeout} $ZSE_REQ_SLACK_TIMEOUT claude -p --model haiku \
       --allowedTools $ZSE_REQ_SLACK_TOOLS \
-      --output-format stream-json --verbose "$p" </dev/null 2>/dev/null
-  ) || return 1
+      --output-format stream-json --verbose "$p" </dev/null 2>>"$lock/err"
+  ) || { ZSE_REQ_WHY="search: $(_z_req_why $? "$lock/err")"; return 1; }
   local parsed err
-  parsed=$(print -r -- "$out" | _z_req_slack_parse) || return 1
+  parsed=$(print -r -- "$out" | _z_req_slack_parse) || { ZSE_REQ_WHY='search output not readable'; return 1; }
   err=$(print -r -- "$parsed" | $jq -r '.error // empty')
   if [[ -n $err ]]; then
     print -r -- "$err" >"$ZSE_REQ_DIR/slack.why"
+    ZSE_REQ_WHY=$err
     return 1
   fi
   rm -f "$ZSE_REQ_DIR/slack.why"
@@ -2226,13 +2409,14 @@ _z_req_slack() {
       q+=" p$i: repository(owner: \"$match[1]\", name: \"$match[2]\") { pullRequest(number: $match[3]) { url title state author { login } reviews(last: 30) { nodes { author { login } submittedAt } } } }"
     done
     q+=' }'
-    pr_data=$(${ZSE_TIMEOUT:-timeout} 30 gh api graphql -f query="$q" 2>/dev/null \
-      | $jq -c '.data as $d | ($d.viewer.login) as $me
+    pr_data=$(${ZSE_TIMEOUT:-timeout} 30 gh api graphql -f query="$q" 2>>"$lock/err") \
+      || { ZSE_REQ_WHY="PR data: $(_z_req_why $? "$lock/err")"; return 1; }
+    pr_data=$(print -r -- "$pr_data" | $jq -c '.data as $d | ($d.viewer.login) as $me
           | [$d | to_entries[] | select(.key != "viewer") | .value.pullRequest
              | select(. != null and .author.login != $me)
              | {key: .url, value: {title, state, author: (.author.login // "" | sub("\\[bot\\]$"; "")),
                  reviewed: ([.reviews.nodes[] | select(.author.login == $me) | .submittedAt] | max)}}]
-          | from_entries') || return 1
+          | from_entries') || { ZSE_REQ_WHY='PR data not readable'; return 1; }
   fi
   print -r -- "$merged" | $jq -c --argjson prs "$pr_data" --argjson shifts "$shifts" '
     [.[] | . as $r | $prs[$r.url] as $p | select($p != null and $p.state == "OPEN")
@@ -2259,15 +2443,16 @@ _z_req_rereview() {
       search(type: ISSUE, query: $q, first: 50) { nodes { ... on PullRequest {
         url number title repository { nameWithOwner } author { login }
         commits(last: 1) { nodes { commit { committedDate } } }
-        reviews(last: 50) { nodes { author { login } submittedAt } } } } } }' 2>/dev/null \
-    | ${ZSE_JQ:-jq} -c '.data.viewer.login as $me | [.data.search.nodes[] | select(.url)
+        reviews(last: 50) { nodes { author { login } submittedAt } } } } } }' 2>>"$1/err") \
+    || { ZSE_REQ_WHY=$(_z_req_why $? "$1/err"); return 1; }
+  json=$(print -r -- "$json" | ${ZSE_JQ:-jq} -c '.data.viewer.login as $me | [.data.search.nodes[] | select(.url)
         | ([.reviews.nodes[] | select(.author.login == $me) | .submittedAt] | max) as $mine
         | (.commits.nodes[0].commit.committedDate // "") as $last
         | select($mine != null and $last > $mine)
         | {url, repo: .repository.nameWithOwner, number, title,
            author: (.author.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "")),
-           at: $last, source: "rereview"}]') || return 1
-  [[ -n $json ]] || return 1
+           at: $last, source: "rereview"}]') || { ZSE_REQ_WHY='unexpected gh output'; return 1; }
+  [[ -n $json ]] || { ZSE_REQ_WHY='empty gh output'; return 1; }
   print -r -- "$json" >"$1/out" && mv "$1/out" "$ZSE_REQ_DIR/rereview.json"
 }
 
@@ -2298,10 +2483,10 @@ _z_req_refresh() {
 }
 # The headers: keys, then a short legend (one line: fzf's change-header).
 _z_pick_header() {
-  print -r -- "Enter switch · Tab requests · ^R reload · ^X kill │ NEW: ${ZSE_NEW_GLYPH[1]} commits ${ZSE_NEW_GLYPH[2]} comments ${ZSE_NEW_GLYPH[3]} reviews · AGE (review): the author's wait"
+  print -r -- "Enter switch · Tab requests · ^R reload · ^X kill · ^L log │ NEW: ${ZSE_NEW_GLYPH[1]} commits ${ZSE_NEW_GLYPH[2]} comments ${ZSE_NEW_GLYPH[3]} reviews · AGE (review): the author's wait"
 }
 _z_req_header() {
-  print -r -- 'Enter review (dim: open session) · Tab sessions · ^R search │ WAIT: the author'"'"'s wait · AGE: PR age'
+  print -r -- 'Enter review (dim: open session) · Tab sessions · ^R search · ^L log │ WAIT: the author'"'"'s wait · AGE: PR age'
 }
 
 # _z_req_lines [--fetch] — the requests view: a status line, then one row
@@ -2335,13 +2520,13 @@ _z_req_lines() {
   done
 
   # Status: per source, loading / failed / the age of its cache.
-  local -a st
-  local -a mt
+  local -a st mt ef
   for src in $ZSE_REQ_SOURCES; do
     if [[ -n ${started[$src]:-} || -d $ZSE_REQ_DIR/$src.lock ]]; then
       st+="${ZSE_REQ_LABEL[$src]} … searching"
     elif [[ -r $ZSE_REQ_DIR/$src.error ]]; then
-      st+="${ZSE_REQ_LABEL[$src]} ✗ failed $(<"$ZSE_REQ_DIR/$src.error")"
+      ef=("${(@f)$(<"$ZSE_REQ_DIR/$src.error")}")
+      st+="${ZSE_REQ_LABEL[$src]} ✗ failed ${ef[1]}${ef[2]:+ (${ef[2]})}"
     elif [[ -r $ZSE_REQ_DIR/$src.json ]]; then
       zstat -A mt +mtime "$ZSE_REQ_DIR/$src.json"
       _z_age_r "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $mt[1])"
@@ -2641,6 +2826,7 @@ _zse_pick() {
     --bind='enter:transform:[ -n {1} ] && echo accept' \
     --bind="tab:transform:$ZSE_ZCALL _z_req_toggle" \
     --bind="ctrl-r:transform:$ZSE_ZCALL _z_req_refresh" \
+    --bind="ctrl-l:execute($ZSE_ZCALL _z_log_view)" \
     --bind="ctrl-x:execute($ZSE_ZCALL _z_pick_kill {1})+transform:$ZSE_ZCALL _z_req_refresh")
   rm -f "$ZSE_FZF_SOCK"
   key=${choice%%$'\t'*}
@@ -2670,6 +2856,7 @@ usage:
   zse restart --all | NAME...                stop running sessions, start them again
   zse switch NAME                            switch to NAME (start it if stopped)
   zse migrate NAME... | --all [--force]      give old-style sessions the new names
+  zse log [-f] [-n N]                        show the log (background searches, errors)
 
   USE_CASE   code (default, or $ZSE_LAYOUT), project, ticket, review,
              review-doc, daily, explore, code-resume. A registered session
@@ -3644,6 +3831,7 @@ zse() {
     switch) shift; _zse_switch "$@" ;;
     migrate) shift; _zse_migrate "$@" ;;
     pick) shift; _zse_pick "$@" ;;
+    log) shift; _zse_log "$@" ;;
     color) shift; _zse_color "$@" ;;
     -h | --help | help) _zse_help ;;
     --) shift; _zse_start "$@" ;;
@@ -3692,6 +3880,7 @@ _zse() {
     'restart:stop running sessions and start them again'
     'switch:switch to a session'
     'migrate:give old-style sessions the new names'
+    'log:show the zse log'
     'help:show usage'
   )
   case ${words[2]:-} in
@@ -3717,6 +3906,10 @@ _zse() {
     migrate)
       ((CURRENT >= 3)) && compadd -- --all --force
       ((CURRENT >= 3)) && _zse_names
+      return
+      ;;
+    log)
+      ((CURRENT >= 3)) && compadd -- -f -n
       return
       ;;
     ls | pick | help) return ;;
