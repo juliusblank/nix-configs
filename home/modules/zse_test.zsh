@@ -148,6 +148,9 @@ claude() {
 }
 _no_timeout() { shift; "$@"; }
 ZSE_TIMEOUT=_no_timeout
+# Searches always run here (no throttle, no rate-limit retry); the checks
+# for both are below.
+ZSE_REQ_MIN_AGE=0 ZSE_REQ_RETRY=0
 _z_activity_load
 check "act busy"          "${ZSE_ACT[tkt-PCS-1-x]}"          busy
 check "act waiting"       "${ZSE_ACT[proj-plat]}"            waiting
@@ -273,7 +276,47 @@ check "req no lock left"  "${#locks}" 0
 ZSE_REQ_QUERY[github]='broken'
 _z_req_fetch github
 check "req error kept"    "$([[ -r $ZSE_REQ_DIR/github.error && -r $ZSE_REQ_DIR/github.json ]] && print 1)" 1
-check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${$(<$ZSE_REQ_DIR/github.error)} · platform-team ✓ 0m · Claudius — · new commits — · Slack —"
+check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${${(f)$(<$ZSE_REQ_DIR/github.error)}[1]} (exit 1) · platform-team ✓ 0m · Claudius — · new commits — · Slack —"
+check "req error logged"  "$(command grep -c 'ERROR req/github .* failed after .*: exit 1' "$ZSE_LOG")" 1
+# The reason, from gh's stderr, in the status and the log
+gh_ok=$functions[gh]
+gh() { [[ $1 == search ]] && { print -u2 'HTTP 403: API rate limit exceeded for user ID 1. (https://docs.github.com/rest)'; return 1; }; eval "$gh_ok"; }
+_z_req_fetch github
+check "req why rate"      "${${(f)$(<$ZSE_REQ_DIR/github.error)}[2]}" "rate limit"
+check "req status why"    "$([[ $(FZF_COLUMNS=100 _z_req_lines) == *"requested from you ✗ failed "[0-9:]##" (rate limit)"* ]] && print 1)" 1
+check "req log stderr"    "$(command grep -c '^  | HTTP 403: API rate limit exceeded' "$ZSE_LOG")" 1
+# One retry when the limit resets soon: planned in github.retry; no search
+# before it.
+() {
+  local ZSE_REQ_RETRY=1
+  local -a ef
+  gh() {
+    case $1 in
+      api) print $((EPOCHSECONDS + 30)) ;;
+      search) print -u2 'API rate limit exceeded'; print x >>"$ZSE_REQ_DIR/calls"; return 1 ;;
+    esac
+  }
+  sleep() { return 1; }  # the planned retry does not run in the test
+  _z_req_fetch github
+  ef=("${(@f)$(<$ZSE_REQ_DIR/github.error)}")
+  check "req retry planned" "$([[ $ef[2] =~ '^rate limit, retry [0-9]{2}:[0-9]{2}:[0-9]{2}$' ]] && print 1)" 1
+  check "req retry file"    "$(( $(<$ZSE_REQ_DIR/github.retry) - EPOCHSECONDS >= 30 ))" 1
+  _z_req_fetch github
+  check "req retry waits"   "$(wc -l <"$ZSE_REQ_DIR/calls" | tr -d ' ')" 1
+  unfunction sleep
+  rm -f "$ZSE_REQ_DIR/github.retry" "$ZSE_REQ_DIR/calls"
+}
+eval "gh() { $gh_ok }"
+# A fresh cache is not searched again (ZSE_REQ_MIN_AGE)
+ZSE_REQ_QUERY[github]='user-review-requested:@me'
+_z_req_fetch github
+() {
+  local ZSE_REQ_MIN_AGE=60
+  gh() { print x >>"$ZSE_REQ_DIR/calls"; return 1; }
+  _z_req_fetch github
+  check "req throttle"      "$([[ ! -e $ZSE_REQ_DIR/calls && ! -e $ZSE_REQ_DIR/github.error ]] && print 1)" 1
+}
+eval "gh() { $gh_ok }"
 _z_req_fetch bot
 check "bot owners only"   "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/bot.json")" "https://github.com/o/r20/pull/20"
 check "bot icon"          "$([[ $(FZF_COLUMNS=100 _z_req_lines) == *$'\U000f06a9'* ]] && print 1)" 1
@@ -769,6 +812,42 @@ unfunction claude
   check "panel frames"       "$(( ${#${(f)out}} % 6 ))" 0
   check "panel width"        "$bad" 0
   check "panel counts"       "$(print -rl -- $frame | command grep -c '1/2 done  1 failed')" 1
+}
+
+# The log: format, level, detail lines, rotation, mode, `zse log`
+() {
+  local ZSE_LOG=$(mktemp -d)/zse/zse.log ZSE_LOG_LEVEL=info
+  local -i ZSE_LOG_MAX=200
+  local -a l
+  _z_log debug t "hidden"
+  _z_log error req/x "boom"$'\e[1m' "$(print -l a{1..25})"
+  l=("${(@f)$(<$ZSE_LOG)}")
+  check "log line"          "$([[ $l[1] =~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{4} ERROR req/x \[[0-9]+\] boom$' ]] && print 1)" 1
+  check "log level"         "$(command grep -c hidden "$ZSE_LOG")" 0
+  check "log detail"        "${#l} $l[2] $l[-1]" "22   | a1   | … 5 more lines"
+  check "log mode"          "$(stat -c %a "$ZSE_LOG" 2>/dev/null || stat -f %Lp "$ZSE_LOG")" 600
+  _z_warn "careful 'x'" 2>/dev/null
+  check "log cli"           "$(command grep -c "WARN cli .* careful 'x'" "$ZSE_LOG")" 1
+  _z_log info t "after rotation"
+  # Over ZSE_LOG_MAX after the error entry: the next one starts a new file.
+  check "log rotated"       "$(command grep -c boom "$ZSE_LOG.1") $(wc -l <"$ZSE_LOG" | tr -d ' ')" "1 2"
+  check "zse log"           "$(zse log -n 1)" "$(tail -n 1 "$ZSE_LOG")"
+}
+# Short reasons for a failed call
+() {
+  local f=$(mktemp)
+  print -r -- 'error connecting to api.github.com: dial tcp: lookup api.github.com: no such host' >$f
+  check "why network"       "$(_z_req_why 1 $f)" network
+  print -r -- 'HTTP 401: Bad credentials (https://api.github.com/graphql)' >$f
+  check "why auth"          "$(_z_req_why 1 $f)" auth
+  print -r -- 'You have exceeded a secondary rate limit.' >$f
+  check "why secondary"     "$(_z_req_why 1 $f)" "rate limit"
+  check "why timeout"       "$(_z_req_why 124 $f)" timeout
+  print -rl -- '' '  something odd happened  ' >$f
+  check "why first line"    "$(_z_req_why 1 $f)" "something odd happened"
+  : >$f
+  check "why exit"          "$(_z_req_why 3 $f)" "exit 3"
+  rm -f $f
 }
 
 # Only ever remove temporary directories.
