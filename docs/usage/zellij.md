@@ -280,6 +280,7 @@ zse restart --all | NAME...                 stop running sessions, start them ag
 zse switch NAME                             switch to NAME (start it if stopped)
 zse migrate NAME... | --all [--force]       give old-style sessions the new names
 zse log [-f] [-n N]                         show the log (background searches, errors)
+zse manual-report [--all]                   PRs reviewed by URL and why the picker missed them
 zse help
 ```
 
@@ -517,6 +518,19 @@ sessions: stop them with `zse stop --all` before you change it, and run
     When you type, the best match comes first (in both views).
     `Enter` starts the review session (`zse -l review <url>`); a PR that
     has a review session already is dim and `Enter` switches to it.
+    **A PR that is not listed** (the search rules leave it out): paste its
+    URL into the search field and press `Enter` (both views; `/files` or
+    `#…` after the number is dropped). zse starts the review and records
+    the PR with its GitHub data at that time (author, draft, review
+    requests, assignees, labels, dates) in
+    `~/.local/state/zse/manual-reviews.jsonl`. Seven days after the last
+    check (`ZSE_MANUAL_DAYS`; before the first check: after the oldest
+    recorded PR), the requests view shows a row `⚑ weekly: N PRs reviewed
+    by URL …`; its preview is the report. `Enter` on it writes the report
+    to `~/.cache/zse/requests/manual-report-<date>.md`, marks the check as
+    done and opens a code session `code-nix-picker-rules-<date>` in
+    nix-configs (`ZSE_MANUAL_REPO`) whose first prompt asks Claude to
+    propose changes to the request rules (and wait for your go-ahead).
     The preview shows the Slack message and `gh pr view`. `Ctrl-R`
     searches again, `Tab` goes back to the sessions. The results are
     in `~/.cache/zse/requests/` (`last-slack-search`: the time of the last
@@ -614,6 +628,12 @@ look different. The shade shows in:
   `  | `. `ZSE_LOG_LEVEL` (`debug`, `info` (default), `warn`, `error`) is
   the lowest level written; `debug` adds skipped and started searches.
   At 1 MB (`ZSE_LOG_MAX`) the log moves to `zse.log.1`.
+- **`zse manual-report [--all]`** — the PRs reviewed by URL since the
+  last weekly check (`--all`: every one) as Markdown: per PR its data and
+  the rule that most likely left it out of the requests view (a draft, a
+  Claudius PR whose assignees are not in `ZSE_REQ_BOT_OWNERS`, a review
+  request to another team only, no review request, or a failed search when
+  a rule should have listed it).
 - **`zse migrate NAME... | --all [--force]`** — give sessions from before the
   name schema their new names: `PCS-123` → `tkt-PCS-123-<hint>`,
   `review-<repo>-pr<n>` → `rev-<repo>-<n>-<hint>`, `review-doc-…` → `doc-…`,

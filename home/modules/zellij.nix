@@ -440,10 +440,10 @@ let
     `zse-meta KEY` — one name key of the current Zellij session from the zse
     registry (`~/.local/state/zse/sessions/<name>`, written by `zse`):
     `ticket`, `pr`, `owner`, `repo`, `slug`, `wt`, `title`, `hint`, `url`,
-    `conv`. Sessions from before the name schema have no keys; for them the
+    `conv`, `prompt` (a code session's first prompt). Sessions from before the name schema have no keys; for them the
     key comes from the session name as before: `wt` is `pr-<n>` for
     `review-<repo>-pr<n>`, else the name; `pr` the `-pr<n>` number; `ticket`
-    / `slug` / `url` the name. `conv` has no fallback (zse-claude derives it).
+    / `slug` / `url` the name. `conv` and `prompt` have no fallback (zse-claude derives `conv`).
   */
   /**
     The command a review session sends as its first prompt. A local wrapper
@@ -897,7 +897,7 @@ let
     a worktree (ticket), because the lookup is by ID.
 
     `--first-prompt TEXT` (after `--own`) sends TEXT as the first user
-    message only when the conversation is new. On resume it is dropped, so
+    message only when the conversation is new; an empty TEXT sends nothing. On resume it is dropped, so
     a stopped / restored `review` session does not run the review again.
 
     Colour (#42 phase 3): a new conversation starts with `/color <c>`
@@ -929,7 +929,8 @@ let
       printf '%s\n' "$ZELLIJ_PANE_ID" >"$cache/$name.claude-pane"
     fi
     if [[ ''${1:-} == --first-prompt ]]; then
-      first=("''${2:?zse-claude: --first-prompt needs a text}")
+      # An empty text (a code session without a `prompt` key) sends nothing.
+      [[ -n ''${2:-} ]] && first=("$2")
       shift 2
     fi
 
@@ -1001,7 +1002,9 @@ let
       }
     '';
 
-  codeClaudePane = mkClaudePane "code" "--own";
+  # Code: the registry's `prompt` key, if set, is the first prompt (the
+  # weekly picker-rules check of zse sets it; roadmap #61).
+  codeClaudePane = mkClaudePane "code" ''--own --first-prompt \"$(${zseMeta}/bin/zse-meta prompt)\"'';
   codeResumeClaudePane = mkClaudePane "code" "--resume";
   projectClaudePane = mkClaudePane "project" "--own";
   dailyClaudePane = mkClaudePane "daily" "--own";
