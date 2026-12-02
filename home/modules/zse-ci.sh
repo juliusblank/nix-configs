@@ -201,8 +201,15 @@ render() {
       fi
       ;;
     approved)
-      printf '%s✓ approved by you · nothing new since your %s (%s UTC)%s\n' "$green" "$(q .base.kind)" "$(q .base.at)" "$reset"
-      write_state approved approved
+      if ((n_comments > 0)); then
+        # Approved; since then only comments (no need to act).
+        printf '%s✓ approved by you · +%s %s since your %s (%s UTC)%s\n' "$green" "$n_comments" "$glyph_comment" "$(q .base.kind)" "$(q .base.at)" "$reset"
+        q '.new_others[-3:][] | "  @" + .author + " (" + .kind + ", " + .at + "): " + .line'
+        write_state approved "new comments"
+      else
+        printf '%s✓ approved by you · nothing new since your %s (%s UTC)%s\n' "$green" "$(q .base.kind)" "$(q .base.at)" "$reset"
+        write_state approved approved
+      fi
       ;;
     *)
       printf '%s☑ submitted (%s) · nothing new since your %s (%s UTC)%s\n' "$dim" "${my_review:-comment}" "$(q .base.kind)" "$(q .base.at)" "$reset"

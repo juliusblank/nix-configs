@@ -59,7 +59,10 @@ def outcome:
     else
       [$rv[] | select(.author.login != $me and .submittedAt > $base.at)
         | {author: .author.login, kind: ("review " + (.state | ascii_downcase)), at: .submittedAt, line: (.body | first_line)}]
+      # PR comments from bots (the factory's status notes, CI, Linear) are
+      # not news; bot reviews are (Claudius answers in review threads).
       + [$cm[] | select(.author.login != $me and .createdAt > $base.at)
+        | select(.author.login // "" | test("\\[bot\\]$|^app/|^github-actions$|^linear-|^taktile-claudius$|^eng-automations$|^cursor"; "i") | not)
         | {author: .author.login, kind: "comment", at: .createdAt, line: (.body | first_line)}]
       | sort_by(.at)
     end
@@ -71,6 +74,10 @@ def outcome:
 | (
     if .state == "MERGED" then "merged"
     elif .state == "CLOSED" then "closed"
+    # Approved, and since then only comments: no need to act (the picker
+    # shows it without the attention bar; label `new comments`).
+    elif $base != null and $my_review == "APPROVED" and ($new_commits | length) == 0
+         and ([$new_others[] | select(.kind != "comment")] | length) == 0 then "approved"
     elif $base == null or $new > 0 then "new"
     elif $my_review == "APPROVED" then "approved"
     else "submitted"

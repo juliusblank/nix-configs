@@ -202,9 +202,9 @@ owner), `zse` stops with an error instead of resuming that review. No tig pane �
 
 | State | When | Marker |
 |---|---|---|
-| new (you need to act) | you have not reviewed or commented yet, or there are new commits, or reviews / comments by others, since your last review or comment | `☐` |
+| new (you need to act) | you have not reviewed or commented yet, or there are new commits, or reviews / comments by others, since your last review or comment (PR comments by bots, such as the factory's status notes, CI or Linear, do not count; bot reviews do) | `☐` |
 | submitted | your latest review comments or requests changes (or you only commented), nothing new since | `☑` |
-| approved | your latest review approves, nothing new since | `󰸞` (md-check_bold) |
+| approved | your latest review approves, and since then nothing new or only comments (label `new comments`: shown, but no need to act) | `󰸞` (md-check_bold) |
 | closed / merged | the PR is closed or merged | `✗` / `` (oct-git_merge) |
 
 **Local reviews:** `/review-plus:review` writes a marker when you answer "Post the comments?": `~/.cache/zse/reviews/<owner>/<repo>/<n>.json` with `head` (the reviewed commit), `at`, `outcome` (`posted` or `local`) and `event` (`APPROVE`, `COMMENT`, `REQUEST_CHANGES` or empty). The pane counts it as a review of `head` at `at`, as a GitHub review: only newer commits and newer comments by others are new. If you stop the interview, no marker is written. A `git pull` or checkout does not change it. A local review that posted nothing shows `not posted` (state submitted) when it set no approval, because the author does not see it.
@@ -373,8 +373,10 @@ sessions: stop them with `zse stop --all` before you change it, and run
   (closed); tickets and projects show their Linear status, other use
   cases their use-case colour. STATUS is the review state word from the
   `zse-ci` pane, 13 cells wide (`ZSE_STATUS_W`): `pending` (not reviewed
-  yet), `new` (something new since your review), `re-review` (new
-  commits after your approval or change request), `commented`,
+  yet), what is new since your review, most important first (`new
+  commits`, `new review`, `new comments`), `re-review` (new commits
+  after your approval or change request), `new comments` without bold
+  and bar (approved, then only comments), `commented`,
   `chg requested`, `not posted`, `approved`, `merged`, `closed`. NEW (a
   review with something new) has three fixed slots, so the numbers line
   up: `󰜘` new commits, `󰆉` comments, `󰈈` reviews by others, since your

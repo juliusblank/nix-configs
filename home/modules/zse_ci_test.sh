@@ -42,7 +42,7 @@ check "marker not posted"    "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T13:00
 check "marker base kind"     "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T13:00:00Z","outcome":"local","event":""}' .base.kind)" \
   "local review"
 check "comment after marker" "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"local","event":""}' "$sum")" \
-  "new 0 1 true approved"
+  "approved 0 1 true approved"
 check "marker older than gh" "$(run '{"head":"c1aaaaaaaa","at":"2026-12-01T09:30:00Z","outcome":"local","event":""}' "$sum")" \
   "new 1 1 false approved"
 check "marker head rebased"  "$(run '{"head":"zzzzzzzzzz","at":"2026-12-01T10:30:00Z","outcome":"local","event":""}' "$sum")" \
@@ -56,10 +56,20 @@ check "marker posted"        "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T13:00
 check "marker without at"    "$(run '{"head":"c2bbbbbbbb"}' "$sum")" "new 1 1 false approved"
 
 # NEW counts and the wait (picker columns)
+# Approved, then only a comment: approved (no attention), the comment counted.
+appr='{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"posted","event":"APPROVE"}'
+check "approved + comment"   "$(run "$appr" "$sum")" "approved 0 1 false approved"
+# A bot's PR comment is not news; a bot review is.
+botpr=$(printf '%s' "$pr" | "$JQ" -c '.comments = [{author: {login: "taktile-claudius"}, createdAt: "2026-12-01T12:00:00Z", body: "Factory review held"}, {author: {login: "github-actions"}, createdAt: "2026-12-01T12:01:00Z", body: "plan"}]')
+check "bot comments ignored" "$(printf '%s' "$botpr" | "$JQ" --arg me me --argjson local "$appr" -f "$here/zse-ci.jq" | "$JQ" -r "$sum")" "approved 0 0 false approved"
+botrv=$(printf '%s' "$pr" | "$JQ" -c '.comments = [] | .reviews += [{author: {login: "taktile-claudius"}, state: "COMMENTED", submittedAt: "2026-12-01T12:00:00Z", commit: {oid: "c2bbbbbbbb"}, body: "fixed"}]')
+check "bot review counts"    "$(printf '%s' "$botrv" | "$JQ" --arg me me --argjson local "$appr" -f "$here/zse-ci.jq" | "$JQ" -r "$sum")" "new 0 1 false approved"
 check "counts"               "$(run null '[.counts.commits, .counts.comments, .counts.reviews] | join(" ")')" "1 1 0"
 check "wait new commit"      "$(run null .wait_since)" "2026-12-01T11:00:00Z"
 check "wait reset"           "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T13:00:00Z","outcome":"local","event":""}' '.wait_since')" "null"
-check "wait comment only"    "$(run '{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"local","event":""}' '.wait_since')" "2026-12-01T12:00:00Z"
+# A comment after my (non-approving) review: the author waits since then.
+prc=$(printf '%s' "$pr" | "$JQ" -c '.reviews[0].state = "COMMENTED"')
+check "wait comment only"    "$(printf '%s' "$prc" | "$JQ" --arg me me --argjson local '{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"local","event":""}' -f "$here/zse-ci.jq" | "$JQ" -r .wait_since)" "2026-12-01T12:00:00Z"
 pr0=$(printf '%s' "$pr" | "$JQ" -c '.reviews = []')
 check "wait never reviewed"  "$(printf '%s' "$pr0" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .wait_since)" "2026-11-30T08:00:00Z"
 bot=$(printf '%s' "$pr" | "$JQ" -c '.author = {login: "app/taktile-claudius"} | .assignees = [{login: "robin-x", name: "Robin Y"}]')
