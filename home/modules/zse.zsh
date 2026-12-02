@@ -12,6 +12,7 @@
 #   zse switch NAME                             switch to a session (start it if stopped)
 #   zse migrate NAME... | --all [--force]       old-style session → name schema
 #   zse log [-f] [-n N]                         the zse log (ZSE_LOG)
+#   zse manual-report [--all]                   PRs reviewed by pasting their URL
 #
 # Zellij session serialization is off (config.kdl). The registry below is the
 # record of which sessions exist; each session is always (re)created from the
@@ -400,6 +401,8 @@ _z_reg_write() {
 #                                   otherwise zse-claude derives it from the name)
 #   lproj                           Linear project ID of a project session (found
 #                                   once by the stale refresh)
+#   prompt                          a code session's first prompt (the weekly
+#                                   picker-rules check sets it)
 _z_reg_set() {
   unset ZSE_REG_LOADED
   local f rest
@@ -1879,6 +1882,10 @@ _z_pick_preview() {
   emulate -L zsh
   local n=$1 f
   [[ -n $n ]] || return 0 # a group separator
+  if [[ $n == zse:weekly ]]; then
+    _z_manual_report
+    return 0
+  fi
   if [[ $n == https://* ]]; then # a review request
     local src
     for src in $ZSE_REQ_SOURCES; do
@@ -2486,7 +2493,7 @@ _z_pick_header() {
   print -r -- "Enter switch · Tab requests · ^R reload · ^X kill · ^L log │ NEW: ${ZSE_NEW_GLYPH[1]} commits ${ZSE_NEW_GLYPH[2]} comments ${ZSE_NEW_GLYPH[3]} reviews · AGE (review): the author's wait"
 }
 _z_req_header() {
-  print -r -- 'Enter review (dim: open session) · Tab sessions · ^R search · ^L log │ WAIT: the author'"'"'s wait · AGE: PR age'
+  print -r -- 'Enter review (dim: open session) · paste a PR URL + Enter: review it · Tab sessions · ^R search · ^L log │ WAIT: the author'"'"'s wait · AGE: PR age'
 }
 
 # _z_req_lines [--fetch] — the requests view: a status line, then one row
@@ -2739,7 +2746,163 @@ _z_req_lines() {
   head+="  WAIT  AGE  TITLE"
   print -r -- "	${e}[2m${head}${e}[22m"
   print -r -- "	${e}[2m${(j: · :)st}${e}[22m"
+  _z_manual_due_r
+  # A weekly check is due: one row (Nerd Material flag).
+  ((REPLY)) && print -r -- "zse:weekly	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: $REPLY PR${${REPLY:#1}:+s} reviewed by URL to check against the picker rules${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
   print -rl -- $out
+}
+
+# ----- Reviews by URL (roadmap #61) -----
+#
+# A PR that the requests view does not list (the search rules leave it
+# out) can still be reviewed: paste its URL into the picker and press
+# Enter. zse starts the review session and records the PR, with its GitHub
+# data at that time, in ZSE_MANUAL_FILE (one JSON object per line). Once a
+# week (ZSE_MANUAL_DAYS after the last check) the requests view shows a
+# row "weekly: N PRs …"; Enter on it writes the report (`zse
+# manual-report`: per PR the rule that most likely left it out) and opens
+# a Claude session in ZSE_MANUAL_REPO that proposes rule changes.
+typeset -g ZSE_MANUAL_FILE="${ZSE_MANUAL_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/manual-reviews.jsonl}"
+typeset -g ZSE_MANUAL_SEEN="${ZSE_MANUAL_SEEN:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/manual-reviews.checked}"
+typeset -g ZSE_MANUAL_REPO="${ZSE_MANUAL_REPO:-$HOME/github/juliusblank/nix-configs}"
+typeset -gi ZSE_MANUAL_DAYS=${ZSE_MANUAL_DAYS:-7}
+
+# _z_pr_url_r TEXT — REPLY: the PR URL in TEXT (https://github.com/O/R/pull/N,
+# without /files, #… or ?…); fails when there is none.
+_z_pr_url_r() {
+  REPLY=''
+  [[ $1 =~ 'https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)' ]] || return 1
+  REPLY="https://github.com/$match[1]/$match[2]/pull/$match[3]"
+}
+
+# _z_manual_add URL — record a PR reviewed by URL (once per URL): the time,
+# your login, the request sources whose cache lists it, and its GitHub data
+# (author, draft, review requests, assignees, labels, dates, state).
+_z_manual_add() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  local url=$1 src pr me errf
+  local -a listed
+  [[ -r $ZSE_MANUAL_FILE ]] && ${ZSE_JQ:-jq} -e --arg u "$url" 'select(.url == $u)' "$ZSE_MANUAL_FILE" >/dev/null 2>&1 \
+    && return 0
+  for src in $ZSE_REQ_SOURCES; do
+    ${ZSE_JQ:-jq} -e --arg u "$url" 'any(.[]; .url == $u)' "$ZSE_REQ_DIR/$src.json" >/dev/null 2>&1 && listed+=$src
+  done
+  errf=$(mktemp "${TMPDIR:-/tmp}/zse-manual.XXXXXX")
+  pr=$(${ZSE_TIMEOUT:-timeout} 20 gh pr view "$url" \
+    --json author,isDraft,reviewRequests,assignees,labels,createdAt,updatedAt,state,title,baseRefName 2>"$errf") \
+    || { _z_log warn manual "no GitHub data for $url" "$(<"$errf")"; pr=null; }
+  rm -f "$errf"
+  me=$(${ZSE_TIMEOUT:-timeout} 10 gh api user --jq .login 2>/dev/null)
+  mkdir -p "${ZSE_MANUAL_FILE:h}"
+  ${ZSE_JQ:-jq} -nc --arg u "$url" --arg at "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $EPOCHSECONDS)" \
+    --arg me "$me" --argjson pr "${pr:-null}" --arg listed "${(j: :)listed}" \
+    '{url: $u, at: $at, me: $me, listed: ($listed | split(" ") | map(select(. != ""))),
+      pr: (if $pr == null then null else $pr
+           | {title, state, isDraft, createdAt, updatedAt, baseRefName,
+              author: .author.login,
+              reviewRequests: [.reviewRequests[]? | .login // .slug // .name],
+              assignees: [.assignees[]?.login], labels: [.labels[]?.name]} end)}' \
+    >>"$ZSE_MANUAL_FILE" || return 1
+  _z_log info manual "review by URL: $url${listed:+ (listed in: ${(j:, :)listed})}"
+}
+
+# _z_manual_since — the epoch of the last weekly check (0: never).
+_z_manual_since() {
+  local t=0
+  [[ -r $ZSE_MANUAL_SEEN ]] && t=$(<"$ZSE_MANUAL_SEEN")
+  [[ $t == <-> ]] || t=0
+  print -r -- $t
+}
+
+# _z_manual_due_r — REPLY: the number of PRs reviewed by URL since the
+# last check when a check is due (ZSE_MANUAL_DAYS after the last check, or
+# after the oldest new PR when there was none yet), else 0.
+_z_manual_due_r() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  REPLY=0
+  [[ -s $ZSE_MANUAL_FILE ]] || return 0
+  local -i since=$(_z_manual_since) n first
+  local out
+  out=$(${ZSE_JQ:-jq} -rs --arg s "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $since)" \
+    '[.[] | select(.at > $s)] | "\(length) \(map(.at) | min // "")"' "$ZSE_MANUAL_FILE" 2>/dev/null) || return 0
+  n=${out%% *}
+  ((n)) || return 0
+  if ((since)); then
+    first=$since
+  else
+    first=$(TZ=UTC strftime -r '%Y-%m-%dT%H:%M:%SZ' "${out#* }" 2>/dev/null) || return 0
+  fi
+  ((EPOCHSECONDS - first >= ZSE_MANUAL_DAYS * 86400)) && REPLY=$n
+  return 0
+}
+
+# zse manual-report [--all] — the PRs reviewed by URL since the last check
+# (--all: every one), as Markdown: per PR its data and the picker rule that
+# most likely left it out of the requests view.
+_z_manual_report() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime
+  local since=0
+  [[ ${1:-} == --all ]] || since=$(_z_manual_since)
+  if [[ ! -s $ZSE_MANUAL_FILE ]]; then
+    print -r -- "No PRs reviewed by URL yet ($ZSE_MANUAL_FILE)."
+    return 0
+  fi
+  ${ZSE_JQ:-jq} -rs --arg s "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $since)" \
+    --arg team "${${${ZSE_REQ_QUERY[team]#*team-review-requested:}%% *}:l}" \
+    --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" --argjson days $ZSE_REQ_DAYS '
+    ($owners | split(" ")) as $o
+    | def reasons:
+        .me as $me | .pr as $p
+        | if (.listed | length) > 0 then ["listed in the picker (\(.listed | join(", "))) when you pasted it: no rule change needed"]
+          elif $p == null then ["no GitHub data (gh failed when it was added)"]
+          else [
+            (if $p.isDraft then "draft: the platform-team and Claudius searches skip drafts" else empty end),
+            ($p.reviewRequests as $rr
+             | if any($rr[]; . == $me) then "review requested from you: \"requested from you\" should list it (search failed, or the request came later)"
+               elif any($rr[]; ascii_downcase == $team) then
+                 (if ($p.author | test("claudius"; "i")) then
+                    (if any($p.assignees[]; . as $a | $o | index($a)) then "Claudius PR for a listed owner: should be listed (search failed?)"
+                     else "Claudius PR; assignees (\($p.assignees | join(", ") | if . == "" then "none" else . end)) not in ZSE_REQ_BOT_OWNERS" end)
+                  elif ($p.author | test("eng-automations"; "i")) then "author eng-automations: excluded from the platform-team search"
+                  else "review requested from \($team): should be listed (search failed, or not updated in the last \($days) days?)" end)
+               elif ($rr | length) == 0 then "no open review request (to you or \($team)); found through another channel"
+               else "review requested only from: \($rr | join(", "))" end),
+            (if ($p.state // "OPEN") != "OPEN" then "state when added: \($p.state)" else empty end)]
+          end;
+    [.[] | select(.at > $s)]
+    | if length == 0 then "No PRs reviewed by URL since the last check."
+      else "# PRs reviewed by URL (\(length))\n",
+        (.[] | "## \(.pr.title // .url)\n\n- \(.url)\n- added \(.at[0:16] | sub("T"; " ")) UTC"
+          + (if .pr then "; author \(.pr.author); review requests: \(.pr.reviewRequests | join(", ") | if . == "" then "none" else . end); assignees: \(.pr.assignees | join(", ") | if . == "" then "none" else . end); labels: \(.pr.labels | join(", ") | if . == "" then "none" else . end); draft: \(.pr.isDraft); created \(.pr.createdAt[0:10])" else "" end)
+          + "\n- why not listed: " + (reasons | join("; ")) + "\n")
+      end' "$ZSE_MANUAL_FILE"
+}
+
+# _z_manual_open — the weekly check: write the report to
+# ~/.cache/zse/requests/manual-report-<date>.md, mark the check as done,
+# and start a code session in ZSE_MANUAL_REPO whose first prompt asks
+# Claude to propose rule changes.
+_z_manual_open() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  local day=$(strftime '%Y%m%d' $EPOCHSECONDS) report name
+  report="$ZSE_REQ_DIR/manual-report-$day.md"
+  mkdir -p "$ZSE_REQ_DIR"
+  _z_manual_report >"$report" || return 1
+  mkdir -p "${ZSE_MANUAL_SEEN:h}"
+  print -r -- $EPOCHSECONDS >"$ZSE_MANUAL_SEEN"
+  name="code-nix-picker-rules-$day"
+  if ! _z_reg_get "$name" use_case >/dev/null 2>&1; then
+    _z_reg_write "$name" code "$ZSE_MANUAL_REPO" ""
+    _z_reg_set "$name" names 2
+    _z_reg_set "$name" hint "picker-rules-$day"
+    _z_reg_set "$name" prompt "Read $report: PRs I reviewed by pasting their URL, because the zse requests view did not list them. For each one, check why the request rules in home/modules/zse.zsh (ZSE_REQ_QUERY, ZSE_REQ_BOT_OWNERS, ZSE_REQ_DAYS, the Slack queries) left it out, using gh for the current PR data. Then propose rule changes (or say none are needed, for example for a one-off), with the trade-off of each (more noise in the list). Outline the plan and wait for my go-ahead before you edit files."
+  fi
+  _z_log info manual "weekly check: $report, session $name"
+  _zse_switch "$name"
 }
 
 # _z_status_icon NAME USE_CASE [STALE] — the coloured status icon of a
@@ -2800,6 +2963,9 @@ _z_hex_fg() { print -rn -- $'\e'"[38;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16
 _zse_pick() {
   emulate -L zsh
   local choice key skip='[ -n {1} ] || echo'
+  # Enter: a pasted PR URL in the query starts its review (print-query; the
+  # PR may be missing from the list); else the row, not a separator.
+  local enter='case {q} in *github.com/*/pull/[0-9]*) echo print-query ;; *) [ -n {1} ] && echo accept ;; esac'
   mkdir -p "$ZSE_REQ_DIR" && chmod 700 "$ZSE_REQ_DIR"
   # Sockets of pickers that did not close normally.
   rm -f "$ZSE_REQ_DIR"/fzf-*.sock(N=mh+12)
@@ -2823,7 +2989,7 @@ _zse_pick() {
     --bind="up:up+transform:$skip up" \
     --bind="ctrl-k:up+transform:$skip up" \
     --bind="ctrl-p:up+transform:$skip up" \
-    --bind='enter:transform:[ -n {1} ] && echo accept' \
+    --bind="enter:transform:$enter" \
     --bind="tab:transform:$ZSE_ZCALL _z_req_toggle" \
     --bind="ctrl-r:transform:$ZSE_ZCALL _z_req_refresh" \
     --bind="ctrl-l:execute($ZSE_ZCALL _z_log_view)" \
@@ -2831,6 +2997,16 @@ _zse_pick() {
   rm -f "$ZSE_FZF_SOCK"
   key=${choice%%$'\t'*}
   [[ -n $key ]] || return 0
+  if [[ $key == zse:weekly ]]; then
+    _z_manual_open
+    return
+  fi
+  # A pasted URL (the query, no row): record it for the weekly check.
+  if [[ $choice != *$'\t'* ]]; then
+    _z_pr_url_r "$key" || return 0
+    key=$REPLY
+    _z_manual_add "$key"
+  fi
   if [[ $key == https://* ]]; then
     zse -l review "$key"
   else
@@ -2857,6 +3033,7 @@ usage:
   zse switch NAME                            switch to NAME (start it if stopped)
   zse migrate NAME... | --all [--force]      give old-style sessions the new names
   zse log [-f] [-n N]                        show the log (background searches, errors)
+  zse manual-report [--all]                  PRs reviewed by URL and why the picker missed them
 
   USE_CASE   code (default, or $ZSE_LAYOUT), project, ticket, review,
              review-doc, daily, explore, code-resume. A registered session
@@ -3832,6 +4009,7 @@ zse() {
     migrate) shift; _zse_migrate "$@" ;;
     pick) shift; _zse_pick "$@" ;;
     log) shift; _zse_log "$@" ;;
+    manual-report) shift; _z_manual_report "$@" ;;
     color) shift; _zse_color "$@" ;;
     -h | --help | help) _zse_help ;;
     --) shift; _zse_start "$@" ;;
@@ -3881,6 +4059,7 @@ _zse() {
     'switch:switch to a session'
     'migrate:give old-style sessions the new names'
     'log:show the zse log'
+    'manual-report:PRs reviewed by URL and why the picker missed them'
     'help:show usage'
   )
   case ${words[2]:-} in
@@ -3910,6 +4089,10 @@ _zse() {
       ;;
     log)
       ((CURRENT >= 3)) && compadd -- -f -n
+      return
+      ;;
+    manual-report)
+      ((CURRENT == 3)) && compadd -- --all
       return
       ;;
     ls | pick | help) return ;;

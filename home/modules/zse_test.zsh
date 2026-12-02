@@ -7,7 +7,8 @@ emulate -L zsh
 # temporary roots, also when a test sources zse.zsh again.
 export XDG_STATE_HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
 typeset -gA ZSE_REPO_SHORT=(workspace-services ws taktile-infra infra claude_code_fleet fleet nix-configs nix)
-source "${0:A:h}/zse.zsh"
+ZSE_TEST_SRC="${0:A:h}/zse.zsh"
+source "$ZSE_TEST_SRC"
 zmodload zsh/datetime
 
 typeset -i fails=0
@@ -848,6 +849,66 @@ unfunction claude
   : >$f
   check "why exit"          "$(_z_req_why 3 $f)" "exit 3"
   rm -f $f
+}
+
+# Reviews by URL (#61): record, report, weekly row and session
+() {
+  local d=$(mktemp -d)
+  local ZSE_MANUAL_FILE=$d/manual.jsonl ZSE_MANUAL_SEEN=$d/checked ZSE_REQ_DIR=$d/req ZSE_MANUAL_REPO=$d/repo
+  local -a l
+  mkdir -p $ZSE_REQ_DIR
+  _z_pr_url_r 'see https://github.com/o/r/pull/12/files#diff-1 please'
+  check "url norm"          "$REPLY" "https://github.com/o/r/pull/12"
+  check "url none"          "$(_z_pr_url_r 'https://github.com/o/r/issues/3' || print none)" none
+  gh() {
+    case "$*" in
+      "api user"*) print me ;;
+      *pull/1*) print -r '{"author":{"login":"app/taktile-claudius"},"isDraft":false,"reviewRequests":[{"__typename":"Team","name":"Platform Team","slug":"taktile-org/platform-team"}],"assignees":[{"login":"someone"}],"labels":[{"name":"infra"}],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Bot PR","baseRefName":"main"}' ;;
+      *pull/2*) print -r '{"author":{"login":"ann"},"isDraft":true,"reviewRequests":[{"__typename":"Team","name":"Other","slug":"taktile-org/other-team"}],"assignees":[],"labels":[],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Draft PR","baseRefName":"main"}' ;;
+      *) print -u2 'HTTP 404: Not Found'; return 1 ;;
+    esac
+  }
+  print -r '[{"url":"https://github.com/o/r/pull/3"}]' >$ZSE_REQ_DIR/team.json
+  _z_manual_add https://github.com/o/r/pull/1
+  _z_manual_add https://github.com/o/r/pull/1
+  _z_manual_add https://github.com/o/r/pull/2
+  _z_manual_add https://github.com/o/r/pull/3
+  _z_manual_add https://github.com/o/r/pull/9
+  check "manual once"       "$(wc -l <$ZSE_MANUAL_FILE | tr -d ' ')" 4
+  check "manual data"       "$(jq -sc '.[0] | [.me, .pr.author, .pr.reviewRequests[0], .pr.labels[0]]' $ZSE_MANUAL_FILE)" '["me","app/taktile-claudius","taktile-org/platform-team","infra"]'
+  check "manual listed"     "$(jq -sc '.[2].listed' $ZSE_MANUAL_FILE)" '["team"]'
+  check "manual no data"    "$(jq -sc '.[3].pr' $ZSE_MANUAL_FILE)" null
+  l=("${(@f)$(_z_manual_report)}")
+  check "report count"      "$l[1]" "# PRs reviewed by URL (4)"
+  check "report claudius"   "$(print -rl -- $l | command grep -c 'why not listed: Claudius PR; assignees (someone) not in ZSE_REQ_BOT_OWNERS')" 1
+  check "report draft"      "$(print -rl -- $l | command grep -c 'why not listed: draft: .*; review requested only from: taktile-org/other-team')" 1
+  check "report listed"     "$(print -rl -- $l | command grep -c 'listed in the picker (team)')" 1
+  check "report no data"    "$(print -rl -- $l | command grep -c 'no GitHub data')" 1
+  # Due 7 days after the oldest new entry (no check yet), then 7 days after
+  # the last check.
+  _z_manual_due_r
+  check "due not yet"       "$REPLY" 0
+  jq -c '.at = "2026-01-01T00:00:00Z"' $ZSE_MANUAL_FILE >$d/x && mv $d/x $ZSE_MANUAL_FILE
+  _z_manual_due_r
+  check "due"               "$REPLY" 4
+  check "weekly row"        "$(FZF_COLUMNS=120 _z_req_lines | command grep -c '^zse:weekly	.*weekly: 4 PRs reviewed by URL')" 1
+  check "weekly preview"    "$(_z_pick_preview zse:weekly | head -n 1)" "# PRs reviewed by URL (4)"
+  _zse_switch() { print -r -- "switch $1" >$d/switched; }
+  _z_manual_open
+  local name=$(<$d/switched)
+  name=${name#switch }
+  check "open session"      "$name" "code-nix-picker-rules-$(strftime '%Y%m%d' $EPOCHSECONDS)"
+  check "open use case"     "$(_z_reg_get $name use_case) $(_z_reg_get $name dir)" "code $ZSE_MANUAL_REPO"
+  check "open prompt"       "$([[ $(_z_reg_get $name prompt) == "Read $ZSE_REQ_DIR/manual-report-"*".md: PRs I reviewed"* ]] && print 1)" 1
+  check "open report"       "$(head -n 1 $ZSE_REQ_DIR/manual-report-*.md)" "# PRs reviewed by URL (4)"
+  _z_manual_due_r
+  check "checked"           "$REPLY" 0
+  check "report since"      "$(_z_manual_report)" "No PRs reviewed by URL since the last check."
+  check "report all"        "$(_z_manual_report --all | head -n 1)" "# PRs reviewed by URL (4)"
+  rm -f "$(_z_reg_file $name)"
+  unfunction gh _zse_switch
+  source "$ZSE_TEST_SRC"  # brings back the real _zse_switch
+  rm -rf $d
 }
 
 # Only ever remove temporary directories.
