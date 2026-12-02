@@ -936,6 +936,26 @@ unfunction claude
   rm -rf $d
 }
 
+# Requests view (_z_req_prinfo): a Claudius PR names the requester from its
+# footer, not the first assignee; no footer: Claudius.
+() {
+  local out
+  gh() {
+    print -r -- '{"data":{"viewer":{"login":"me"},
+      "p1":{"pullRequest":{"url":"https://github.com/o/r/pull/1","headRefName":"b","baseRefName":"main","title":"t","createdAt":"2026-11-20T00:00:00Z",
+        "body":"x\n🤖 Generated with Claudius · <sub>requested by @vlad-r</sub>","author":{"login":"taktile-claudius"},
+        "assignees":{"nodes":[{"login":"matei-m","name":"Matei M"},{"login":"vlad-r","name":"Vlad R"}]},"commits":{"nodes":[]},"reviews":{"nodes":[]}}},
+      "p2":{"pullRequest":{"url":"https://github.com/o/r/pull/2","headRefName":"b","baseRefName":"main","title":"t","createdAt":"2026-11-20T00:00:00Z",
+        "body":"Software factory build","author":{"login":"taktile-claudius"},
+        "assignees":{"nodes":[{"login":"matei-m","name":"Matei M"}]},"commits":{"nodes":[]},"reviews":{"nodes":[]}}}}}'
+  }
+  _no_timeout() { shift; "$@"; }
+  out=$(print -r -- '[{"url":"https://github.com/o/r/pull/1","at":"2026-11-20T00:00:00Z"},{"url":"https://github.com/o/r/pull/2","at":"2026-11-20T00:00:00Z"}]' \
+    | ZSE_TIMEOUT=_no_timeout _z_req_prinfo | ${ZSE_JQ:-jq} -r '[.[].name] | join(",")')
+  check "prinfo requester"  "$out" "Vlad,Claudius"
+  unfunction gh
+}
+
 # Only ever remove temporary directories.
 [[ $ZSE_STATE_DIR == ${TMPDIR:-/tmp}* || $ZSE_STATE_DIR == /tmp/* || $ZSE_STATE_DIR == /private/* ]] \
   && rm -rf "$ZSE_STATE_DIR"

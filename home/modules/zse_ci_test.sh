@@ -72,8 +72,12 @@ prc=$(printf '%s' "$pr" | "$JQ" -c '.reviews[0].state = "COMMENTED"')
 check "wait comment only"    "$(printf '%s' "$prc" | "$JQ" --arg me me --argjson local '{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"local","event":""}' -f "$here/zse-ci.jq" | "$JQ" -r .wait_since)" "2026-12-01T12:00:00Z"
 pr0=$(printf '%s' "$pr" | "$JQ" -c '.reviews = []')
 check "wait never reviewed"  "$(printf '%s' "$pr0" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .wait_since)" "2026-11-30T08:00:00Z"
-bot=$(printf '%s' "$pr" | "$JQ" -c '.author = {login: "app/taktile-claudius"} | .assignees = [{login: "robin-x", name: "Robin Y"}]')
-check "bot author"           "$(printf '%s' "$bot" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .author)" "Robin 🤖"
+# A Claudius PR: the requester from the footer, not the (unordered) assignees.
+bot=$(printf '%s' "$pr" | "$JQ" -c '.author = {login: "app/taktile-claudius"} | .assignees = [{login: "matei-x", name: "Matei Z"}, {login: "robin-x", name: "Robin Y"}] | .body = "Fix.\n\n🤖 Generated with Claudius · <sub>requested by @robin-x</sub>"')
+botauthor() { printf '%s' "$1" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .author; }
+check "bot author"           "$(botauthor "$bot")" "Robin 🤖"
+check "bot not assignee"     "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.assignees = []')")" "Robin 🤖"
+check "bot no footer"        "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.body = "Software factory build"')")" "Claudius 🤖"
 
 echo
 if ((fails)); then
