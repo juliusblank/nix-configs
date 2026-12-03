@@ -24,7 +24,7 @@
       theme = "0x96f";
       "cursor-style" = "block";
       "cursor-style-blink" = true;
-      "background-opacity" = 0.9;
+      "background-opacity" = 0.85;
       "window-decoration" = true;
       "window-padding-x" = 5;
       "window-padding-y" = 5;
