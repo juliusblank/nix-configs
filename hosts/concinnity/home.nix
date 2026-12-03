@@ -136,6 +136,12 @@ in
         done
         exit "$rc"
       '')
+      # Diagrams in Claude Code (SPEC row 62): the `tktl-eng-render-diagram` skill
+      # renders SVG / HTML to PNG in headless Chrome (CHROME_PATH below) and needs
+      # node 22+. nixpkgs `chromium` is Linux-only. Chrome runs in the Claude
+      # Code sandbox (tested). Also puts `node` on the global PATH (row 43).
+      google-chrome
+      nodejs_22
       # credential_process wrapper for granted — fetches IAM keys from 1Password,
       # calls GetSessionToken with YubiKey MFA, caches session in 1Password.
       # Usage:  credential_process = op-credential-process op://vault/item arn:aws:iam::…:mfa/user
@@ -293,6 +299,8 @@ in
         AWS_VAULT_PROMPT = "ykman";
         AWS_VAULT_OP_VAULT_ID = "7awg3jx7uqzj5z5q33tqx4iv7e";
         AWS_VAULT_OP_DESKTOP_ACCOUNT_ID = "CZFGJNG3BVFZRLCMXWTVVTBPZ4";
+        # The render-diagram skill takes this binary first (SPEC row 62).
+        CHROME_PATH = "${pkgs.google-chrome}/bin/google-chrome-stable";
       };
 
       # Shell functions: assume/login (aws-vault), grassume (granted).
