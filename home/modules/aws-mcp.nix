@@ -68,15 +68,16 @@ let
 
   /**
     `aws-mcp [--print]` — the stdio MCP server: regenerates the config when
-    `~/.aws/config` is newer, puts the session's profiles first (each of
-    `ZSE_AWS_PROFILES` and `AWS_PROFILE` mapped to its `<account>.<suffix>`
-    sibling), then all other read profiles, and runs the pinned proxy with
+    `~/.aws/config` is newer, puts the session's profiles first (the zse
+    registry's `aws_profile` of `$ZELLIJ_SESSION_NAME`, else `ZSE_AWS_PROFILES`,
+    and `AWS_PROFILE`; each mapped to its `<account>.<suffix>` sibling), then all other read profiles, and runs the pinned proxy with
     `--read-only`. `--print` prints the profile list and the command instead.
   */
   awsMcp = pkgs.writeShellApplication {
     name = "aws-mcp";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.gnugrep
       pkgs.gnused
       awsMcpConfig
     ];
@@ -89,8 +90,14 @@ let
       declare -A have=() seen=()
       for p in "''${all[@]}"; do have[$p]=1; done
       list=()
-      # The session's profiles first (a write profile maps to its read sibling).
+      # The session's profiles first (a write profile maps to its read sibling):
+      # in a zse session from its registry, so `zse aws NAME …` and an MCP
+      # reconnect change them without a restart; else ZSE_AWS_PROFILES.
       sess=''${ZSE_AWS_PROFILES:-}
+      reg="''${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions/''${ZELLIJ_SESSION_NAME:-}"
+      if [[ -n ''${ZELLIJ_SESSION_NAME:-} && -r $reg ]] && grep -q '^aws_profile=' "$reg"; then
+        sess=$(sed -n 's/^aws_profile=//p' "$reg" | head -n 1)
+      fi
       for p in ''${sess//,/ } ''${AWS_PROFILE:-}; do
         q="''${p%.*}.$suffix"
         if [[ -n ''${have[$q]:-} && -z ''${seen[$q]:-} ]]; then list+=("$q"); seen[$q]=1; fi

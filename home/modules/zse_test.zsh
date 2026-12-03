@@ -956,6 +956,38 @@ unfunction claude
   unfunction gh
 }
 
+# AWS profiles (#59): read profiles only reach the MCP; one write profile at most.
+() {
+  local REPLY out
+  _z_aws_write_r "a.core-admin-read,b.core-engineer"; check "aws write"      "$REPLY" "b.core-engineer"
+  _z_aws_write_r "a.core-admin-read,c.core-admin-read"; check "aws no write" "$REPLY" ""
+  _z_aws_norm_r " a.core-admin-read , b.x" "a.core-admin-read,,c.y"; check "aws norm" "$REPLY" "a.core-admin-read,b.x,c.y"
+  _z_aws_check "a.x,b.y" 2>/dev/null; check "aws two write"  "$?" 1
+  _z_aws_check "a.x,b.core-admin-read"; check "aws one write"  "$?" 0
+  _z_reg_write aws-s code /tmp ""
+  _z_session_state() { print none; }
+  check "aws show none"     "$(_zse_aws aws-s)" "<none>"
+  _zse_aws aws-s a.core-admin-read,b.core-admin-read c.core-admin-read >/dev/null
+  check "aws set"           "$(_z_reg_get aws-s aws_profile)" "a.core-admin-read,b.core-admin-read,c.core-admin-read"
+  _zse_aws aws-s x.admin y.admin >/dev/null 2>&1; check "aws set refused" "$?" 1
+  check "aws kept"          "$(_z_reg_get aws-s aws_profile)" "a.core-admin-read,b.core-admin-read,c.core-admin-read"
+  _zse_aws aws-s none >/dev/null; check "aws cleared" "$(_z_reg_get aws-s aws_profile)" ""
+  _zse_aws nope a.x >/dev/null 2>&1; check "aws unknown" "$?" 1
+  # _z_launch: read-only profiles start without assume and export the list.
+  local calls; calls=$(mktemp)
+  assume() { print -r -- "assume $1" >>"$calls"; }
+  _z_bg_start() { print -r -- "bg $1 ${ZSE_AWS_PROFILES:-}" >>"$calls"; }
+  _z_attach() { :; }
+  local d; d=$(mktemp -d)
+  ZELLIJ=1 _z_launch aws-r code "$d" "a.core-admin-read,b.core-admin-read" >/dev/null 2>&1
+  check "launch read bg"    "$(<"$calls")" "bg aws-r a.core-admin-read b.core-admin-read"
+  ZELLIJ=1 _z_launch aws-w code "$d" "a.core-engineer" >/dev/null 2>&1; check "launch write in zellij" "$?" 1
+  check "launch reg list"   "$(_z_reg_get aws-r aws_profile)" "a.core-admin-read,b.core-admin-read"
+  rm -f "$calls"; rmdir "$d"
+  unfunction assume _z_bg_start _z_attach _z_session_state
+  source "$ZSE_TEST_SRC"  # brings back the real functions
+}
+
 # Only ever remove temporary directories.
 [[ $ZSE_STATE_DIR == ${TMPDIR:-/tmp}* || $ZSE_STATE_DIR == /tmp/* || $ZSE_STATE_DIR == /private/* ]] \
   && rm -rf "$ZSE_STATE_DIR"

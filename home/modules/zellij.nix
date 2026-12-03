@@ -942,6 +942,13 @@ let
       id="''${h:0:8}-''${h:8:4}-5''${h:13:3}-8''${h:17:3}-''${h:20:12}"
     fi
 
+    # AWS MCP hint (#59): a session with AWS profiles tells Claude which
+    # account(s) it is about. Read at each start, so it follows `zse aws`.
+    aws=$(${zseMeta}/bin/zse-meta aws_profile)
+    if [[ -n $aws ]]; then
+      base+=(--append-system-prompt "This zse session's AWS profiles: ''${aws//,/, }. For the aws-mcp tools, name aws_profile on every call: the *.core-admin-read profile of the account the task is about (a write profile maps to its .core-admin-read sibling). Take the account from the ticket, the PR or this list. When it is not clear, ask the user; do not guess. The MCP is read-only; writes stay with the user.")
+    fi
+
     shopt -s nullglob
     transcripts=("''${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl)
     if ((''${#transcripts[@]})); then
