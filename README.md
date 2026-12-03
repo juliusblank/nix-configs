@@ -238,6 +238,7 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── aerospace.nix  # AeroSpace tiling WM
 │       ├── aws.nix        # declarative ~/.aws/config (serenity)
 │       ├── aws-mcp.nix    # AWS MCP Server via mcp-proxy-for-aws, read profiles only (concinnity)
+│       ├── finicky.nix    # Finicky: AWS links → Firefox containers, the rest → Dia (concinnity)
 │       ├── backup.nix     # restic S3 backup in groups: backup-run / backup-check (+ optional launchd agents)
 │       ├── granted.nix    # Granted AWS credential manager
 │       ├── harmonic-dj.nix  # Harmonic DJ app derivation (serenity, evaluation)
