@@ -391,8 +391,8 @@ in
 
   custom = {
     # AWS MCP Server via mcp-proxy-for-aws: read profiles only (SPEC #59).
-    # One-time: write ~/.config/aws-mcp/credential-process and register the
-    # server with `claude mcp add` (docs/usage/aws-mcp.md).
+    # The activation registers it with Claude Code. One-time, local (not in
+    # the repo): ~/.config/aws-mcp/credential-item (docs/usage/aws-mcp.md).
     awsMcp.enable = true;
     # AWS links → Firefox (a container per profile), the rest → Dia (#59).
     finicky.enable = true;
