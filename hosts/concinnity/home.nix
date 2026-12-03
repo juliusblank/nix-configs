@@ -362,7 +362,7 @@ in
   #   claude plugin install tktl-eng-delivery tktl-general
   #   claude plugin disable ticket@jbl-personal review@jbl-personal project@jbl-personal
   #   claude plugin install aws-serverless@claude-plugins-official deploy-on-aws@claude-plugins-official
-  #   edit ~/.claude/settings.json → add "sandbox.excludedCommands": ["gh", "aws", "git fetch *", "git pull *", "git push *"]
+  #   edit ~/.claude/settings.json → the `sandbox` block below
   # Claude Code writes to settings.json at runtime (/config, /model), so home.file
   # (read-only symlink) won't work. Deep-merge only these keys each activation; all other
   # settings are preserved. The merge re-enables a declared plugin on every
@@ -384,9 +384,6 @@ in
   # - `gh`: TLS verification needs the macOS trust service (trustd), which the
   #   sandbox blocks by default — breaks Go-based tools like `gh` with an opaque
   #   `x509: OSStatus -26276` error.
-  # - `aws`: same TLS story (Go-based AWS CLI v2 reaches STS/IAM endpoints), and
-  #   ticket / review sessions routinely want `aws sts get-caller-identity`,
-  #   `aws s3 ...`, etc. without a per-command permission prompt.
   # - `git fetch` / `pull` / `push`: the remotes use SSH, and the sandbox lets only
   #   HTTP(S) out through its proxy (and can block the 1Password agent socket), so
   #   these fail even for an allowed host. This is the fallback the Claude Code
@@ -396,8 +393,28 @@ in
   #   match and stays sandboxed.
   # - `open`: macOS `open` hands a file or URL to LaunchServices, which the
   #   sandbox blocks; review-plus opens its diagram PNG with it.
+  # - `dig`: it sends raw DNS packets, and the sandbox lets traffic out only
+  #   through its HTTP proxy. It only reads DNS.
   # The excluded commands still go through Claude Code's normal permission
-  # prompt — they just skip the sandbox wrapper.
+  # prompt — they just skip the sandbox wrapper. `aws` is not excluded: AWS work
+  # goes through the AWS MCP server (read-only), and an `aws` command runs in the
+  # sandbox. An exclusion matches only the start of the command: `cd x && gh …`
+  # runs in the sandbox.
+  #
+  # `sandbox.allowUnsandboxedCommands = false` (strict mode): Claude cannot retry a
+  # blocked command outside the sandbox (`dangerouslyDisableSandbox`). A command
+  # the sandbox blocks fails; the fix is a grant here. Grants (SPEC row 33, from a
+  # scan of the bypasses in the transcripts):
+  # - `filesystem.allowWrite`: the caches of prek (pre-commit hook on
+  #   `git commit`), zse, gh (run logs) and review-plus, the zse state, and the
+  #   Claude temp dir of other sessions (`/tmp/claude-<uid>`).
+  # - `network.allowUnixSockets`: the 1Password SSH agent (git over SSH from a
+  #   script or a compound command; 1Password asks to approve each use), the
+  #   1Password desktop socket (`aws-vault` with the `op-desktop` backend; 1Password
+  #   asks to approve the app), and the Nix daemon (`nix develop`, `nix shell`,
+  #   `just check`; builds into the store, no writes to other files).
+  # - `network.allowedDomains`: the hosts `gh run view --log` downloads logs from,
+  #   and the OpenTofu registry (`tofu init`).
   home.activation.claudePlugins =
     let
       pluginSettings = pkgs.writeText "claude-plugin-settings.json" (
@@ -436,19 +453,40 @@ in
             "aws-serverless@claude-plugins-official" = true;
             "deploy-on-aws@claude-plugins-official" = true;
           };
-          sandbox.excludedCommands = [
-            "gh"
-            "aws"
-            "git fetch *"
-            "git pull *"
-            "git push *"
-            # `git worktree add` checks out the repo's `.mcp.json`, which the
-            # sandbox does not let a command write (review sessions in
-            # taktile-infra: the first attempt failed, Claude retried
-            # unsandboxed after a prompt). Local writes inside the repo only.
-            "git worktree *"
-            "open *"
-          ];
+          sandbox = {
+            allowUnsandboxedCommands = false;
+            excludedCommands = [
+              "gh"
+              "git fetch *"
+              "git pull *"
+              "git push *"
+              # `git worktree add` checks out the repo's `.mcp.json`, which the
+              # sandbox does not let a command write (review sessions in
+              # taktile-infra: the first attempt failed, Claude retried
+              # unsandboxed after a prompt). Local writes inside the repo only.
+              "git worktree *"
+              "open *"
+              "dig *"
+            ];
+            filesystem.allowWrite = [
+              "~/.cache/prek"
+              "~/.cache/zse"
+              "~/.local/state/zse"
+              "~/.cache/gh"
+              "~/.cache/review-plus"
+              "/private/tmp/claude-502"
+            ];
+            network.allowUnixSockets = [
+              "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+              "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/s.sock"
+              "/nix/var/nix/daemon-socket/socket"
+            ];
+            network.allowedDomains = [
+              "results-receiver.actions.githubusercontent.com"
+              "productionresultssa1.blob.core.windows.net"
+              "registry.opentofu.org"
+            ];
+          };
         }
       );
 
