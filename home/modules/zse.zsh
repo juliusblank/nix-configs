@@ -2,7 +2,7 @@
 #
 # Sourced from ~/.zshrc by home/modules/zellij.nix. Docs: docs/usage/zellij.md.
 #
-#   zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [NAME]   start or attach
+#   zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [NAME]   start or attach
 #   zse ls                                      registry + live state + activity
 #   zse pick                                    fzf picker (Ctrl Space in Zellij)
 #   zse color [--all | NAME]                    Claude /color for running sessions
@@ -13,6 +13,7 @@
 #   zse migrate NAME... | --all [--force]       old-style session → name schema
 #   zse log [-f] [-n N]                         the zse log (ZSE_LOG)
 #   zse manual-report [--all]                   PRs reviewed by pasting their URL
+#   zse aws [NAME [PROFILE…]]                   show or set a session's AWS profiles
 #
 # Zellij session serialization is off (config.kdl). The registry below is the
 # record of which sessions exist; each session is always (re)created from the
@@ -459,6 +460,87 @@ _z_reg_names() {
 # Path of the per-session AWS side-car (only written for `zse -a`). Stores
 # AWS_PROFILE + AWS_SESSION_EXPIRATION so later attaches can warn on expiry.
 _z_aws_sidecar() { print -r -- "$ZSE_CACHE_DIR/$1.env"; }
+
+# AWS profiles of a session (#59): `aws_profile` holds one or more,
+# comma-separated. A profile that ends in ZSE_AWS_READ_SUFFIX only goes to the
+# AWS MCP (`aws-mcp` reads the list from the registry). Any other profile is a
+# write profile: the session starts through `assume` with it.
+typeset -g ZSE_AWS_READ_SUFFIX="${ZSE_AWS_READ_SUFFIX:-core-admin-read}"
+
+# _z_aws_write_r LIST — REPLY: the write profiles of LIST, comma-separated.
+_z_aws_write_r() {
+  emulate -L zsh
+  local p
+  local -a w
+  for p in ${(s:,:)1}; do
+    [[ $p == *.$ZSE_AWS_READ_SUFFIX ]] || w+=($p)
+  done
+  REPLY=${(j:,:)w}
+}
+
+# _z_aws_norm_r PROFILE... — REPLY: the profiles as one comma-separated list
+# (each argument may hold a list), without empty items and duplicates.
+_z_aws_norm_r() {
+  emulate -L zsh
+  local a p
+  local -aU out
+  for a in "$@"; do
+    for p in ${(s:,:)a}; do
+      p=${p//[[:space:]]/}
+      [[ -n $p ]] && out+=($p)
+    done
+  done
+  REPLY=${(j:,:)out}
+}
+
+# _z_aws_check LIST — fail when LIST has more than one write profile
+# (`assume` takes one).
+_z_aws_check() {
+  emulate -L zsh
+  _z_aws_write_r "$1"
+  if [[ $REPLY == *,* ]]; then
+    _z_err "more than one write profile ($REPLY): assume takes one. Use *.$ZSE_AWS_READ_SUFFIX profiles for the others."
+    return 1
+  fi
+}
+
+# zse aws [NAME [PROFILE...]] — show or set the AWS profiles of a session.
+# The AWS MCP reads them when it starts: in the session, run `/mcp` and
+# reconnect aws-mcp. A new write profile needs a restart (assume).
+_zse_aws() {
+  emulate -L zsh
+  local name=${1:-${ZELLIJ_SESSION_NAME:-}}
+  [[ -n $name ]] || { _z_err "usage: zse aws [NAME [PROFILE...]]"; return 2; }
+  (($#)) && shift
+  name=$(_z_resolve "$name" 2>/dev/null || print -r -- "$name")
+  local old
+  if ! old=$(_z_reg_get "$name" aws_profile 2>/dev/null) && ! _z_reg_get "$name" use_case >/dev/null 2>&1; then
+    _z_err "no registered session '$name'."
+    return 1
+  fi
+  if ((!$#)); then
+    print -r -- "${old:-<none>}"
+    return 0
+  fi
+  local new
+  if [[ $1 == - || $1 == none ]]; then
+    new=""
+  else
+    _z_aws_norm_r "$@"; new=$REPLY
+    _z_aws_check "$new" || return 1
+  fi
+  _z_reg_set "$name" aws_profile "$new"
+  _z_log info aws "$name: profiles ${old:-<none>} -> ${new:-<none>}"
+  local ow nw
+  _z_aws_write_r "$old"; ow=$REPLY
+  _z_aws_write_r "$new"; nw=$REPLY
+  _z_ok "'$name' AWS profiles: ${new:-<none>}."
+  if [[ $(_z_session_state "$name") == live ]]; then
+    _z_ok "In the session: /mcp, then reconnect aws-mcp."
+    [[ $ow != "$nw" ]] && _z_warn "the write profile changed: 'zse restart $name' (outside Zellij, for assume) to apply it."
+  fi
+  return 0
+}
 
 # Warn on stderr if the stored expiry is within 15 min or past. Removes the
 # side-car silently if the session no longer exists.
@@ -909,11 +991,15 @@ _z_attach() {
 _z_launch() {
   emulate -L zsh
   local name=$1 use_case=$2 dir=$3 aws=$4 bg=${5:-}
+  # Only a write profile needs `assume` (#59); read profiles go to the AWS
+  # MCP through the registry and ZSE_AWS_PROFILES.
+  local REPLY write
+  _z_aws_write_r "$aws"; write=$REPLY
   # Inside Zellij, a foreground start would nest a client: start it in the
   # background, then switch to it.
   local switch=""
   if [[ -z $bg && -n ${ZELLIJ:-} ]]; then
-    if [[ -n $aws ]]; then
+    if [[ -n $write ]]; then
       _z_err "start '$name' with -a outside Zellij (assume needs the YubiKey and a foreground shell)."
       return 1
     fi
@@ -957,16 +1043,22 @@ _z_launch() {
       CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION \
       CLAUDE_CODE_SESSION_ATTENDED CLAUDE_CODE_BRIDGE_SESSION_ID \
       CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN
+    # Every pane (and the AWS MCP in claude) sees the session's profiles.
+    if [[ -n $aws ]]; then
+      export ZSE_AWS_PROFILES=${aws//,/ }
+    else
+      unset ZSE_AWS_PROFILES
+    fi
     if [[ -n $bg ]]; then
       _z_bg_start "$name" "$use_case" $zcfg
-    elif [[ -n $aws ]]; then
+    elif [[ -n $write ]]; then
       local sidecar
       sidecar=$(_z_aws_sidecar "$name")
       mkdir -p "${sidecar:h}"
       # Hand off to the host's `assume` fn; the inner shell writes the
       # side-car with the credentials it just got, then execs zellij so every
       # pane inherits them.
-      assume "$aws" -- zsh -c '
+      assume "$write" -- zsh -c '
         printf "AWS_PROFILE=%s\nAWS_SESSION_EXPIRATION=%s\n" \
           "$AWS_PROFILE" "$AWS_SESSION_EXPIRATION" > "$1"
         cfg=(); [[ -n $4 ]] && cfg=(--config "$4")
@@ -3036,7 +3128,7 @@ _zse_pick() {
 _zse_help() {
   cat <<'EOF'
 usage:
-  zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [-r ID] [NAME]
+  zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-r ID] [NAME]
                                              start NAME, or attach if it runs;
                                              -r: a new session resumes Claude
                                              conversation ID
@@ -3051,6 +3143,7 @@ usage:
   zse migrate NAME... | --all [--force]      give old-style sessions the new names
   zse log [-f] [-n N]                        show the log (background searches, errors)
   zse manual-report [--all]                  PRs reviewed by URL and why the picker missed them
+  zse aws [NAME [PROFILE...]]                show or set a session's AWS profiles (AWS MCP)
 
   USE_CASE   code (default, or $ZSE_LAYOUT), project, ticket, review,
              review-doc, daily, explore, code-resume. A registered session
@@ -3063,6 +3156,12 @@ usage:
   HINT       up to 3 short words in the name. Without -t, zse suggests one
              from the ticket / PR title (Claude, Haiku) and lets you edit it;
              -t '' means no hint.
+  AWS_PROFILE  one or more, comma-separated. A *.core-admin-read profile
+             goes only to the AWS MCP (read-only; no assume, no YubiKey at
+             start). At most one write profile: zse starts the session
+             through `assume` with it, and the MCP uses its read sibling.
+             `zse aws NAME PROFILE...` changes the list; in the session,
+             `/mcp` reconnect applies it.
   ID         a Claude session ID (/status). It must have run in the session's
              start directory (ticket / explore: the worktree) and no Claude
              may have it open.
@@ -3099,8 +3198,9 @@ usage:
   with it from the next start. A new conversation starts with Claude's
   /color for the type; `zse color` sets it in older ones (idle only).
 
-  restore skips sessions that use -a (assume needs the YubiKey) and prints
-  the command to start them.
+  restore skips sessions with a write profile in -a (assume needs the
+  YubiKey) and prints the command to start them. Read profiles do not
+  count.
 
   migrate renames sessions from before the name schema. The worktree, branch
   and Claude conversation stay. A running session is stopped and restored
@@ -3286,7 +3386,7 @@ _zse_start() {
     if [[ -n ${opts[-a]:-} ]]; then
       local running
       running=$(sed -n 's/^AWS_PROFILE=//p' "$(_z_aws_sidecar "$name")" 2>/dev/null)
-      _z_err "session '$name' already runs; -a ignored (session uses ${running:-<none>})."
+      _z_err "session '$name' already runs; -a ignored (session uses ${$(_z_reg_get "$name" aws_profile 2>/dev/null):-${running:-<none>}}). Read profiles: zse aws $name PROFILE..."
     fi
     _z_aws_warn "$name"
     _z_attach "$name"
@@ -3302,6 +3402,8 @@ _zse_start() {
   fi
   local use_case=${use_case_opt:-${reg_uc:-${ZSE_LAYOUT:-code}}}
   local aws=${opts[-a]:-$reg_aws}
+  _z_aws_norm_r "$aws"; aws=$REPLY
+  _z_aws_check "$aws" || return 1
   local dir=${review_cwd:-${reg_dir:-$PWD}}
   if [[ ! -d $dir ]]; then
     _z_err "start directory $dir of '$name' no longer exists. Run 'zse kill $name', then start it again."
@@ -3596,8 +3698,9 @@ _zse_restore() {
       _z_warn "'$n': start directory $dir is gone — skipped (zse kill $n)."
       continue
     fi
-    if [[ -n $aws ]]; then
-      _z_warn -1 "'$n' uses AWS profile $aws — start it yourself: cd ${dir/#$HOME/~} && zse -l $uc -a $aws $n"
+    _z_aws_write_r "$aws"
+    if [[ -n $REPLY ]]; then
+      _z_warn -1 "'$n' uses AWS profile $REPLY — start it yourself: cd ${dir/#$HOME/~} && zse -l $uc -a $aws $n"
       continue
     fi
     todo+=("$n")
@@ -3623,7 +3726,7 @@ _z_start_rows() {
       uc=$(_z_reg_get "$n" use_case)
       dir=$(_z_reg_get "$n" dir)
       [[ -n ${P_TITLE:-} ]] && _z_panel_set $i run "starting…"
-      _z_launch "$n" "$uc" "$dir" "" bg
+      _z_launch "$n" "$uc" "$dir" "$(_z_reg_get "$n" aws_profile)" bg
       rc=$?
       if ((rc == 0)); then
         ((started++))
@@ -3683,7 +3786,8 @@ _zse_restart() {
       continue
     fi
     [[ $(_z_session_state "$n") == live ]] || continue
-    if [[ -n $all && -n $(_z_reg_get "$n" aws_profile) ]]; then
+    _z_aws_write_r "$(_z_reg_get "$n" aws_profile)"
+    if [[ -n $all && -n $REPLY ]]; then
       _z_warn -1 "'$n' uses AWS — kept running. Restart it with 'zse restart $n'."
       continue
     fi
@@ -3726,7 +3830,7 @@ _zse_restart() {
       ((${stopped[(Ie)$n]})) || continue
       uc=$(_z_reg_get "$n" use_case) dir=$(_z_reg_get "$n" dir)
       ((panel)) && _z_panel_set $i run "starting…"
-      _z_launch "$n" "$uc" "$dir" "" bg
+      _z_launch "$n" "$uc" "$dir" "$(_z_reg_get "$n" aws_profile)" bg
       rc=$?
       if ((rc == 0)); then
         ((started++))
@@ -3946,8 +4050,9 @@ _zse_migrate() {
     _z_reg_set "$new" names 2
     _z_ok "'$n' → '$new'"
     if [[ -n $live ]]; then
-      if [[ -n $aws ]]; then
-        _z_warn -1 "'$new' uses AWS profile $aws — start it yourself: zse $new"
+      _z_aws_write_r "$aws"
+      if [[ -n $REPLY ]]; then
+        _z_warn -1 "'$new' uses AWS profile $REPLY — start it yourself: zse $new"
       else
         _zse_restore "$new"
       fi
@@ -4006,7 +4111,8 @@ _zse_switch() {
       _z_err "no running or registered session '$name'."
       return 1
     fi
-    if [[ -n $(_z_reg_get "$name" aws_profile) ]]; then
+    _z_aws_write_r "$(_z_reg_get "$name" aws_profile)"
+    if [[ -n $REPLY ]]; then
       _z_warn "'$name' uses AWS — start it with 'zse $name' (assume needs the YubiKey)."
       return 1
     fi
@@ -4027,6 +4133,7 @@ zse() {
     pick) shift; _zse_pick "$@" ;;
     log) shift; _zse_log "$@" ;;
     manual-report) shift; _z_manual_report "$@" ;;
+    aws) shift; _zse_aws "$@" ;;
     color) shift; _zse_color "$@" ;;
     -h | --help | help) _zse_help ;;
     --) shift; _zse_start "$@" ;;
@@ -4077,6 +4184,7 @@ _zse() {
     'migrate:give old-style sessions the new names'
     'log:show the zse log'
     'manual-report:PRs reviewed by URL and why the picker missed them'
+    'aws:show or set the AWS profiles of a session'
     'help:show usage'
   )
   case ${words[2]:-} in
@@ -4112,12 +4220,17 @@ _zse() {
       ((CURRENT == 3)) && compadd -- --all
       return
       ;;
+    aws)
+      ((CURRENT == 3)) && _zse_names
+      ((CURRENT >= 4)) && compadd -- ${(f)"$(sed -n 's/^\[profile \(.*\)\]$/\1/p' ~/.aws/config 2>/dev/null)"}
+      return
+      ;;
     ls | pick | help) return ;;
   esac
   ((CURRENT == 2)) && _describe -t verbs 'zse command' verbs
   _arguments \
     '-l[layout / use case]:use case:(code project ticket review review-doc daily explore code-resume)' \
-    '-a[AWS profile]:profile:' \
+    '-a[AWS profiles, comma-separated]:profile:' \
     '-t[hint in the name]:hint:' \
     '*:session name:_zse_names'
 }

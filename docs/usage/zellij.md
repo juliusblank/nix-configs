@@ -268,7 +268,7 @@ repo, so the layout does nothing elsewhere (work repos are not affected).
 ## CLI — `zse`
 
 ```
-zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [-r ID] [NAME]
+zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-r ID] [NAME]
                                             start NAME, or attach if it runs
 zse ls                                      list registered and running sessions
 zse pick                                    pick a session with fzf (Ctrl Space)
@@ -656,9 +656,14 @@ Options and names:
 - `-l USE_CASE` — `code`, `project`, `ticket`, `review`, `review-doc`,
   `daily`, `explore`, `code-resume`. Default: the registered use case, else `$ZSE_LAYOUT`
   (devshells can bind a per-repo default), else `code`.
-- `-a AWS_PROFILE` — start Zellij through the host's `assume` fn
+- `-a AWS_PROFILE[,…]` — one or more profiles, comma-separated (#59). A
+  `*.core-admin-read` profile only goes to the AWS MCP (registry `aws_profile`,
+  `ZSE_AWS_PROFILES`; see `docs/usage/aws-mcp.md`): no `assume`, no YubiKey,
+  and the session can start in the background. `zse aws NAME PROFILE...`
+  changes the list later (in the session: `/mcp` reconnect). At most one
+  write profile: zse starts Zellij through the host's `assume` fn with it
   (`aws-vault exec <profile> -d 8h`, 2h for on-call write, with YubiKey
-  TOTP on concinnity). Every pane inherits the credentials. If the session
+  TOTP on concinnity), and `restore` / `restart --all` skip such sessions. Every pane inherits the credentials. If the session
   outlives them, panes silently use stale creds: on attach, `zse` reads a
   side-car at `~/.cache/zse/sessions/<name>.env` and warns when
   `AWS_SESSION_EXPIRATION` is within 15 min or past.

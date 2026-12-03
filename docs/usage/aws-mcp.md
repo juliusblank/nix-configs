@@ -20,10 +20,23 @@ every request with SigV4 from local credentials (roadmap #59 in
 | `aws-mcp --print` | Prints the profile list and the proxy command; starts nothing. |
 | `aws-mcp-config [SOURCE] [OUT]` | Writes `~/.config/aws-mcp/config` from `~/.aws/config`: the base profile and one profile per `*.core-admin-read` profile (`source_profile = aws-mcp-base`, no `mfa_serial`). |
 
-The session's profiles: `ZSE_AWS_PROFILES` (comma- or space-separated), then
+The session's profiles: in a zse session the registry's `aws_profile`
+(`zse -a`, `zse aws`), else `ZSE_AWS_PROFILES` (comma- or space-separated); then
 `AWS_PROFILE`. Each one maps to its `<account>.core-admin-read` sibling, so a
 session started with `zse -a <account>.core-engineer` still gets read access
 only, to that account first.
+
+**Per session (zse):**
+
+- `zse -a a.core-admin-read,b.core-admin-read NAME` starts a session for two
+  accounts. Read profiles need no `assume` and no YubiKey at start, so the
+  session can also start in the background or from the picker.
+- `zse aws NAME` shows the profiles, `zse aws NAME PROFILE...` sets them, and
+  `zse aws NAME none` clears them. In the session, run `/mcp` and reconnect
+  `aws-mcp`: the wrapper reads the registry at each start.
+- A claude pane of a session with profiles gets a short system prompt: name
+  `aws_profile` on every call, take the account from the ticket, the PR or the
+  list, and ask when it is not clear.
 
 ## One-time setup
 
