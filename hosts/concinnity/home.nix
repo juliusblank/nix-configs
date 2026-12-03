@@ -92,6 +92,50 @@ in
       aws-vault # AWS credential exec/login with 1Password Desktop backend
       granted # AWS credential manager (SSO, credential-process) — used via grassume
       uv # `uvx` — starts the MCP servers of the AWS Claude Code plugins
+      # drawio-export: export a draw.io file next to itself. It is excluded from
+      # the Claude Code sandbox (SPEC row 33): draw.io is an Electron app, and the
+      # sandbox blocks the macOS services it needs. So the script itself keeps the
+      # export where Claude can write anyway: the source must be in the current
+      # git repo (or the current directory) or in the Claude temp dir, and the
+      # output is the source path with the new extension, never a symlink.
+      # draw.io comes from the Homebrew cask, not from nixpkgs.
+      # Usage:  drawio-export [-f png|svg|pdf] [-s SCALE] FILE.drawio...
+      (writeShellScriptBin "drawio-export" ''
+        set -euo pipefail
+        DRAWIO=/opt/homebrew/bin/drawio
+        fmt=png scale=2
+        usage() { echo "usage: drawio-export [-f png|svg|pdf] [-s SCALE] FILE.drawio..." >&2; exit 2; }
+        while getopts f:s:h o; do
+          case $o in
+            f) case $OPTARG in png | svg | pdf) fmt=$OPTARG ;; *) usage ;; esac ;;
+            s) [[ $OPTARG =~ ^[0-9]+([.][0-9]+)?$ ]] || usage; scale=$OPTARG ;;
+            *) usage ;;
+          esac
+        done
+        shift $((OPTIND - 1))
+        (($#)) || usage
+        [[ -x $DRAWIO ]] || { echo "drawio-export: $DRAWIO not found (Homebrew cask drawio)" >&2; exit 1; }
+        root=$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)
+        root=$(cd "$root" && pwd -P)
+        tmp=$(cd "/private/tmp/claude-$(id -u)" 2>/dev/null && pwd -P || echo /nonexistent)
+        rc=0
+        for f in "$@"; do
+          [[ -f $f ]] || { echo "drawio-export: no such file: $f" >&2; rc=1; continue; }
+          src="$(cd "$(dirname "$f")" && pwd -P)/$(basename "$f")"
+          case $src in
+            "$root"/* | "$tmp"/*) ;;
+            *) echo "drawio-export: refused, outside $root and $tmp: $src" >&2; rc=1; continue ;;
+          esac
+          out="''${src%.*}.$fmt"
+          [[ -L $out ]] && { echo "drawio-export: refused, output is a symlink: $out" >&2; rc=1; continue; }
+          if "$DRAWIO" -x -f "$fmt" -s "$scale" -o "$out" "$src" >/dev/null 2>&1; then
+            echo "$out"
+          else
+            echo "drawio-export: draw.io failed on $src" >&2; rc=1
+          fi
+        done
+        exit "$rc"
+      '')
       # credential_process wrapper for granted — fetches IAM keys from 1Password,
       # calls GetSessionToken with YubiKey MFA, caches session in 1Password.
       # Usage:  credential_process = op-credential-process op://vault/item arn:aws:iam::…:mfa/user
@@ -393,6 +437,8 @@ in
   #   match and stays sandboxed.
   # - `open`: macOS `open` hands a file or URL to LaunchServices, which the
   #   sandbox blocks; review-plus opens its diagram PNG with it.
+  # - `drawio-export`: draw.io (Electron) cannot run in the sandbox; the script
+  #   keeps the export inside the repo or the Claude temp dir (see packages).
   # - `dig`: it sends raw DNS packets, and the sandbox lets traffic out only
   #   through its HTTP proxy. It only reads DNS.
   # The excluded commands still go through Claude Code's normal permission
@@ -467,6 +513,7 @@ in
               "git worktree *"
               "open *"
               "dig *"
+              "drawio-export *"
             ];
             filesystem.allowWrite = [
               "~/.cache/prek"
