@@ -1,0 +1,59 @@
+# AWS MCP Server (concinnity)
+
+Claude Code reaches the AWS MCP Server through `mcp-proxy-for-aws`, which signs
+every request with SigV4 from local credentials (roadmap #59 in
+`docs/SPEC.md`). There is no OAuth and no browser link.
+
+- **Read only.** The proxy gets only `*.core-admin-read` profiles and runs with
+  `--read-only`. Write access stays with a person (`assume`, `login`, the
+  console).
+- **Profiles.** The session's profiles come first, then all other read
+  profiles. Each `run_script`, `get_presigned_url` and `get_tasks` call can
+  name `aws_profile`; without it, the first profile is used. A profile that is
+  not in the list is refused.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `aws-mcp` | The stdio MCP server. Regenerates the config when `~/.aws/config` is newer, builds the profile list, starts the pinned proxy. |
+| `aws-mcp --print` | Prints the profile list and the proxy command; starts nothing. |
+| `aws-mcp-config [SOURCE] [OUT]` | Writes `~/.config/aws-mcp/config` from `~/.aws/config`: the base profile and one profile per `*.core-admin-read` profile (`source_profile = aws-mcp-base`, no `mfa_serial`). |
+
+The session's profiles: `ZSE_AWS_PROFILES` (comma- or space-separated), then
+`AWS_PROFILE`. Each one maps to its `<account>.core-admin-read` sibling, so a
+session started with `zse -a <account>.core-engineer` still gets read access
+only, to that account first.
+
+## One-time setup
+
+1. **Credential process (local, not in the repo).** One line, the base
+   profile's `credential_process`. It must return MFA session credentials
+   without a prompt:
+
+   ```bash
+   mkdir -p ~/.config/aws-mcp
+   printf '%s\n' 'op-credential-process op://<vault>/<item> <mfa ARN>' >~/.config/aws-mcp/credential-process
+   ```
+
+   Use the same 1Password item and MFA ARN as the base profile in
+   *Granted + YubiKey setup* (`docs/SPEC.md`).
+
+2. **Register the server** (user scope; replaces the OAuth entry):
+
+   ```bash
+   claude mcp remove aws-mcp --scope user
+   claude mcp add aws-mcp --scope user -- aws-mcp
+   ```
+
+3. **Check.** `aws-mcp --print` lists the profiles. In Claude Code, `/mcp`
+   shows `aws-mcp` as connected; the first call may ask for a YubiKey touch
+   (ykman notification).
+
+## Troubleshooting
+
+- `aws-mcp-config: … credential-process is missing`: step 1.
+- A new account is missing: `~/.aws/config` changed, so the next start
+  regenerates; reconnect with `/mcp`.
+- The proxy reads its profile list at start: after a change of the session's
+  profiles, reconnect with `/mcp`.
