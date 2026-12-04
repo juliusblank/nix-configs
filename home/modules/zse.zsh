@@ -3,6 +3,7 @@
 # Sourced from ~/.zshrc by home/modules/zellij.nix. Docs: docs/usage/zellij.md.
 #
 #   zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [NAME]   start or attach
+#   zse [-l project] --join LINK [SLUG]          join a running project (delivery plugin)
 #   zse ls                                      registry + live state + activity
 #   zse pick                                    fzf picker (Ctrl Space in Zellij)
 #   zse color [--all | NAME]                    Claude /color for running sessions
@@ -402,8 +403,9 @@ _z_reg_write() {
 #                                   otherwise zse-claude derives it from the name)
 #   lproj                           Linear project ID of a project session (found
 #                                   once by the stale refresh)
-#   prompt                          a code session's first prompt (the weekly
-#                                   picker-rules check sets it)
+#   prompt                          the first prompt of a code session (the
+#                                   weekly picker-rules check sets it) or of a
+#                                   project session (`--join`)
 _z_reg_set() {
   unset ZSE_REG_LOADED
   local f rest
@@ -3157,6 +3159,9 @@ usage:
                                              start NAME, or attach if it runs;
                                              -r: a new session resumes Claude
                                              conversation ID
+  zse [-l project] --join LINK [SLUG]        new project session that joins a
+                                             running project: first prompt
+                                             /tktl-eng-delivery:project-join LINK
   zse ls                                     list registered and running sessions
   zse pick                                   pick a session with fzf (Ctrl Space)
   zse color [--all | NAME]                   set Claude's colour in running sessions
@@ -3284,13 +3289,36 @@ _z_resume_check() {
 _zse_start() {
   emulate -L zsh
   local -A opts
-  zparseopts -D -E -A opts l: a: t: r: || return 1
+  zparseopts -D -E -A opts l: a: t: r: -join: || return 1
   # `name` may be inherited from a parent nix devShell (`name=nix-shell-env`);
   # `local` makes it function-scoped and the assignment reads $1 first.
   local name
   name="${1:-${PWD:t}}"
   [[ -z $name || $name == nix-shell-env ]] && name="zellij-$$"
   local use_case_opt=${opts[-l]:-}
+  # --join LINK: a project session that joins a running project; its first
+  # prompt is `/tktl-eng-delivery:project-join LINK`. Without NAME, the slug
+  # comes from a Linear project URL (…/project/<slug>-<id>) or is LINK itself.
+  local join=${opts[--join]:-}
+  if ((${+opts[--join]})); then
+    use_case_opt=${use_case_opt:-project}
+    if [[ $use_case_opt != project ]]; then
+      _z_err "--join only works for a project session (-l project)."
+      return 1
+    fi
+    if [[ -z $join ]]; then
+      _z_err "--join needs a Linear project link or slug."
+      return 1
+    fi
+    if [[ -z ${1:-} ]]; then
+      if [[ $join =~ '^https?://linear\.app/[^/]+/project/([^/?#]+)' ]]; then
+        name=$match[1]
+        [[ $name =~ '^(.+)-[0-9a-f]{8,}$' ]] && name=$match[1]
+      elif [[ $join != *[/:]* ]]; then
+        name=$join
+      fi
+    fi
+  fi
   local uc=${use_case_opt:-${ZSE_LAYOUT:-code}}
   local has_hint=${+opts[-t]} hint_opt=${opts[-t]:-}
 
@@ -3402,6 +3430,7 @@ _zse_start() {
     if [[ $uc == project ]]; then
       name="proj-$slug"
       meta=(names 2 slug "$slug")
+      [[ -n $join ]] && meta[prompt]="/tktl-eng-delivery:project-join $join"
     else
       name="exp-$slug"
       meta=(names 2 slug "$slug" wt "$slug")
@@ -3411,6 +3440,10 @@ _zse_start() {
   local resume=${opts[-r]:-}
   if [[ -n $resume ]] && { _z_reg_get "$name" use_case >/dev/null 2>&1 || [[ $(_z_session_state "$name") != none ]]; }; then
     _z_err "session '$name' already exists; -r only works for a new session."
+    return 1
+  fi
+  if [[ -n $join ]] && { _z_reg_get "$name" use_case >/dev/null 2>&1 || [[ $(_z_session_state "$name") != none ]]; }; then
+    _z_err "session '$name' already exists; --join only works for a new session."
     return 1
   fi
 
@@ -4261,6 +4294,7 @@ _zse() {
     '-l[layout / use case]:use case:(code project ticket review review-doc daily explore code-resume)' \
     '-a[AWS profiles, comma-separated]:profile:' \
     '-t[hint in the name]:hint:' \
+    '--join[join a running project (Linear project link or slug)]:link:' \
     '*:session name:_zse_names'
 }
 

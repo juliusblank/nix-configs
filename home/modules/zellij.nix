@@ -549,7 +549,11 @@ let
     ┃  PROJECT  ┃
     ┗━━━━━━━━━━━┛
     ART
-        printf '→ /tktl-eng-delivery:project-start %s — bootstrap master session (tktl-eng-delivery)\n' "$($meta slug)"
+        if [ -n "$($meta prompt)" ]; then
+          printf '→ %s is auto-sent in the claude pane (tktl-eng-delivery)\n' "$($meta prompt)"
+        else
+          printf '→ /tktl-eng-delivery:project-start %s — start a new project; to join a running one: /tktl-eng-delivery:project-join <link> (tktl-eng-delivery)\n' "$($meta slug)"
+        fi
         ;;
       review)
         cat <<'ART'
@@ -1017,7 +1021,9 @@ let
   # weekly picker-rules check of zse sets it; roadmap #61).
   codeClaudePane = mkClaudePane "code" ''--own --first-prompt \"$(${zseMeta}/bin/zse-meta prompt)\"'';
   codeResumeClaudePane = mkClaudePane "code" "--resume";
-  projectClaudePane = mkClaudePane "project" "--own";
+  # Project: the registry's `prompt` key (set by `zse --join LINK`) is the
+  # first prompt: `/tktl-eng-delivery:project-join LINK`. Empty sends nothing.
+  projectClaudePane = mkClaudePane "project" ''--own --first-prompt \"$(${zseMeta}/bin/zse-meta prompt)\"'';
   dailyClaudePane = mkClaudePane "daily" "--own";
   # Ticket: the worktree is the ticket ID (`zse-meta wt`), not the session name.
   ticketClaudePane = mkClaudePane "ticket" ''--own --worktree \"$(${zseMeta}/bin/zse-meta wt)\"'';
