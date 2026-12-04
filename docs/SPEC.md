@@ -41,6 +41,8 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 67 | 🔍 Exploring | Track prep standard (serenity) | Exploration [`track-prep`](explorations/track-prep.md) — my prep standard (beat grid, named cues for 64-bar loops) applied consistently and faster; test Mixed In Key cue import. |
+| 66 | 🔍 Exploring | rekordbox tag scheme (serenity) | Exploration [`rekordbox-tagging`](explorations/rekordbox-tagging.md) — own tag scheme v1 for set building and at the decks, a simpler playlist structure, prep and smart playlists. |
 | 65 | ✅ Done | zse: recommend AWS read profiles for a new session (concinnity) | Today zse never looks up profiles: they come only from `-a`, the registry or `zse aws`. For a new session without `-a`, zse proposes **read** profiles from local rules (repo, ticket team, PR paths) and from account names in the ticket or PR text; never a write profile. Foreground: a one-key question; background and picker: the proposal is applied and shown, `zse aws NAME none` clears it. Spec in *zse: AWS profile recommendation* below. |
 | 64 | ✅ Done | AWS MCP: a proxy only in sessions with AWS profiles (concinnity) | Each Claude session starts its own `aws-mcp`, and each proxy runs `op-credential-process`, so one restart of all sessions asked 1Password once per session (each proxy is a new process tree without a terminal). Now `aws-mcp` starts the proxy only when the session has profiles (the zse registry's `aws_profile`, `ZSE_AWS_PROFILES`, or `AWS_PROFILE`); otherwise it runs `aws-mcp-idle`, a stdio MCP server with no tools whose instructions tell the model to ask for `zse aws NAME PROFILE` and a reconnect in `/mcp`. Considered and rejected: one shared proxy for all sessions (`mcp-proxy-for-aws` speaks only stdio; a bridge to a local HTTP port would give any local process AWS read access without a prompt and lose the session's default profile); caching the MFA session in the Keychain (those credentials can also assume write roles). See `docs/usage/aws-mcp.md`. |
 | 63 | ✅ Done | AWS credentials only in shell panes; `assume` switches the profile in place (concinnity) | `zse -a` no longer runs Zellij inside `aws-vault exec`: zse only records the profiles in the registry, and `zse` clears the starting shell's `AWS_*` credentials, `AWS_VAULT` and `AWS_PROFILE` for every pane, and `zse-claude` clears them again (Claude reaches AWS only through the read-only AWS MCP, row 59). `assume <profile>` exports the credentials into the current shell (`aws-vault export --format=export-env`, no subshell), so a second `assume` switches the profile and the nesting error (`running in an existing aws-vault subshell`) goes away; `unassume` clears them. **Caveat:** exported credentials do not renew (unlike `aws-vault exec`); they stop working at expiry (8 h, 2 h for on-call write), the prompt shows the expiry, and you run `assume` again. Decided: no automatic `assume` of a write profile; a shell pane gets credentials only when the person runs `assume`. Spec in *AWS credentials only in shell panes* below. |
@@ -104,7 +106,80 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 | 4 | ✅ Done | `tf-apply` guardrails | Hard block if not on `main` and working tree is dirty; soft warn (warn + require Enter) if not on `main` but tree is clean; on `main`, runs without interruption. `tf-plan` prints a warning when not on `main`. CI bypasses naturally (always clean, always on main). |
 | 3 | ✅ Done | GitHub Actions CI workflow (`nix flake check`) | path-aware jobs via `dorny/paths-filter`; `check-flake` (macos-15) only runs when nix files change, builds serenity and concinnity in parallel matrix jobs; `validate-release` runs on `chore/release-*` branches; `ci-passed` fan-in is the single required status check; on same-repo PRs and on merge to main each `check-flake` leg also signs and pushes its closure to S3 (no second build); `concurrency` cancels superseded PR runs; Dependabot keeps the pinned actions current |
 | 2 | ✅ Done | Branch + PR workflow with squash merges | squash-only, PRs required, admins enforced |
-| 1 | ✅ Done | Pre-commit hooks (`nixfmt-rfc-style`) | Nixfmt (staged .nix), tofu fmt (staged .tf), flake.lock consistency check |
+| 1 | ✅ Done | Pre-commit hooks (`nixfmt-rfc-style`) | nixfmt (staged .nix), tofu fmt (staged .tf), flake.lock consistency check |
+
+## Hosts
+
+| Host              | OS         | Manager             | Purpose           | Status                   |
+|-------------------|------------|----------------------|-------------------|--------------------------|
+| serenity          | macOS      | nix-darwin + home-manager | Personal dev     | active                   |
+| concinnity        | macOS      | nix-darwin + home-manager | Work dev          | active |
+| pi-moodpi         | NixOS      | NixOS + home-manager      | Moodpi service   | planned (config pending) |
+
+More hosts will be added over time.
+
+## Shared Config (home/common.nix)
+
+Tools and config that EVERY host gets:
+
+- Shell: zsh with common aliases (`..`, `l`, `la`, `d1`–`d3`, `wat`, `df`, `rz`, `v`, git shortcuts), `mcd` function, `jj` vi-mode keybinding, cached compinit, build-time completions (just, op)
+- Git: personal identity (juliusblank / dev@juliusblank.de), aliases (`co`, `cob`, `st`, `dc`, `ds`, `ba`, `lg`, `bdm`)
+- Neovim: treesitter (all grammars), monokai-pro colorscheme, `vim`/`vi` aliased to neovim
+- CLI tools: ripgrep, fd, jq, yq, bat, eza, fzf, htop, curl, wget, tree, lazygit
+- Terminal multiplexer: Zellij (`home/modules/zellij.nix`) — see roadmap row 26 and `docs/usage/zellij.md`
+
+## Host-Specific Config
+
+- **serenity**: macOS Tahoe 26.7.2 (upgraded from 15.7.3 on 2026-11-09, with the full installer: `softwareupdate --fetch-full-installer --full-installer-version <v>`), Homebrew casks (GUI apps), personal SSH keys, personal AWS credentials, Firefox (multi-account-containers, open-url-in-container, onepassword-password-manager, granted), Google Chrome (Homebrew cask; Claude in Chrome extension via `programs.google-chrome.extensions`, enabled by hand once on first start), AusweisApp (Homebrew cask; the nixpkgs package is Linux-only; needs Rosetta 2; see *Security-relevant casks*), macOS updates installed by hand only (`system.defaults.SoftwareUpdate.AutomaticallyInstallMacOSUpdates = false`; security responses stay automatic) — upgrade after a backup and a rekordbox / driver compatibility check
+- **concinnity**: Work CLI tools, work SSH keys, work git identity override for repos under `~/github/taktile-org/`, `~/github/jbl-taktile/` (and legacy `~/work/`), company-managed GUI apps (not in nix). See host isolation section below.
+- **pi-moodpi**: NixOS system config, moodpi service definition
+
+### Security-relevant casks (serenity)
+
+Casks that hold identity or secrets get a manual signer check. Other casks rely on what is already
+in place: Homebrew checks each download against the cask's SHA-256 (fixed by the `homebrew-cask`
+pin, roadmap #25), Gatekeeper checks signature and notarization on the first launch (casks get the
+quarantine flag), and self-updating apps check their updates in their own updater. Gatekeeper
+accepts **any** notarized Developer ID, so only the Team ID check confirms the vendor.
+
+| App | Path | Team ID | Signer (Authority) |
+|---|---|---|---|
+| AusweisApp | `/Applications/AusweisApp.app` | `G7EQCJU4BR` | Developer ID Application: Governikus GmbH & Co. KG |
+| 1Password | `/Applications/1Password.app` | `2BUA8C4S2C` | Developer ID Application: AgileBits Inc. |
+
+**When:** after the `homebrew-cask` pin moves (roadmap #25), before the app is opened, and when a
+new security-relevant cask is added (record its Team ID here after checking the signer).
+
+```bash
+codesign --verify --deep -R='anchor apple generic and certificate leaf[subject.OU] = "G7EQCJU4BR"' \
+  /Applications/AusweisApp.app && spctl -a -vv -t exec /Applications/AusweisApp.app
+# expect: no codesign output, "accepted", "source=Notarized Developer ID"
+```
+
+No `--strict`: it rejects Finder xattrs that app updaters leave behind. A changed Team ID means
+a new signer — do not open the app until the vendor change is confirmed. AusweisApp 2.5.1
+(2026-11-20): the cask hash matches Governikus' published `.dmg.sha256`, signed and notarized as
+above (Intel build, needs Rosetta 2).
+
+## Local state outside the repo (reproducibility gaps)
+
+The goal is that a machine can be rebuilt from this repo. These parts are not
+in it, on purpose (internal values, secrets) or because no tool manages them
+yet. Rebuilding a host needs them restored by hand.
+
+| Host | State | Why not in the repo | Restore |
+|---|---|---|---|
+| concinnity | `~/.aws/config` | generated outside this repo (work accounts) | run the generator again |
+| concinnity | `~/.config/aws-mcp/credential-item` (row 59) | names a 1Password item (internal) | one line, `docs/usage/aws-mcp.md` |
+| concinnity | `~/.config/zse/aws-rules` (row 65) | internal account and repo names | rewrite the rules, `docs/usage/zellij.md` |
+| concinnity | the `deslop` skill in `~/.claude/skills/` (row 40) | not packaged as a plugin yet | copy it again |
+| concinnity | Finicky as the default browser (row 59) | macOS asks the person to confirm | open Finicky once, accept |
+| both | 1Password items and the SSH / signing keys | secrets | 1Password sync |
+| both | app sign-ins and app state (Firefox containers, rekordbox, …) | per-app data | the app's own sync, or the backup (serenity) |
+
+## zse (concinnity)
+
+The zse session manager (`home/modules/zse.zsh`, `home/modules/zellij.nix`; usage in `docs/usage/zellij.md`). One section per roadmap row, in row order. A later row can replace parts of an earlier one: the row says what it replaces.
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -248,31 +323,29 @@ A PR that already has a review session, or that you reviewed after the latest re
 
 **Docs:** `docs/usage/zellij.md` (`zse pick`, `zse kill`). Two PRs: (1) `zse kill` worktree guard and conversation cleanup, `Ctrl-x`; (2) stale rules and display.
 
-## Hosts
+### zse: status icons and SH in the sessions view (roadmap #52)
 
-| Host              | OS         | Manager             | Purpose           | Status                   |
-|-------------------|------------|----------------------|-------------------|--------------------------|
-| serenity          | macOS      | nix-darwin + home-manager | Personal dev     | active                   |
-| concinnity        | macOS      | nix-darwin + home-manager | Work dev          | active |
-| pi-moodpi         | NixOS      | NixOS + home-manager      | Moodpi service   | planned (config pending) |
+**Goal:** the sessions view (`zse pick`) shows the state of each session's PR, ticket or project at a glance, and SH review sessions stand out as in the requests view.
 
-More hosts will be added over time.
+**Row layout:** `[activity or stop] [bar] [status icon] name … STATE AGE STATUS title`.
 
-## Shared Config (home/common.nix)
+- **Section heading:** the use-case icon moves from the rows to the heading, for example `✓ reviews ────`, `◆ tickets ────`.
+- **Status icon** (in place of the use-case icon; Nerd Font, colored):
 
-Tools and config that EVERY host gets:
+| Use case | Source | Icon and color |
+|---|---|---|
+| review | the PR state (`gh`, the stale cache) | open `U+F407` green · draft `U+F4DD` grey · merged `U+F419` violet · closed `U+F4DC` red |
+| ticket | the Linear issue state type (the stale cache, `lin`) | triage `U+F41B` orange · backlog `U+F4AA` grey · unstarted (Todo) `U+F4AA` white · started `U+F1396` yellow · completed `U+F05E0` violet · canceled `U+F015A` grey |
+| project | the Linear project status (the stale cache, `lin`) | planned / backlog `U+F4AA` grey · started `U+F1396` yellow · paused `U+F03E6` orange · completed `U+F05E0` violet · canceled `U+F015A` grey |
+| review-doc, explore, code, daily | — | the use-case icon stays (no status) |
 
-- Shell: zsh with common aliases (`..`, `l`, `la`, `d1`–`d3`, `wat`, `df`, `rz`, `v`, git shortcuts), `mcd` function, `jj` vi-mode keybinding, cached compinit, build-time completions (just, op)
-- Git: personal identity (juliusblank / dev@juliusblank.de), aliases (`co`, `cob`, `st`, `dc`, `ds`, `ba`, `lg`, `bdm`)
-- Neovim: treesitter (all grammars), monokai-pro colorscheme, `vim`/`vi` aliased to neovim
-- CLI tools: ripgrep, fd, jq, yq, bat, eza, fzf, htop, curl, wget, tree, lazygit
-- Terminal multiplexer: Zellij (`home/modules/zellij.nix`) — see roadmap row 26 and `docs/usage/zellij.md`
+  An unknown state shows `·` in grey. The approval state of a review stays in the STATUS column (the badge).
+- **Linear projects:** the lookup by slug finds no project today (`lin=unknown` for every project session). The stale refresh resolves a project once with `list_projects` (query: the slug with spaces for `-`) and stores its ID in the registry (`lproj`) when exactly one project matches; later lookups use the ID. No match or more than one: the icon stays `·`.
+- **SH review sessions:** a review session whose PR is an SH request in your shift (in `~/.cache/zse/requests/slack.json`, group `sh`) gets the red `▌` bar (as in the requests view), sorts first in *reviews*, and its AGE is the age of the oldest SH request, yellow after 4 hours and red after 1 day. Other rows have no bar, and their AGE has no color (no background bar: it would hide fzf's cursor row).
+- **Stale rows** (strikethrough): the status icon is grey.
+- **Stopped sessions:** the activity column shows a stop icon (`U+F0667`, grey), and the whole row is dimmed.
 
-## Host-Specific Config
-
-- **serenity**: macOS Tahoe 26.7.2 (upgraded from 15.7.3 on 2026-11-09, with the full installer: `softwareupdate --fetch-full-installer --full-installer-version <v>`), Homebrew casks (GUI apps), personal SSH keys, personal AWS credentials, Firefox (multi-account-containers, open-url-in-container, onepassword-password-manager, granted), Google Chrome (Homebrew cask; Claude in Chrome extension via `programs.google-chrome.extensions`, enabled by hand once on first start), AusweisApp (Homebrew cask; the nixpkgs package is Linux-only; needs Rosetta 2; see *Security-relevant casks*), macOS updates installed by hand only (`system.defaults.SoftwareUpdate.AutomaticallyInstallMacOSUpdates = false`; security responses stay automatic) — upgrade after a backup and a rekordbox / driver compatibility check
-- **concinnity**: Work CLI tools, work SSH keys, work git identity override for repos under `~/github/taktile-org/`, `~/github/jbl-taktile/` (and legacy `~/work/`), company-managed GUI apps (not in nix). See host isolation section below.
-- **pi-moodpi**: NixOS system config, moodpi service definition
+**Requests view:** dimmed rows show the source icons in muted colors (the same hue, darker) instead of no color; the GitHub icon gets a soft color (`#a8b8d8`) in all rows.
 
 ### zse: picker speed and Claudius PRs (roadmap #53)
 
@@ -330,46 +403,6 @@ Every column starts in the same cell on every row: a row without the SH bar has 
 | unknown | `·`, grey | `running` |
 
 - **Tab names and `zse ls`:** the review marks in tab names change to the same icons (`☐ ☑ ✓ ✗` and the merge icon).
-
-### zse: sessions view columns, short status and attention shading (roadmap #56)
-
-**Goal:** a row is easy to read, the STATUS column is short and has a fixed width, and the background tells apart the rows that need you. Changes #54.
-
-**Columns:** `[SH bar][status icon] STATUS  SESSION  AUTHOR  TICKET  [activity] STATE  AGE  TITLE`
-```
-▊☐ +2  | +1           rev-infra-7812-…  🤖 Matei  AGNT-5772  🔔 input needed   3h  feat(service-quotas-monitoring): …
- ☐ pending              rev-infra-7859-…  Katia     PCS-16571  💤 idle          57m  [DO NOT MERGE] cloudtrail: …
- ☐ re-review | +1     rev-ws-24365-…    Chiara               ⚙ running         2d  Pre-commit: lint only the changed …
- ☑ chg requested        rev-infra-7907-…  Katia     PCS-15634  🛑 stopped         3h  [DO NOT MERGE] cloudtrail: …
- ✓ approved             rev-infra-7862-…  Katia     PCS-15636  ⚙ running        57m  …
-```
-- **STATUS:** a fixed width of 13 cells (`ZSE_STATUS_W`; 18 before row 58); longer text is cut with `…`. Since row 58 STATUS holds only the state word; the `+N` counts below moved to the NEW column. Texts:
-  - `pending`: you have not reviewed or commented yet.
-  - `+N ` (oct-git_commit U+F417) new commits, `+N ` (oct-comment U+F41F) new comments, `+N ` (oct-code_review U+F4AF) new reviews by others, joined with ` | `. A new review is a review that someone else submitted after your last review or comment (an approval, a change request or a review comment).
-  - `re-review`: your last review approved or requested changes, and new commits came after it (your review is superseded). It takes the place of the commit count; comments and reviews follow with ` | `.
-  - `commented`, `chg requested`, `approved`, `merged`, `closed`. A stopped session no longer adds `· <age>`.
-- **AUTHOR:** its own column, without `( )`, the first name capitalised; a Claudius PR `🤖 Matei` in italics.
-- **TICKET:** its own column with the ticket ID (from the PR title, branch or the ticket group of #49), removed from TITLE. Empty when there is none. Tickets and projects show their own ID.
-- **AGE:** the age, as now; it turns yellow after `ZSE_AGE_WARN` (1 day) and red after `ZSE_AGE_LATE` (3 days) for rows that need you (SH rows keep 4 h / 1 day).
-
-**Shading (attention first):** what the row needs from you sets a bar in the first cell and the text weight. Rows have no background colour: fzf 0.72 keeps a row's own ANSI background on the current row, so a tinted row hid the cursor line (and the amber tint looked brown).
-
-| Row | Marker |
-|---|---|
-| needs you: `pending`, new items, `re-review`; a ticket or project in progress; waiting for input | amber bar `▊` (`ZSE_ATT_COLOR`, ffaf00), bold |
-| SH row that needs you | the red SH bar, bold |
-| waiting on others: `commented`, `chg requested`; running without input | no bar |
-| done: `approved`, `merged`, `closed`, stale | no bar, text grey (8a8a8a), name struck through |
-
-**Repo colour:** the repo part of the session name (`rev-infra-7812`) and the TICKET column keep a colour per repo, as text colour only (`ZSE_REPO_COLOR`): taktile-infra teal 4fb3bf, workspace-services blue 6c9ef8, taktile-services violet b48ead, claude_code_fleet orange e0a050, taktile-skills and claude-skills pink d987b0, nix-configs green 7fbf7f, others grey 9aa0a6.
-
-**Done rows readable:** a merged, closed or stale row is grey text on the plain background (no dim).
-
-**Current row:** no underline. The current row is bold, on a light slate background (`bg+` 3d4a66), with an amber pointer `▌`. This works on every row because no row has its own background.
-
-**Column widths:** a Nerd Font glyph (Private Use Area) is one cell. zsh counts it as zero or one cell, depending on its wcwidth data; `_z_width_r` adds one cell only for the glyphs that zsh counts as zero. (It added one for every glyph, so a STATUS with `` or `` moved its row one cell left per glyph.)
-
-**Header:** `   STATUS             SESSION  AUTHOR  TICKET     STATE  AGE  TITLE`, aligned with the rows.
 
 ### zse: shift layout for Release Manager and Support Hero (roadmap #55)
 
@@ -448,56 +481,109 @@ The tips files for support cover: page ack and incident creation, the incident f
 
 **Out of scope:** module releases (module teams own them), Admin Panel data (no API), fixes of the runbooks (out of date: cron times, workspace counts) and of the escalation path (In-hours pages expire without a second level) — these go to the team as separate proposals.
 
-### zse: status icons and SH in the sessions view (roadmap #52)
+### zse: sessions view columns, short status and attention shading (roadmap #56)
 
-**Goal:** the sessions view (`zse pick`) shows the state of each session's PR, ticket or project at a glance, and SH review sessions stand out as in the requests view.
+**Goal:** a row is easy to read, the STATUS column is short and has a fixed width, and the background tells apart the rows that need you. Changes #54.
 
-**Row layout:** `[activity or stop] [bar] [status icon] name … STATE AGE STATUS title`.
-
-- **Section heading:** the use-case icon moves from the rows to the heading, for example `✓ reviews ────`, `◆ tickets ────`.
-- **Status icon** (in place of the use-case icon; Nerd Font, colored):
-
-| Use case | Source | Icon and color |
-|---|---|---|
-| review | the PR state (`gh`, the stale cache) | open `U+F407` green · draft `U+F4DD` grey · merged `U+F419` violet · closed `U+F4DC` red |
-| ticket | the Linear issue state type (the stale cache, `lin`) | triage `U+F41B` orange · backlog `U+F4AA` grey · unstarted (Todo) `U+F4AA` white · started `U+F1396` yellow · completed `U+F05E0` violet · canceled `U+F015A` grey |
-| project | the Linear project status (the stale cache, `lin`) | planned / backlog `U+F4AA` grey · started `U+F1396` yellow · paused `U+F03E6` orange · completed `U+F05E0` violet · canceled `U+F015A` grey |
-| review-doc, explore, code, daily | — | the use-case icon stays (no status) |
-
-  An unknown state shows `·` in grey. The approval state of a review stays in the STATUS column (the badge).
-- **Linear projects:** the lookup by slug finds no project today (`lin=unknown` for every project session). The stale refresh resolves a project once with `list_projects` (query: the slug with spaces for `-`) and stores its ID in the registry (`lproj`) when exactly one project matches; later lookups use the ID. No match or more than one: the icon stays `·`.
-- **SH review sessions:** a review session whose PR is an SH request in your shift (in `~/.cache/zse/requests/slack.json`, group `sh`) gets the red `▌` bar (as in the requests view), sorts first in *reviews*, and its AGE is the age of the oldest SH request, yellow after 4 hours and red after 1 day. Other rows have no bar, and their AGE has no color (no background bar: it would hide fzf's cursor row).
-- **Stale rows** (strikethrough): the status icon is grey.
-- **Stopped sessions:** the activity column shows a stop icon (`U+F0667`, grey), and the whole row is dimmed.
-
-**Requests view:** dimmed rows show the source icons in muted colors (the same hue, darker) instead of no color; the GitHub icon gets a soft color (`#a8b8d8`) in all rows.
-
-### Security-relevant casks (serenity)
-
-Casks that hold identity or secrets get a manual signer check. Other casks rely on what is already
-in place: Homebrew checks each download against the cask's SHA-256 (fixed by the `homebrew-cask`
-pin, roadmap #25), Gatekeeper checks signature and notarization on the first launch (casks get the
-quarantine flag), and self-updating apps check their updates in their own updater. Gatekeeper
-accepts **any** notarized Developer ID, so only the Team ID check confirms the vendor.
-
-| App | Path | Team ID | Signer (Authority) |
-|---|---|---|---|
-| AusweisApp | `/Applications/AusweisApp.app` | `G7EQCJU4BR` | Developer ID Application: Governikus GmbH & Co. KG |
-| 1Password | `/Applications/1Password.app` | `2BUA8C4S2C` | Developer ID Application: AgileBits Inc. |
-
-**When:** after the `homebrew-cask` pin moves (roadmap #25), before the app is opened, and when a
-new security-relevant cask is added (record its Team ID here after checking the signer).
-
-```bash
-codesign --verify --deep -R='anchor apple generic and certificate leaf[subject.OU] = "G7EQCJU4BR"' \
-  /Applications/AusweisApp.app && spctl -a -vv -t exec /Applications/AusweisApp.app
-# expect: no codesign output, "accepted", "source=Notarized Developer ID"
+**Columns:** `[SH bar][status icon] STATUS  SESSION  AUTHOR  TICKET  [activity] STATE  AGE  TITLE`
 ```
+▊☐ +2  | +1           rev-infra-7812-…  🤖 Matei  AGNT-5772  🔔 input needed   3h  feat(service-quotas-monitoring): …
+ ☐ pending              rev-infra-7859-…  Katia     PCS-16571  💤 idle          57m  [DO NOT MERGE] cloudtrail: …
+ ☐ re-review | +1     rev-ws-24365-…    Chiara               ⚙ running         2d  Pre-commit: lint only the changed …
+ ☑ chg requested        rev-infra-7907-…  Katia     PCS-15634  🛑 stopped         3h  [DO NOT MERGE] cloudtrail: …
+ ✓ approved             rev-infra-7862-…  Katia     PCS-15636  ⚙ running        57m  …
+```
+- **STATUS:** a fixed width of 13 cells (`ZSE_STATUS_W`; 18 before row 58); longer text is cut with `…`. Since row 58 STATUS holds only the state word; the `+N` counts below moved to the NEW column. Texts:
+  - `pending`: you have not reviewed or commented yet.
+  - `+N ` (oct-git_commit U+F417) new commits, `+N ` (oct-comment U+F41F) new comments, `+N ` (oct-code_review U+F4AF) new reviews by others, joined with ` | `. A new review is a review that someone else submitted after your last review or comment (an approval, a change request or a review comment).
+  - `re-review`: your last review approved or requested changes, and new commits came after it (your review is superseded). It takes the place of the commit count; comments and reviews follow with ` | `.
+  - `commented`, `chg requested`, `approved`, `merged`, `closed`. A stopped session no longer adds `· <age>`.
+- **AUTHOR:** its own column, without `( )`, the first name capitalised; a Claudius PR `🤖 Matei` in italics.
+- **TICKET:** its own column with the ticket ID (from the PR title, branch or the ticket group of #49), removed from TITLE. Empty when there is none. Tickets and projects show their own ID.
+- **AGE:** the age, as now; it turns yellow after `ZSE_AGE_WARN` (1 day) and red after `ZSE_AGE_LATE` (3 days) for rows that need you (SH rows keep 4 h / 1 day).
 
-No `--strict`: it rejects Finder xattrs that app updaters leave behind. A changed Team ID means
-a new signer — do not open the app until the vendor change is confirmed. AusweisApp 2.5.1
-(2026-11-20): the cask hash matches Governikus' published `.dmg.sha256`, signed and notarized as
-above (Intel build, needs Rosetta 2).
+**Shading (attention first):** what the row needs from you sets a bar in the first cell and the text weight. Rows have no background colour: fzf 0.72 keeps a row's own ANSI background on the current row, so a tinted row hid the cursor line (and the amber tint looked brown).
+
+| Row | Marker |
+|---|---|
+| needs you: `pending`, new items, `re-review`; a ticket or project in progress; waiting for input | amber bar `▊` (`ZSE_ATT_COLOR`, ffaf00), bold |
+| SH row that needs you | the red SH bar, bold |
+| waiting on others: `commented`, `chg requested`; running without input | no bar |
+| done: `approved`, `merged`, `closed`, stale | no bar, text grey (8a8a8a), name struck through |
+
+**Repo colour:** the repo part of the session name (`rev-infra-7812`) and the TICKET column keep a colour per repo, as text colour only (`ZSE_REPO_COLOR`): taktile-infra teal 4fb3bf, workspace-services blue 6c9ef8, taktile-services violet b48ead, claude_code_fleet orange e0a050, taktile-skills and claude-skills pink d987b0, nix-configs green 7fbf7f, others grey 9aa0a6.
+
+**Done rows readable:** a merged, closed or stale row is grey text on the plain background (no dim).
+
+**Current row:** no underline. The current row is bold, on a light slate background (`bg+` 3d4a66), with an amber pointer `▌`. This works on every row because no row has its own background.
+
+**Column widths:** a Nerd Font glyph (Private Use Area) is one cell. zsh counts it as zero or one cell, depending on its wcwidth data; `_z_width_r` adds one cell only for the glyphs that zsh counts as zero. (It added one for every glyph, so a STATUS with `` or `` moved its row one cell left per glyph.)
+
+**Header:** `   STATUS             SESSION  AUTHOR  TICKET     STATE  AGE  TITLE`, aligned with the rows.
+
+### zse: AWS profile recommendation (roadmap #65)
+
+Concinnity only. Builds on rows 59, 63 and 64. Today a session gets AWS
+profiles only from `-a`, the registry (a session that starts again) or
+`zse aws NAME PROFILE...`; no scenario looks them up. With row 64 a session
+without profiles has no AWS tools, so a good default matters more.
+
+**When.** Once, when zse creates a session that has no registry entry and no
+`-a`: `zse NAME`, `zse -l ticket|review|code …`, the picker and the review
+picker. Not when a session starts again (`restore`, `restart`, resume): the
+registry value stays, also an empty one (`zse aws NAME none`). A session
+removed with `zse kill` and started again is new.
+
+**What.** Only `*.core-admin-read` profiles that exist in `~/.aws/config`. A
+rule that names a write profile maps to its read sibling. Write profiles are
+never proposed (row 63: write access only by `assume`, by hand).
+
+**Sources, in this order; the result is their union, at most
+`ZSE_AWS_RECOMMEND_MAX` (3) profiles:**
+
+1. **Local rules** in `~/.config/zse/aws-rules` (not in the repo: account
+   names are internal). One rule per line, `KIND PATTERN PROFILE[,PROFILE…]`:
+   - `repo OWNER/REPO` — the session's repo;
+   - `team KEY` — the ticket's team key (`KEY-123`);
+   - `path GLOB` — a changed file of the PR (review sessions).
+
+   Patterns are globs, case-insensitive; `#` starts a comment.
+2. **Account names in the text:** the ticket title, the PR title, body and
+   branch name. A word that equals the account part of a read
+   profile (`<account>.core-admin-read`) counts; matching is whole-word and
+   case-insensitive, and words shorter than 4 characters do not count.
+
+No source matches: no proposal; the session starts without profiles (row 64).
+
+**How it is applied.**
+
+- **Foreground start in a terminal** (`zse …` from outside Zellij): one line
+  before the start, `AWS: a.core-admin-read, b.core-admin-read (repo rule,
+  ticket text) — [Y]es / [n]o / [e]dit`. Enter accepts. `n` starts without
+  profiles (the registry keeps the empty value). `e` opens the list in the
+  line editor.
+- **Background start, picker, review picker:** no question. The proposal is
+  applied, the start message shows it with the reason, and
+  `zse aws NAME none` or `zse aws NAME PROFILE…` changes it. Read profiles only
+  give read access through the MCP, so a wrong proposal costs one 1Password
+  prompt, not a risk.
+- The registry stores the reason (`aws_reason=repo rule, ticket text`), and
+  the picker preview shows it.
+- Rules run locally and fast, with no extra API call: a review session's
+  `gh pr view` (for the title and hint) also returns the body, branch and
+  changed files in the same call; a ticket session uses the title that zse
+  reads for the hint (not with `-t`). For other sessions (a plain `zse NAME`)
+  only the `repo` rules apply, from the start directory's `origin` remote.
+
+**Outside this repo.** `/ticket-start` (taktile-skills) can call
+`zse aws "$ZELLIJ_SESSION_NAME" PROFILE…` when the ticket names an account
+that zse did not find. It never sets a write profile.
+
+**Tests.** With a fake `~/.aws/config`, a fake rules file and fake ticket and
+PR data: each source alone, the union and its limit, a write profile in a rule
+maps to its read sibling, short and partial words do not match, the restart
+path keeps the registry value, `n` records the decision, background start
+applies without a question.
 
 ## Infrastructure
 
@@ -769,70 +855,6 @@ or the shell ends.
 credentials only when the person runs `assume <profile>` in it. The registry's
 write profile is only a hint (`zse aws NAME` and the picker preview show it).
 
-### zse: AWS profile recommendation (roadmap #65)
-
-Concinnity only. Builds on rows 59, 63 and 64. Today a session gets AWS
-profiles only from `-a`, the registry (a session that starts again) or
-`zse aws NAME PROFILE...`; no scenario looks them up. With row 64 a session
-without profiles has no AWS tools, so a good default matters more.
-
-**When.** Once, when zse creates a session that has no registry entry and no
-`-a`: `zse NAME`, `zse -l ticket|review|code …`, the picker and the review
-picker. Not when a session starts again (`restore`, `restart`, resume): the
-registry value stays, also an empty one (`zse aws NAME none`). A session
-removed with `zse kill` and started again is new.
-
-**What.** Only `*.core-admin-read` profiles that exist in `~/.aws/config`. A
-rule that names a write profile maps to its read sibling. Write profiles are
-never proposed (row 63: write access only by `assume`, by hand).
-
-**Sources, in this order; the result is their union, at most
-`ZSE_AWS_RECOMMEND_MAX` (3) profiles:**
-
-1. **Local rules** in `~/.config/zse/aws-rules` (not in the repo: account
-   names are internal). One rule per line, `KIND PATTERN PROFILE[,PROFILE…]`:
-   - `repo OWNER/REPO` — the session's repo;
-   - `team KEY` — the ticket's team key (`KEY-123`);
-   - `path GLOB` — a changed file of the PR (review sessions).
-
-   Patterns are globs, case-insensitive; `#` starts a comment.
-2. **Account names in the text:** the ticket title, the PR title, body and
-   branch name. A word that equals the account part of a read
-   profile (`<account>.core-admin-read`) counts; matching is whole-word and
-   case-insensitive, and words shorter than 4 characters do not count.
-
-No source matches: no proposal; the session starts without profiles (row 64).
-
-**How it is applied.**
-
-- **Foreground start in a terminal** (`zse …` from outside Zellij): one line
-  before the start, `AWS: a.core-admin-read, b.core-admin-read (repo rule,
-  ticket text) — [Y]es / [n]o / [e]dit`. Enter accepts. `n` starts without
-  profiles (the registry keeps the empty value). `e` opens the list in the
-  line editor.
-- **Background start, picker, review picker:** no question. The proposal is
-  applied, the start message shows it with the reason, and
-  `zse aws NAME none` or `zse aws NAME PROFILE…` changes it. Read profiles only
-  give read access through the MCP, so a wrong proposal costs one 1Password
-  prompt, not a risk.
-- The registry stores the reason (`aws_reason=repo rule, ticket text`), and
-  the picker preview shows it.
-- Rules run locally and fast, with no extra API call: a review session's
-  `gh pr view` (for the title and hint) also returns the body, branch and
-  changed files in the same call; a ticket session uses the title that zse
-  reads for the hint (not with `-t`). For other sessions (a plain `zse NAME`)
-  only the `repo` rules apply, from the start directory's `origin` remote.
-
-**Outside this repo.** `/ticket-start` (taktile-skills) can call
-`zse aws "$ZELLIJ_SESSION_NAME" PROFILE…` when the ticket names an account
-that zse did not find. It never sets a write profile.
-
-**Tests.** With a fake `~/.aws/config`, a fake rules file and fake ticket and
-PR data: each source alone, the union and its limit, a write profile in a rule
-maps to its read sibling, short and partial words do not match, the restart
-path keeps the registry value, `n` records the decision, background start
-applies without a question.
-
 ## Git Identity Isolation
 
 - **Default identity** (Julius Blank / dev@juliusblank.de) comes from `home/common.nix`
@@ -931,7 +953,7 @@ orphaned deps.
 ## Claude Configuration
 
 - `CLAUDE.md` at the repo root: conventions, nix style guide, commit style, and repo-specific instructions for Claude Code sessions
-- Claude Code settings committed to the repo so every session on any machine starts with the same context
+- Claude Code **user** settings (plugins, marketplaces, sandbox) are declared in `hosts/concinnity/home.nix` and deep-merged into `~/.claude/settings.json` at activation (row 28, row 33). The repo itself holds only project skills (`.claude/skills/`, for example `explore`); there is no committed `.claude/settings.json`
 - **Cursor:** `.cursor/rules/nix-configs.mdc` (`alwaysApply: true`) instructs agents to read `docs/SPEC.md` and follow `CLAUDE.md` so editor-based sessions match the same rules without duplicating long policy
 - Goal: eliminate the manual onboarding that happens at the start of each session
 - Conventions enforced via `CLAUDE.md`: spec-first workflow, conventional commits, always format after nix edits, safety rules around deployment
