@@ -52,6 +52,7 @@ in
     ../../home/darwin.nix
     ../../home/modules/granted.nix
     ../../home/modules/aws-mcp.nix
+    ../../home/modules/finicky.nix
   ];
 
   home = {
@@ -393,6 +394,8 @@ in
     # One-time: write ~/.config/aws-mcp/credential-process and register the
     # server with `claude mcp add` (docs/usage/aws-mcp.md).
     awsMcp.enable = true;
+    # AWS links → Firefox (a container per profile), the rest → Dia (#59).
+    finicky.enable = true;
 
     # Granted config (Firefox browser, usage tips, etc.) — grassume uses granted.
     granted = {

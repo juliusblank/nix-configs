@@ -63,6 +63,32 @@ only, to that account first.
    shows `aws-mcp` as connected; the first call may ask for a YubiKey touch
    (ykman notification).
 
+## AWS links in Firefox (Finicky)
+
+Finicky is the default browser and routes each link
+(`home/modules/finicky.nix`):
+
+- AWS hosts (`*.aws.amazon.com`, `*.aws`, `*.amazonaws.com`, `*.awsapps.com`,
+  `*.aws.dev`) → Firefox;
+- a link that names a role → the Firefox container of the profile with that
+  role: the role-switch page (`signin.aws.amazon.com/switchrole?account=…&roleName=…`)
+  and the access portal's console link (`…awsapps.com/start/#/console?account_id=…&role_name=…`);
+- a console deep link names no role: Firefox, no container (the active
+  container or the container picker decides);
+- everything else → Dia.
+
+`login <profile>` opens its own container directly and does not go through
+Finicky.
+
+`~/.finicky.js` is generated (not a store link): `finicky-config` writes it
+from a template and a role → profile map of `~/.aws/config` at each
+activation. It does not overwrite a `~/.finicky.js` it did not write.
+
+**One-time:** after the first deploy, open Finicky once and make it the
+default browser (macOS asks to confirm).
+
+**After `~/.aws/config` changes** (new accounts): run `finicky-config`.
+
 ## Troubleshooting
 
 - `aws-mcp-config: … credential-process is missing`: step 1.
@@ -70,3 +96,6 @@ only, to that account first.
   regenerates; reconnect with `/mcp`.
 - The proxy reads its profile list at start: after a change of the session's
   profiles, reconnect with `/mcp`.
+- A role link opens Firefox without a container: the role is not in
+  `~/.aws/config` (run `finicky-config` after it changes), or Firefox lacks the
+  container of that name (the open-url-in-container add-on asks to create it).

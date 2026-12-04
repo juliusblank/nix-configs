@@ -104,6 +104,9 @@
     # casks here are additive for tools IRU does not provide.
     casks = [
       "aerospace"
+      # Default browser that routes links (home/modules/finicky.nix, #59). macOS
+      # asks once to make it the default: a manual step.
+      "finicky"
       "ghostty"
     ];
   };
