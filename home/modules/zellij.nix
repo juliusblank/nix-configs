@@ -588,7 +588,7 @@ let
     Compact bar inline in a layout's own pane tree: one row with the session
     name, the tabs (active one highlighted) and the current mode. Replaces
     the two-row `status-bar`, which shows key hints but no tabs — so the
-    `project` layout's `master` / `agents` tabs were invisible. Layouts
+    `project` layout's `project` / `agents` tabs were invisible. Layouts
     without explicit `tab {}` blocks declare it directly;
     `default_tab_template` only fires for layouts with tabs.
   */
@@ -767,13 +767,13 @@ let
   '';
 
   /**
-    `zse-agents` — the agents pane of the `project` master tab. Redraws the
+    `zse-agents` — the agents pane of the `project` layout's `project` tab. Redraws the
     Claude sessions started under the pane's directory (the repo root, so
     ticket worktrees at `.claude/worktrees/<id>` are included) every
     `$ZSE_AGENTS_INTERVAL` seconds (default 5): state, name, kind, age,
     worktree. Source is `claude agents --json --cwd`, the only stable
     interface for agent status; `state` / `waitingFor` are shown when the
-    JSON has them, else `status`. The master's own session is left out.
+    JSON has them, else `status`. The project session itself is left out.
     `q` quits; the command pane then waits for Enter to restart it.
   */
   zseAgents = pkgs.writeShellScriptBin "zse-agents" ''
@@ -813,7 +813,7 @@ let
   '';
 
   /**
-    Right-hand column shared by `code`, `project.master` and `ticket`:
+    Right-hand column shared by `code`, `project.project` and `ticket`:
     shell on top, the `zse-git` pane below. In `project` the bottom row
     splits into git (left) and `zse-agents` (right).
   */
@@ -849,7 +849,7 @@ let
 
   /**
     Three-pane body — claude on the left, shellTigColumn on the right —
-    the shape shared by `code`, `project.master` and `ticket`. `claudePane`
+    the shape shared by `code`, `project.project` and `ticket`. `claudePane`
     is the full pane node for the Claude command (different per layout);
     `useCase` toggles the shell-pane welcome.
   */
@@ -892,7 +892,7 @@ let
     with that ID exists, resume it; otherwise start a fresh conversation
     under that ID. `claude --continue` is not used: it resumes the most
     recent conversation in the directory, so two zse sessions in the same
-    repo (e.g. a `code` session and a new `project` master) would share one
+    repo (e.g. a `code` session and a new `project` session) would share one
     conversation. `--resume <id>` also works when the conversation's cwd is
     a worktree (ticket), because the lookup is by ID.
 
@@ -984,7 +984,7 @@ let
     for zse's own scripts and, for the use cases the delivery plugins know
     (`project`, `ticket`, `review`, `review-doc`), `DELIVERY_SESSION=<useCase>`:
     the plugins' SessionStart hooks key off it (the `project` hook injects the
-    master-session ground rules). It runs `zse-claude` with
+    project-session ground rules). It runs `zse-claude` with
     `args` (already KDL-string-escaped). One shell wraps the exec so
     `$ZELLIJ_SESSION_NAME`, which Zellij sets per pane at session creation,
     interpolates at pane start — ticket / review sessions share one layout
@@ -1055,10 +1055,10 @@ in
   # Use-case layouts (see docs/usage/zellij.md for the long form):
   #
   #   code     — default. claude (own conversation) · shell · tig status · compact bar.
-  #   project  — tabs: master (code shape, own conversation; git row split
+  #   project  — tabs: project (code shape, own conversation; git row split
   #              with the `zse-agents` status pane) + full-screen
   #              `claude agents --cwd <repo>`. Status via
-  #              `default_tab_template`. Master shell shows a one-time
+  #              `default_tab_template`. Project shell shows a one-time
   #              `/tktl-eng-delivery:project-start` welcome banner.
   #   ticket   — `claude --worktree <ID>` · shell · tig. Session name
   #              `tkt-<ID>-<hint>`; worktree `.claude/worktrees/<ID>` from
@@ -1197,14 +1197,14 @@ in
       '';
 
       # Project uses `default_tab_template` so the compact bar renders in both
-      # tabs. `focus=true` on master makes it the default on session open.
+      # tabs. `focus=true` on the project tab makes it the default on session open.
       ".config/zellij/layouts/project.kdl".text = ''
         layout {
             default_tab_template {
                 children
                 ${barPane}
             }
-            tab name="master" focus=true {
+            tab name="project" focus=true {
                 ${threePaneBody "project" projectClaudePane}
             }
             tab name="agents" {
