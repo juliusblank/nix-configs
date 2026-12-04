@@ -100,6 +100,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 60 | zse: request errors you can read; a log | Done — a failed request source keeps the reason (`timeout`, `rate limit`, `auth`, `network`, else the first line of stderr) in `<source>.error` and shows it in the status line (`team ✗ failed 10:23 (rate limit)`); stderr goes to a log instead of `/dev/null`. One log for zse and its background jobs, `~/.local/state/zse/zse.log` (`ZSE_LOG`, mode 600, levels by `ZSE_LOG_LEVEL`, one old file at 1 MB): every CLI message, each search with rows and time or the reason and stderr, failed PR-detail and shift lookups. `zse log [-f] [-n N]` and `Ctrl-L` in the picker show it. No search while a source's result is younger than 20 s (`ZSE_REQ_MIN_AGE`); after a rate limit one retry when the limit resets (within 120 s) |
 | 61 | zse: review a PR by URL; weekly check of the picker rules | Done — in the picker, a pasted PR URL + Enter starts its review even when the requests view does not list it. zse records the PR and its GitHub data at that time (author, draft, review requests, assignees, labels, dates; which sources listed it) in `~/.local/state/zse/manual-reviews.jsonl`. `zse manual-report [--all]` gives per PR the rule that most likely left it out. Once a week (7 days after the last check) the requests view shows a `weekly: N PRs …` row; Enter writes the report, marks the check as done and opens a code session in nix-configs whose first prompt (registry key `prompt`, sent by `zse-claude --first-prompt`) asks Claude to propose rule changes and wait for a go-ahead. No launchd job: the picker computes the due check itself, so a laptop that sleeps on the day misses nothing |
 | 62 | Diagrams in Claude Code: headless Chrome and node | Done — `google-chrome` and `nodejs_22` in the concinnity `home.packages`, `CHROME_PATH` (zsh session variable) set to the Nix store Chrome binary. Reason: the `tktl-eng-render-diagram` skill (SVG / HTML → PNG for PRs, Slack, Notion) needs a Chromium and node 22+; neither was on the machine, so a review session could not render a diagram. nixpkgs `chromium` is Linux-only; `google-chrome` builds for aarch64-darwin (unfree is allowed). Tested: the skill's `render-diagram.sh` renders a PNG inside the Claude Code sandbox, so no sandbox exclusion is needed (unlike draw.io, row 33). Side effect: `node` is on the global PATH, so the `tktl-eng-frontend` hooks would work again; the plugin stays `false` (row 43) until it is turned on. |
+| 63 | AWS credentials only in shell panes; `assume` switches the profile in place (concinnity) | Planned — `zse -a` no longer runs Zellij inside `aws-vault exec`: zse only records the profiles in the registry, and the Claude pane starts with every `AWS_*` variable unset (Claude reaches AWS only through the read-only AWS MCP, row 59). `assume <profile>` exports the credentials into the current shell (`aws-vault export --format=export-env`, no subshell), so a second `assume` switches the profile and the nesting error (`running in an existing aws-vault subshell`) goes away; `unassume` clears them. **Caveat:** exported credentials do not renew (unlike `aws-vault exec`); they stop working at expiry (8 h, 2 h for on-call write), the prompt shows the expiry, and you run `assume` again. Open: whether shell panes of a session with a write profile run `assume` on their first prompt. Spec in *AWS credentials only in shell panes* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -715,6 +716,47 @@ Finicky does not guess a container.
 **Docs.** `docs/usage/` gets an AWS MCP page; README lists Finicky.
 
 **Out of scope.** Write access through the MCP; serenity; the other MCP servers.
+
+### AWS credentials only in shell panes (roadmap #63)
+
+Concinnity only. Today `zse -a <profile>` runs the whole Zellij session inside
+`aws-vault exec`. Every pane inherits the credentials and `AWS_VAULT`, so:
+
+- the Claude pane holds **write** credentials in its environment, although write
+  access stays with a person (row 59; only the sandbox's network rules stop the
+  `aws` CLI);
+- `assume` in a pane fails (`running in an existing aws-vault subshell`), and
+  `exit` closes the pane, not the aws-vault process, which is Zellij's parent.
+
+**Change.**
+
+- `zse -a` starts Zellij without `aws-vault`. The registry keeps the write
+  profile (for the person) and the read profiles (for the AWS MCP, row 59).
+  The YubiKey is no longer needed at start, so `-a` sessions can also start in
+  the background and in `restore`.
+- The Claude pane (`zse-claude`) unsets `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_VAULT` and
+  the expiry variables before it starts Claude Code.
+- `assume <profile>` runs `aws-vault export --format=export-env <profile>` and
+  evaluates the result in the current shell (with `ykman` on the PATH, 8 h or
+  2 h for on-call write as today). A second `assume` replaces the profile.
+  `assume <profile> -- CMD` keeps the old form (`aws-vault exec`, renewing).
+  `unassume` unsets the variables. `login` stays as it is.
+- The prompt shows the active profile and the expiry (Starship `aws` module).
+
+**Caveat (clarification).** `aws-vault exec` runs a local credential server
+and renews the role credentials while the subshell runs. Exported variables are
+a fixed copy: at `AWS_SESSION_EXPIRATION` every AWS call in that shell fails
+with an expired-token error, and nothing renews them. Run `assume <profile>`
+again; while the MFA session in 1Password is valid, no YubiKey touch is needed.
+For long jobs use `assume <profile> -- CMD`. The credentials also stay in the
+shell's environment and in every process started from it until `unassume`
+or the shell ends.
+
+**Open.** Whether shell panes of a session with a write profile run
+`assume <write profile>` on their first prompt (one YubiKey touch for the
+first pane, none for the next ones while the MFA session is valid), or only on
+request.
 
 ## Git Identity Isolation
 
