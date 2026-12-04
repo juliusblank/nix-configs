@@ -11,6 +11,11 @@ every request with SigV4 from local credentials (roadmap #59 in
   profiles. Each `run_script`, `get_presigned_url` and `get_tasks` call can
   name `aws_profile`; without it, the first profile is used. A profile that is
   not in the list is refused.
+- **Only in sessions with profiles.** Every Claude session starts `aws-mcp`,
+  and each proxy asks 1Password once for credentials. Without a session
+  profile, `aws-mcp` therefore starts no proxy: it runs `aws-mcp-idle`, an MCP
+  server with no tools whose instructions tell Claude to ask for
+  `zse aws NAME PROFILE` and a reconnect in `/mcp`.
 
 ## Commands
 
@@ -92,6 +97,8 @@ default browser (macOS asks to confirm).
 
 ## Troubleshooting
 
+- `aws-mcp` in `/mcp` has no tools: the session has no AWS profile. Run
+  `zse aws NAME PROFILE` and reconnect.
 - `aws-mcp-config: … credential-item is missing`: write the item file (Setup).
 - `aws-mcp-config: no mfa_serial …`: `~/.aws/config` has no `mfa_serial` in a read profile; write `credential-process` instead.
 - A new account is missing: `~/.aws/config` changed, so the next start
