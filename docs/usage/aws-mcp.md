@@ -38,30 +38,31 @@ only, to that account first.
   `aws_profile` on every call, take the account from the ticket, the PR or the
   list, and ask when it is not clear.
 
-## One-time setup
+## Setup
 
-1. **Credential process (local, not in the repo).** One line, the base
-   profile's `credential_process`. It must return MFA session credentials
-   without a prompt:
+- **Registration (the deploy does it):** each activation checks the
+  user-scope `aws-mcp` entry in `~/.claude.json` and, when it is missing or
+  different (for example the old OAuth HTTP entry), runs `claude mcp remove` /
+  `claude mcp add aws-mcp --scope user -- /etc/profiles/per-user/$USER/bin/aws-mcp`.
+  `custom.awsMcp.register = false` turns it off.
+- **Credentials (one-time, local, not in the repo):** one line, the 1Password
+  item with the IAM user's keys:
 
-   ```bash
-   mkdir -p ~/.config/aws-mcp
-   printf '%s\n' 'op-credential-process op://<vault>/<item> <mfa ARN>' >~/.config/aws-mcp/credential-process
-   ```
+  ```bash
+  mkdir -p ~/.config/aws-mcp
+  printf '%s\n' 'op://<vault>/<item>' >~/.config/aws-mcp/credential-item
+  ```
 
-   Use the same 1Password item and MFA ARN as the base profile in
-   *Granted + YubiKey setup* (`docs/SPEC.md`).
+  `aws-mcp-config` builds the base profile's line from it and the first
+  `mfa_serial` of a `*.core-admin-read` profile in `~/.aws/config`:
+  `op-credential-process <item> <mfa ARN>`. Use the same item as the base
+  profile in *Granted + YubiKey setup* (`docs/SPEC.md`).
+- **Override:** a one-line `~/.config/aws-mcp/credential-process` (the full
+  `credential_process`) wins over the item file.
 
-2. **Register the server** (user scope; replaces the OAuth entry):
-
-   ```bash
-   claude mcp remove aws-mcp --scope user
-   claude mcp add aws-mcp --scope user -- aws-mcp
-   ```
-
-3. **Check.** `aws-mcp --print` lists the profiles. In Claude Code, `/mcp`
-   shows `aws-mcp` as connected; the first call may ask for a YubiKey touch
-   (ykman notification).
+**Check.** `aws-mcp --print` lists the profiles. In Claude Code, `/mcp`
+shows `aws-mcp` as connected; the first call may ask for a YubiKey touch
+(ykman notification). Restart running Claude sessions after the deploy.
 
 ## AWS links in Firefox (Finicky)
 
@@ -91,7 +92,8 @@ default browser (macOS asks to confirm).
 
 ## Troubleshooting
 
-- `aws-mcp-config: … credential-process is missing`: step 1.
+- `aws-mcp-config: … credential-item is missing`: write the item file (Setup).
+- `aws-mcp-config: no mfa_serial …`: `~/.aws/config` has no `mfa_serial` in a read profile; write `credential-process` instead.
 - A new account is missing: `~/.aws/config` changed, so the next start
   regenerates; reconnect with `/mcp`.
 - The proxy reads its profile list at start: after a change of the session's

@@ -31,11 +31,32 @@ let
       src=''${1:-$HOME/.aws/config}
       out=''${2:-''${XDG_CONFIG_HOME:-$HOME/.config}/aws-mcp/config}
       cpf=''${AWS_MCP_CREDENTIAL_PROCESS_FILE:-''${XDG_CONFIG_HOME:-$HOME/.config}/aws-mcp/credential-process}
-      if [[ ! -s $cpf ]]; then
-        echo "aws-mcp-config: $cpf is missing: one line, the base profile's credential_process (see docs/usage/aws-mcp.md)" >&2
+      itf=''${AWS_MCP_CREDENTIAL_ITEM_FILE:-''${XDG_CONFIG_HOME:-$HOME/.config}/aws-mcp/credential-item}
+      item=""
+      [[ -s $itf ]] && item=$(head -n 1 "$itf")
+      if [[ -s $cpf ]]; then
+        # A full credential_process line wins over the item file.
+        cp=$(head -n 1 "$cpf")
+      elif [[ -n $item ]]; then
+        if [[ ! $item =~ ^op://[^/[:space:]]+/[^/[:space:]]+$ ]]; then
+          echo "aws-mcp-config: $itf must hold one op://<vault>/<item> reference" >&2
+          exit 1
+        fi
+        # The MFA device from SOURCE: the first active mfa_serial of a
+        # *.<suffix> profile (all read profiles chain from the same user).
+        mfa=$(awk -v suffix=${lib.escapeShellArg ".${cfg.profileSuffix}"} '
+          /^[[:space:]]*\[/ { n = $0; sub(/^[[:space:]]*\[profile[[:space:]]+/, "", n); sub(/\].*$/, "", n); r = (substr(n, length(n) - length(suffix) + 1) == suffix); next }
+          r && /^[[:space:]]*mfa_serial[[:space:]]*=/ { v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v); print v; exit }
+        ' "$src")
+        if [[ -z $mfa ]]; then
+          echo "aws-mcp-config: no mfa_serial in a *.${cfg.profileSuffix} profile of $src" >&2
+          exit 1
+        fi
+        cp="op-credential-process $item $mfa"
+      else
+        echo "aws-mcp-config: $itf is missing: one line, op://<vault>/<item> of the IAM user's keys (see docs/usage/aws-mcp.md)" >&2
         exit 1
       fi
-      cp=$(head -n 1 "$cpf")
       mkdir -p "$(dirname "$out")"
       tmp=$(mktemp "$out.XXXXXX")
       {
@@ -138,6 +159,11 @@ in
       default = "1.8.0";
       description = "Pinned mcp-proxy-for-aws version (1.6 or later for several profiles).";
     };
+    register = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Register the stdio server as the user-scope `aws-mcp` MCP server of Claude Code at each activation (replaces a different entry).";
+    };
     profileSuffix = lib.mkOption {
       type = lib.types.str;
       default = "core-admin-read";
@@ -150,5 +176,19 @@ in
       awsMcp
       awsMcpConfig
     ];
+    # The user-scope MCP entry lives in ~/.claude.json, which Claude Code
+    # rewrites at runtime: set it with the CLI, only when it differs.
+    home.activation.awsMcpRegister = lib.mkIf cfg.register (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        want=/etc/profiles/per-user/$USER/bin/aws-mcp
+        have=$(${pkgs.jq}/bin/jq -r '.mcpServers["aws-mcp"] | if . == null then "" else "\(.type // "stdio") \(.command // .url // "")" end' "$HOME/.claude.json" 2>/dev/null || true)
+        if [[ $have != "stdio $want" ]]; then
+          claude=${pkgs.claude-code}/bin/claude
+          [[ -n $have ]] && run $claude mcp remove aws-mcp --scope user </dev/null >/dev/null 2>&1
+          run $claude mcp add aws-mcp --scope user -- "$want" </dev/null >/dev/null 2>&1 \
+            || echo "aws-mcp: claude mcp add failed; run: claude mcp add aws-mcp --scope user -- $want" >&2
+        fi
+      ''
+    );
   };
 }
