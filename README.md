@@ -2,6 +2,9 @@
 
 Multi-system nix configuration for macOS and NixOS hosts.
 
+**Spec and roadmap:** [`docs/SPEC.md`](docs/SPEC.md) — what this repo manages, the
+decisions behind it, and the [roadmap](docs/SPEC.md#roadmap) with the status of each item.
+
 ## Hosts
 
 | Host            | OS    | Purpose        | Status                   |
