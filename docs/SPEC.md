@@ -102,7 +102,7 @@ The roadmap is the single prioritized backlog for this repo. It is reviewed peri
 | 62 | Diagrams in Claude Code: headless Chrome and node | Done — `google-chrome` and `nodejs_22` in the concinnity `home.packages`, `CHROME_PATH` (zsh session variable) set to the Nix store Chrome binary. Reason: the `tktl-eng-render-diagram` skill (SVG / HTML → PNG for PRs, Slack, Notion) needs a Chromium and node 22+; neither was on the machine, so a review session could not render a diagram. nixpkgs `chromium` is Linux-only; `google-chrome` builds for aarch64-darwin (unfree is allowed). Tested: the skill's `render-diagram.sh` renders a PNG inside the Claude Code sandbox, so no sandbox exclusion is needed (unlike draw.io, row 33). Side effect: `node` is on the global PATH, so the `tktl-eng-frontend` hooks would work again; the plugin stays `false` (row 43) until it is turned on. |
 | 63 | AWS credentials only in shell panes; `assume` switches the profile in place (concinnity) | Done — `zse -a` no longer runs Zellij inside `aws-vault exec`: zse only records the profiles in the registry, and `zse` clears the starting shell's `AWS_*` credentials, `AWS_VAULT` and `AWS_PROFILE` for every pane, and `zse-claude` clears them again (Claude reaches AWS only through the read-only AWS MCP, row 59). `assume <profile>` exports the credentials into the current shell (`aws-vault export --format=export-env`, no subshell), so a second `assume` switches the profile and the nesting error (`running in an existing aws-vault subshell`) goes away; `unassume` clears them. **Caveat:** exported credentials do not renew (unlike `aws-vault exec`); they stop working at expiry (8 h, 2 h for on-call write), the prompt shows the expiry, and you run `assume` again. Decided: no automatic `assume` of a write profile; a shell pane gets credentials only when the person runs `assume`. Spec in *AWS credentials only in shell panes* below. |
 | 64 | AWS MCP: a proxy only in sessions with AWS profiles (concinnity) | Done — each Claude session starts its own `aws-mcp`, and each proxy runs `op-credential-process`, so one restart of all sessions asked 1Password once per session (each proxy is a new process tree without a terminal). Now `aws-mcp` starts the proxy only when the session has profiles (the zse registry's `aws_profile`, `ZSE_AWS_PROFILES`, or `AWS_PROFILE`); otherwise it runs `aws-mcp-idle`, a stdio MCP server with no tools whose instructions tell the model to ask for `zse aws NAME PROFILE` and a reconnect in `/mcp`. Considered and rejected: one shared proxy for all sessions (`mcp-proxy-for-aws` speaks only stdio; a bridge to a local HTTP port would give any local process AWS read access without a prompt and lose the session's default profile); caching the MFA session in the Keychain (those credentials can also assume write roles). See `docs/usage/aws-mcp.md`. |
-| 65 | zse: recommend AWS read profiles for a new session (concinnity) | Planned — today zse never looks up profiles: they come only from `-a`, the registry or `zse aws`. For a new session without `-a`, zse proposes **read** profiles from local rules (repo, ticket team, PR paths) and from account names in the ticket or PR text; never a write profile. Foreground: a one-key question; background and picker: the proposal is applied and shown, `zse aws NAME none` clears it. Spec in *zse: AWS profile recommendation* below. |
+| 65 | zse: recommend AWS read profiles for a new session (concinnity) | Done — today zse never looks up profiles: they come only from `-a`, the registry or `zse aws`. For a new session without `-a`, zse proposes **read** profiles from local rules (repo, ticket team, PR paths) and from account names in the ticket or PR text; never a write profile. Foreground: a one-key question; background and picker: the proposal is applied and shown, `zse aws NAME none` clears it. Spec in *zse: AWS profile recommendation* below. |
 
 ### zse sessions: names, activity, picker, colours (roadmap #42)
 
@@ -774,8 +774,8 @@ without profiles has no AWS tools, so a good default matters more.
 **When.** Once, when zse creates a session that has no registry entry and no
 `-a`: `zse NAME`, `zse -l ticket|review|code …`, the picker and the review
 picker. Not when a session starts again (`restore`, `restart`, resume): the
-registry value stays, also an empty one the person chose (`zse aws NAME
-none` writes `aws_profile=` and a `aws_decided=1` marker).
+registry value stays, also an empty one (`zse aws NAME none`). A session
+removed with `zse kill` and started again is new.
 
 **What.** Only `*.core-admin-read` profiles that exist in `~/.aws/config`. A
 rule that names a write profile maps to its read sibling. Write profiles are
@@ -788,10 +788,11 @@ never proposed (row 63: write access only by `assume`, by hand).
    names are internal). One rule per line, `KIND PATTERN PROFILE[,PROFILE…]`:
    - `repo OWNER/REPO` — the session's repo;
    - `team KEY` — the ticket's team key (`KEY-123`);
-   - `path GLOB` — a changed file of the PR (review sessions; the file list
-     from `gh pr view --json files`, which the review data already reads).
-2. **Account names in the text:** the ticket title and description, the PR
-   title, body and branch name. A word that equals the account part of a read
+   - `path GLOB` — a changed file of the PR (review sessions).
+
+   Patterns are globs, case-insensitive; `#` starts a comment.
+2. **Account names in the text:** the ticket title, the PR title, body and
+   branch name. A word that equals the account part of a read
    profile (`<account>.core-admin-read`) counts; matching is whole-word and
    case-insensitive, and words shorter than 4 characters do not count.
 
@@ -802,17 +803,20 @@ No source matches: no proposal; the session starts without profiles (row 64).
 - **Foreground start in a terminal** (`zse …` from outside Zellij): one line
   before the start, `AWS: a.core-admin-read, b.core-admin-read (repo rule,
   ticket text) — [Y]es / [n]o / [e]dit`. Enter accepts. `n` starts without
-  profiles and records the decision. `e` opens the list in the line editor.
+  profiles (the registry keeps the empty value). `e` opens the list in the
+  line editor.
 - **Background start, picker, review picker:** no question. The proposal is
-  applied, the picker row and the start message show it (`aws: a (rule)`), and
+  applied, the start message shows it with the reason, and
   `zse aws NAME none` or `zse aws NAME PROFILE…` changes it. Read profiles only
   give read access through the MCP, so a wrong proposal costs one 1Password
   prompt, not a risk.
 - The registry stores the reason (`aws_reason=repo rule, ticket text`), and
   `zse info NAME` shows it.
-- Rules run locally and fast; the text match uses only data zse already
-  fetched (ticket and PR details of the picker), with no extra API call. When
-  that data is missing (a plain `zse NAME`), only the `repo` rules apply.
+- Rules run locally and fast, with no extra API call: a review session's
+  `gh pr view` (for the title and hint) also returns the body, branch and
+  changed files in the same call; a ticket session uses the title that zse
+  reads for the hint (not with `-t`). For other sessions (a plain `zse NAME`)
+  only the `repo` rules apply, from the start directory's `origin` remote.
 
 **Outside this repo.** `/ticket-start` (taktile-skills) can call
 `zse aws "$ZELLIJ_SESSION_NAME" PROFILE…` when the ticket names an account

@@ -704,6 +704,30 @@ pane credentials:
 - **A shell pane** gets credentials only when you run `assume PROFILE` in it
   (no automatic `assume`, also not for the session's write profile).
 
+**Proposed profiles (#65).** A new session without `-a` gets proposed
+**read** profiles (never a write profile), at most `ZSE_AWS_RECOMMEND_MAX`
+(3):
+
+- from local rules in `~/.config/zse/aws-rules` (not in the repo), one per
+  line, `KIND PATTERN PROFILE[,PROFILE…]`, globs, case-insensitive:
+
+  ```
+  # KIND  PATTERN             PROFILES
+  repo    example-org/infra*  shared.core-admin-read
+  team    PLT                 platform.core-admin-read
+  path    terraform/dev/*     dev.core-admin-read
+  ```
+
+  A rule may name any profile of an account; zse uses the account's
+  `*.core-admin-read` profile.
+- from account names in the ticket title or the PR title, body and branch
+  (whole words, 4 or more characters).
+
+A terminal start outside Zellij asks `[Y]es / [n]o / [e]dit`; the picker and
+starts inside Zellij apply the proposal and say so. The registry keeps the
+reason (`aws_reason`, `zse info`). A session that starts again keeps its
+value; `zse aws NAME …` changes it.
+
 `assume` on concinnity (`hosts/concinnity/home.nix`):
 
 - `assume PROFILE` exports the profile's credentials into the current shell

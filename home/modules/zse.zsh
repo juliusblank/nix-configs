@@ -501,6 +501,82 @@ _z_aws_check() {
   fi
 }
 
+# _z_aws_recommend_r REPO TEAM TEXT [PATH...] — REPLY: the read profiles
+# proposed for a new session (comma-separated), REPLY_WHY: the sources (SPEC
+# row 65). Only *.$ZSE_AWS_READ_SUFFIX profiles of ~/.aws/config; a rule that
+# names another profile of an account maps to the account's read profile.
+# Sources, as a union of at most ZSE_AWS_RECOMMEND_MAX (3): the local rules
+# file (`repo OWNER/REPO`, `team KEY`, `path GLOB`, then profiles; patterns
+# are globs, case-insensitive), then account names as whole words in TEXT
+# (4 or more characters).
+_z_aws_recommend_r() {
+  emulate -L zsh
+  setopt extended_glob
+  local repo=${1:l} team=${2:l} text=$3
+  shift 3
+  local -a paths=("$@")
+  local cfg=${ZSE_AWS_CONFIG:-$HOME/.aws/config}
+  local rules=${ZSE_AWS_RULES:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/aws-rules}
+  local -i max=${ZSE_AWS_RECOMMEND_MAX:-3}
+  REPLY="" REPLY_WHY=""
+  [[ -r $cfg ]] || return 0
+  local -A acct   # account (lower case) -> read profile
+  local p q
+  for p in ${(f)"$(sed -n "s/^\[profile \(.*\.$ZSE_AWS_READ_SUFFIX\)\]\$/\1/p" "$cfg")"}; do
+    acct[${${p%.$ZSE_AWS_READ_SUFFIX}:l}]=$p
+  done
+  ((${#acct})) || return 0
+  local -aU out why
+  if [[ -r $rules ]]; then
+    local kind pat profs rest hit w
+    while read -r kind pat profs rest; do
+      [[ -z $kind || $kind == \#* || -z $profs ]] && continue
+      hit="" w=""
+      case $kind in
+        repo) [[ -n $repo && $repo == (#i)${~pat} ]] && hit=1 w="repo rule" ;;
+        team) [[ -n $team && $team == (#i)${~pat} ]] && hit=1 w="team rule" ;;
+        path)
+          for q in $paths; do
+            [[ $q == (#i)${~pat} ]] && { hit=1 w="path rule"; break; }
+          done ;;
+      esac
+      [[ -n $hit ]] || continue
+      for q in ${(s:,:)profs}; do
+        q=${acct[${${q%.*}:l}]:-${acct[${q:l}]:-}}
+        [[ -n $q ]] && { out+=($q); why+=($w); }
+      done
+    done <"$rules"
+  fi
+  local word
+  for word in ${(s: :)${(L)text//[^A-Za-z0-9_-]/ }}; do
+    ((${#word} >= 4)) || continue
+    q=${acct[$word]:-}
+    [[ -n $q ]] && { out+=($q); why+=("ticket/PR text"); }
+  done
+  REPLY=${(j:,:)out[1,max]}
+  REPLY_WHY=${(j:, :)why}
+}
+
+# _z_aws_propose_r NAME LIST WHY — REPLY: the profiles to start NAME with.
+# In a terminal outside Zellij (and not from the picker: ZSE_AWS_ASK=0) one
+# question; otherwise LIST as it is.
+_z_aws_propose_r() {
+  emulate -L zsh
+  local name=$1 list=$2 why=$3 ans
+  REPLY=$list
+  [[ -t 0 && -t 2 && -z ${ZELLIJ:-} && ${ZSE_AWS_ASK:-1} != 0 ]] || return 0
+  print -u2 -rn -- "zse: AWS for '$name': ${list//,/, } ($why) — [Y]es / [n]o / [e]dit: "
+  read -r ans </dev/tty || ans=""
+  case ${ans:l} in
+    n|no) REPLY="" ;;
+    e|edit)
+      local edited=$list
+      vared -p "profiles: " edited </dev/tty
+      _z_aws_norm_r "$edited"
+      REPLY=$REPLY ;;
+  esac
+}
+
 # zse aws [NAME [PROFILE...]] — show or set the AWS profiles of a session.
 # The AWS MCP reads them when it starts: in the session, run `/mcp` and
 # reconnect aws-mcp.
@@ -1954,7 +2030,7 @@ _z_pick_preview() {
   print -r -- "$n"
   print
   if [[ -r $f ]]; then
-    grep -E '^(use_case|dir|title|url|ticket|pr|wt|hint|aws_profile|created|last_started)=' "$f" | sed 's/=/: /'
+    grep -E '^(use_case|dir|title|url|ticket|pr|wt|hint|aws_profile|aws_reason|created|last_started)=' "$f" | sed 's/=/: /'
     local root wt
     root=$(git -C "$(_z_reg_get "$n" dir)" rev-parse --show-toplevel 2>/dev/null)
     wt=$(_z_worktree_name "$n")
@@ -3066,7 +3142,7 @@ _zse_pick() {
     _z_manual_add "$key"
   fi
   if [[ $key == https://* ]]; then
-    zse -l review "$key"
+    ZSE_AWS_ASK=0 zse -l review "$key"
   else
     _zse_switch "$key"
   fi
@@ -3110,6 +3186,9 @@ usage:
              hint only, the MCP uses its read sibling. No pane gets AWS
              credentials at start: run `assume PROFILE` in a shell pane
              (switch with another `assume`, drop with `unassume`).
+             Without -a, a new session gets proposed read profiles from
+             ~/.config/zse/aws-rules (repo / team / path rules) and account
+             names in the ticket or PR text; a terminal start asks first.
              `zse aws NAME PROFILE...` changes the list; in the session,
              `/mcp` reconnect applies it.
   ID         a Claude session ID (/status). It must have run in the session's
@@ -3215,7 +3294,8 @@ _zse_start() {
   local uc=${use_case_opt:-${ZSE_LAYOUT:-code}}
   local has_hint=${+opts[-t]} hint_opt=${opts[-t]:-}
 
-  local review_cwd="" url="" existing="" title="" hint=""
+  local review_cwd="" url="" existing="" title="" hint="" aws_text=""
+  local -a aws_paths
   local -A meta # name keys of a new session
 
   if [[ $name != http(s|)://* ]] && existing=$(_z_resolve "$name"); then
@@ -3256,7 +3336,13 @@ _zse_start() {
         return 1
       fi
       if [[ $uc == review ]]; then
-        title=$(gh pr view "$pr" -R "$owner/$repo" --json title -q .title 2>/dev/null)
+        # One call: the title (hint) and, for the AWS proposal (#65), the
+        # branch, body and changed files.
+        local -a prv
+        prv=("${(@f)$(gh pr view "$pr" -R "$owner/$repo" --json title,body,headRefName,files \
+          -q '.title, (.headRefName + " " + ((.body // "") | gsub("\\s+"; " "))), (.files[].path)' 2>/dev/null)}")
+        title=${prv[1]:-}
+        aws_text="${prv[2]:-}" aws_paths=(${prv[3,-1]})
         if ((has_hint)); then
           hint=$(_z_hint_clean "$hint_opt")
         else
@@ -3351,6 +3437,28 @@ _zse_start() {
   if [[ ! -d $dir ]]; then
     _z_err "start directory $dir of '$name' no longer exists. Run 'zse kill $name', then start it again."
     return 1
+  fi
+
+  # A new session without -a: propose read profiles (#65). A registered
+  # session keeps its value, also an empty one.
+  if [[ -z $reg_uc && -z ${opts[-a]:-} ]]; then
+    local aws_repo="" origin
+    if [[ -n ${meta[owner]:-} ]]; then
+      aws_repo="${meta[owner]}/${meta[repo]}"
+    elif origin=$(git -C "$dir" remote get-url origin 2>/dev/null) \
+      && [[ $origin =~ '[:/]([^/:]+)/([^/]+)$' ]]; then
+      aws_repo="$match[1]/${match[2]%.git}"
+    fi
+    _z_aws_recommend_r "$aws_repo" "${${meta[ticket]:-}%%-*}" "${title} ${aws_text}" $aws_paths
+    if [[ -n $REPLY ]]; then
+      local why=$REPLY_WHY
+      _z_aws_propose_r "$name" "$REPLY" "$why"
+      aws=$REPLY
+      if [[ -n $aws ]]; then
+        _z_info "AWS for '$name': ${aws//,/, } ($why). Change it: zse aws $name PROFILE... | none"
+        meta[aws_reason]=$why
+      fi
+    fi
   fi
 
   # Ticket / explore / review: create or reuse the worktree before claude
