@@ -973,15 +973,19 @@ unfunction claude
   check "aws kept"          "$(_z_reg_get aws-s aws_profile)" "a.core-admin-read,b.core-admin-read,c.core-admin-read"
   _zse_aws aws-s none >/dev/null; check "aws cleared" "$(_z_reg_get aws-s aws_profile)" ""
   _zse_aws nope a.x >/dev/null 2>&1; check "aws unknown" "$?" 1
-  # _z_launch: read-only profiles start without assume and export the list.
+  # _z_launch (#63): no profile starts through assume; a write profile starts
+  # inside Zellij too; no pane inherits AWS credentials from the starting shell.
   local calls; calls=$(mktemp)
   assume() { print -r -- "assume $1" >>"$calls"; }
-  _z_bg_start() { print -r -- "bg $1 ${ZSE_AWS_PROFILES:-}" >>"$calls"; }
+  _z_bg_start() { print -r -- "bg $1 ${ZSE_AWS_PROFILES:-} key=${AWS_ACCESS_KEY_ID:-} vault=${AWS_VAULT:-} prof=${AWS_PROFILE:-}" >>"$calls"; }
   _z_attach() { :; }
   local d; d=$(mktemp -d)
-  ZELLIJ=1 _z_launch aws-r code "$d" "a.core-admin-read,b.core-admin-read" >/dev/null 2>&1
-  check "launch read bg"    "$(<"$calls")" "bg aws-r a.core-admin-read b.core-admin-read"
-  ZELLIJ=1 _z_launch aws-w code "$d" "a.core-engineer" >/dev/null 2>&1; check "launch write in zellij" "$?" 1
+  ZELLIJ=1 AWS_ACCESS_KEY_ID=AKIAFAKE AWS_VAULT=x.admin AWS_PROFILE=x.admin \
+    _z_launch aws-r code "$d" "a.core-admin-read,b.core-admin-read" >/dev/null 2>&1
+  check "launch read bg"    "$(<"$calls")" "bg aws-r a.core-admin-read b.core-admin-read key= vault= prof="
+  : >"$calls"
+  ZELLIJ=1 _z_launch aws-w code "$d" "a.core-engineer" >/dev/null 2>&1; check "launch write in zellij" "$?" 0
+  check "launch write no assume" "$(<"$calls")" "bg aws-w a.core-engineer key= vault= prof="
   check "launch reg list"   "$(_z_reg_get aws-r aws_profile)" "a.core-admin-read,b.core-admin-read"
   rm -f "$calls"; rmdir "$d"
   unfunction assume _z_bg_start _z_attach _z_session_state

@@ -912,6 +912,10 @@ let
   zseClaude = pkgs.writeShellScriptBin "zse-claude" ''
     set -euo pipefail
     name=''${ZELLIJ_SESSION_NAME:?zse-claude: run inside a Zellij session}
+    # No AWS credentials for Claude (SPEC row 63): it reaches AWS only through
+    # the read-only AWS MCP, which takes its profiles from the zse registry.
+    unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN \
+      AWS_SESSION_EXPIRATION AWS_CREDENTIAL_EXPIRATION AWS_VAULT AWS_PROFILE AWS_DEFAULT_PROFILE
     base=(--remote-control "$name" --name "$name")
 
     if [[ ''${1:-} != --own ]]; then
