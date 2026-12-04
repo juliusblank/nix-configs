@@ -63,7 +63,7 @@ only, to that account first.
   `aws-mcp-config` builds the base profile's line from it and the first
   `mfa_serial` of a `*.core-admin-read` profile in `~/.aws/config`:
   `op-credential-process <item> <mfa ARN>`. Use the same item as the base
-  profile in *Granted + YubiKey setup* (`docs/SPEC.md`).
+  profile in *AWS auth (concinnity)* (`docs/SPEC.md`).
 - **Override:** a one-line `~/.config/aws-mcp/credential-process` (the full
   `credential_process`) wins over the item file.
 
