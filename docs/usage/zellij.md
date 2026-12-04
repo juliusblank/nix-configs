@@ -121,7 +121,8 @@ same holds for `explore` with `/explore status <slug>`. The tab is renamed to
 `◆ <ID> <hint>`, `✓ <repo> PR #<n> <hint>`, `▲ <slug>`, `✦ <slug>`, `¶ <title>` (the icons of
 `zse pick`). For `ticket` and
 `project`, the user invokes the kickoff command manually from the
-banner's hint.
+banner's hint. A `project` session started with `--join LINK` sends
+`/tktl-eng-delivery:project-join LINK` on its first start instead.
 
 ## Use-case specifics
 
@@ -270,6 +271,7 @@ repo, so the layout does nothing elsewhere (work repos are not affected).
 ```
 zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-r ID] [NAME]
                                             start NAME, or attach if it runs
+zse [-l project] --join LINK [SLUG]         new project session that joins a running project
 zse ls                                      list registered and running sessions
 zse pick                                    pick a session with fzf (Ctrl Space)
 zse color [--all | NAME]                    set Claude's colour in running sessions
@@ -349,6 +351,13 @@ sessions: stop them with `zse stop --all` before you change it, and run
     ticket / explore: the worktree), and no running Claude may have it
     open: quit it first. Example: `cd ~/github/taktile-org/taktile-infra
     && zse -t platform-shifts -r a669660c-… platform-shifts`.
+  - `--join LINK` (new `project` sessions only; implies `-l project`): the
+    session joins a running project of the delivery plugin. Its first prompt
+    is `/tktl-eng-delivery:project-join LINK` (registry key `prompt`; sent on
+    the first start only). LINK is a Linear project link or a slug. Without
+    NAME, the slug comes from the link (`…/project/<slug>-<id>/…`, the ID
+    dropped) or is LINK itself. Example: `cd ~/github/acme/api && zse --join
+    https://linear.app/acme/project/cache-ttl-1a2b3c4d5e6f`.
 - **`zse ls`** — every registered session, in a terminal as a box like
   the `zse restart` panel, at most 88 cells wide. Each row: a state mark
   (`●` running, `○` stopped, `✗` orphan, `?` untracked), the use-case icon,
