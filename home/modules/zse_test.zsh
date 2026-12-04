@@ -973,6 +973,48 @@ unfunction claude
   check "aws kept"          "$(_z_reg_get aws-s aws_profile)" "a.core-admin-read,b.core-admin-read,c.core-admin-read"
   _zse_aws aws-s none >/dev/null; check "aws cleared" "$(_z_reg_get aws-s aws_profile)" ""
   _zse_aws nope a.x >/dev/null 2>&1; check "aws unknown" "$?" 1
+  # _z_aws_recommend_r (#65): rules and text, read profiles only, a limit.
+  local rd; rd=$(mktemp -d)
+  printf '%s\n' '[profile alpha.core-admin-read]' '[profile alpha.core-engineer]' \
+    '[profile bravo.core-admin-read]' '[profile cat.core-admin-read]' \
+    '[profile delta-dev.core-admin-read]' '[profile echo.core-admin-read]' >"$rd/config"
+  printf '%s\n' '# comment' 'repo acme/infra* alpha.core-engineer' 'team PLT bravo.core-admin-read' \
+    'path terraform/echo/* echo.core-admin-read' 'repo acme/other nope.core-admin-read' >"$rd/rules"
+  ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _z_aws_recommend_r "Acme/Infra-Live" "" ""
+  check "rec repo rule→read" "$REPLY|$REPLY_WHY" "alpha.core-admin-read|repo rule"
+  ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _z_aws_recommend_r "" "plt" ""
+  check "rec team rule"      "$REPLY" "bravo.core-admin-read"
+  ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _z_aws_recommend_r "" "" "" "README.md" "terraform/echo/main.tf"
+  check "rec path rule"      "$REPLY" "echo.core-admin-read"
+  ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _z_aws_recommend_r "" "" "Fix Delta-Dev alarms; cat alphabet bravo2"
+  check "rec text words"     "$REPLY|$REPLY_WHY" "delta-dev.core-admin-read|ticket/PR text"
+  ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _z_aws_recommend_r "acme/infra" "PLT" "echo delta-dev" "terraform/echo/x"
+  check "rec union max 3"    "$REPLY" "alpha.core-admin-read,bravo.core-admin-read,echo.core-admin-read"
+  ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/none _z_aws_recommend_r "acme/infra" "" "nothing here"
+  check "rec none"           "$REPLY" ""
+  ZSE_AWS_ASK=0 _z_aws_propose_r x "a.core-admin-read" "why" </dev/null
+  check "propose no tty"     "$REPLY" "a.core-admin-read"
+  # _zse_start: a new session gets the proposal (no question without a
+  # terminal) and the reason; a registered session keeps its empty value.
+  local gd; gd=$(mktemp -d)
+  git -C "$gd" init -q && git -C "$gd" remote add origin git@github.com:acme/infra-live.git
+  local launched=""
+  _z_launch() { launched="$1|$4"; }
+  (cd "$gd" && ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _zse_start -l code awsnew >/dev/null 2>&1 </dev/null
+   print -r -- "$launched|$(_z_reg_get awsnew aws_reason)") >"$gd/out"
+  check "start proposes"     "$(<"$gd/out")" "awsnew|alpha.core-admin-read|repo rule"
+  _z_reg_write awsold code "$gd" ""
+  (cd "$gd" && ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _zse_start awsold >/dev/null 2>&1 </dev/null
+   print -r -- "$launched") >"$gd/out"
+  check "start keeps empty"  "$(<"$gd/out")" "awsold|"
+  (cd "$gd" && ZSE_AWS_CONFIG=$rd/config ZSE_AWS_RULES=$rd/rules _zse_start -l code -a bravo.core-admin-read awsflag >/dev/null 2>&1 </dev/null
+   print -r -- "$launched") >"$gd/out"
+  check "start -a wins"      "$(<"$gd/out")" "awsflag|bravo.core-admin-read"
+  unfunction _z_launch
+  source "$ZSE_TEST_SRC"
+  rm -rf "$gd/.git"; rm -f "$gd/out"; rmdir "$gd"
+  rm -f "$rd/config" "$rd/rules"; rmdir "$rd"
+
   # _z_launch (#63): no profile starts through assume; a write profile starts
   # inside Zellij too; no pane inherits AWS credentials from the starting shell.
   local calls; calls=$(mktemp)
