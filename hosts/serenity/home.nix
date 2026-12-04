@@ -104,36 +104,53 @@ in
       # Mac is locked — op read / credential_process need an unlocked 1Password.
       automatic = false;
       bucket = "juliusblank-backups";
-      sets = {
-        # rekordbox: library (master.db, analysis), settings, preferences;
-        # Harmonic DJ: library DB + Mixes, settings (docs/harmonic-dj.md → Backup handoff);
-        # all of ~/Music — master.db points at the tracks by absolute path, so library and
-        # files belong in one snapshot. Whole folder until the cleanup
-        # (docs/explorations/music-collection-quality.md) settles the structure.
-        dj = {
-          paths = [
-            "${config.home.homeDirectory}/Music"
-            "${config.home.homeDirectory}/Library/Pioneer/rekordbox"
-            "${config.home.homeDirectory}/Library/Application Support/Pioneer"
-            "${config.home.homeDirectory}/Library/Preferences/com.pioneerdj.rekordboxdj.plist"
-            "${config.home.homeDirectory}/Library/Preferences/com.pioneerdj.FwDownloader.plist"
-            "${config.home.homeDirectory}/Library/APU Harmonic DJ"
-            "${config.home.homeDirectory}/Library/Application Support/APU Harmonic DJ"
+      sets =
+        let
+          home = config.home.homeDirectory;
+          # rekordbox: library (master.db, analysis), settings, preferences;
+          # Harmonic DJ: library DB + Mixes, settings (docs/harmonic-dj.md → Backup handoff)
+          djApps = [
+            "${home}/Library/Pioneer/rekordbox"
+            "${home}/Library/Application Support/Pioneer"
+            "${home}/Library/Preferences/com.pioneerdj.rekordboxdj.plist"
+            "${home}/Library/Preferences/com.pioneerdj.FwDownloader.plist"
+            "${home}/Library/APU Harmonic DJ"
+            "${home}/Library/Application Support/APU Harmonic DJ"
           ];
           # The Harmonic DJ AUv3 inside a DAW is not covered (different process)
-          inhibitApps = [
+          djInhibit = [
             "rekordbox"
             "djay Pro AI"
             "APU Harmonic DJ"
           ];
+        in
+        {
+          # rekordbox's music (incl. the import inbox ~/Music/Library/_Inbox) with the apps'
+          # data: small and quick, run before every rekordbox import (storage-migration
+          # inbox workflow, mandatory backup step). master.db points at the tracks by
+          # absolute path, so library and track files belong in one snapshot.
+          dj = {
+            paths = [
+              "${home}/Music/Library"
+              "${home}/Music/rekordbox"
+            ]
+            ++ djApps;
+            inhibitApps = djInhibit;
+          };
+          # All of ~/Music (Library, Recordings, Productions, Archive, Music) with the apps'
+          # data: one complete restore point; overlaps dj on purpose (deduplicated, no extra
+          # upload), so the Library stays covered even when dj is not run.
+          music = {
+            paths = [ "${home}/Music" ] ++ djApps;
+            inhibitApps = djInhibit;
+          };
+          # Bitwig projects, rekordbox exports, loose images (Photos library excluded below).
+          # Desktop, Downloads and ~/github are not backed up.
+          documents.paths = [
+            "${config.home.homeDirectory}/Documents"
+            "${config.home.homeDirectory}/Pictures"
+          ];
         };
-        # Bitwig projects, rekordbox exports, loose images (Photos library excluded below).
-        # Desktop, Downloads and ~/github are not backed up.
-        documents.paths = [
-          "${config.home.homeDirectory}/Documents"
-          "${config.home.homeDirectory}/Pictures"
-        ];
-      };
       excludes = [
         # iCloud Photos holds the originals (Optimize Mac Storage); plain-file archive
         # of the photos is explored in docs/explorations (photo-archive)
