@@ -162,8 +162,11 @@ Activate:
 just deploy concinnity
 ```
 
-**Work laptop — AWS + YubiKey:** **`assume <profile>`** runs **`aws-vault exec`** (8h;
-2h for on-call write; 1Password desktop backend). **`yubikey-manager`** (**`ykman`**) on
+**Work laptop — AWS + YubiKey:** **`assume <profile>`** exports the profile's credentials
+into the current shell through **`aws-vault export`** (8h; 2h for on-call write; 1Password
+desktop backend); a second `assume` switches, **`unassume`** clears, and
+`assume <profile> -- CMD` runs **`aws-vault exec`**. The credentials do not renew: run
+`assume` again when they expire. **`yubikey-manager`** (**`ykman`**) on
 **`home.packages`** is the MFA prompt. **`login <profile>`** opens the console in a Firefox
 container. Profiles that use **`op-credential-process`** go through **`grassume`**
 (`assumego`). Use a **physical YubiKey** when running `assume`. When **`ykman`** waits for a touch, it plays
