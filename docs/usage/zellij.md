@@ -725,7 +725,7 @@ pane credentials:
 
 A terminal start outside Zellij asks `[Y]es / [n]o / [e]dit`; the picker and
 starts inside Zellij apply the proposal and say so. The registry keeps the
-reason (`aws_reason`, `zse info`). A session that starts again keeps its
+reason (`aws_reason`, shown in the picker preview). A session that starts again keeps its
 value; `zse aws NAME …` changes it.
 
 `assume` on concinnity (`hosts/concinnity/home.nix`):

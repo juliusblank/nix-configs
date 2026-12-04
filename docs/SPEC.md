@@ -762,7 +762,7 @@ or the shell ends.
 
 **Decided.** No automatic `assume` of a write profile: a shell pane gets
 credentials only when the person runs `assume <profile>` in it. The registry's
-write profile is only a hint (the prompt and `zse info` show it).
+write profile is only a hint (`zse aws NAME` and the picker preview show it).
 
 ### zse: AWS profile recommendation (roadmap #65)
 
@@ -811,7 +811,7 @@ No source matches: no proposal; the session starts without profiles (row 64).
   give read access through the MCP, so a wrong proposal costs one 1Password
   prompt, not a risk.
 - The registry stores the reason (`aws_reason=repo rule, ticket text`), and
-  `zse info NAME` shows it.
+  the picker preview shows it.
 - Rules run locally and fast, with no extra API call: a review session's
   `gh pr view` (for the title and hint) also returns the body, branch and
   changed files in the same call; a ticket session uses the title that zse
