@@ -314,20 +314,37 @@ in
         # assume <profile> -- CMD ARGS… — run CMD under the profile and exit
         #                                 (used by `zse -a` to launch Zellij
         #                                 inside an aws-vault subshell).
+        # assume PROFILE — export the profile's credentials into this shell
+        # (SPEC row 63): no subshell, so a second `assume` switches the profile
+        # in place. The credentials do not renew: at AWS_CREDENTIAL_EXPIRATION
+        # (8 h, 2 h for on-call write) run `assume` again; while the MFA session
+        # in 1Password is valid, no YubiKey touch. `assume PROFILE -- CMD` runs
+        # CMD in `aws-vault exec` (renews; for long jobs).
         assume() {
         	if [ -z "$1" ]; then
         		echo "Usage: assume <profile> [-- CMD ARGS...]";
         		return 1;
         	fi;
-        	local profile="$1" duration="8h"
+        	local profile="$1" duration="8h" out
         	shift
         	[[ "$profile" == *on-call-engineer-write* ]] && duration="2h"
         	if [[ "''${1:-}" == "--" ]]; then
         		shift
-        		PATH="${ykmanBinPath}:$PATH" aws-vault exec "$profile" -d "$duration" -- "$@"
-        	else
-        		PATH="${ykmanBinPath}:$PATH" aws-vault exec "$profile" -d "$duration"
+        		env -u AWS_VAULT -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN PATH="${ykmanBinPath}:$PATH" aws-vault exec "$profile" -d "$duration" -- "$@"
+        		return
         	fi
+        	out=$(env -u AWS_VAULT -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN PATH="${ykmanBinPath}:$PATH" aws-vault export --format=export-env "$profile" -d "$duration") || return
+        	unassume
+        	eval "$out"
+        	# Like `aws-vault exec`: the prompt (Starship aws module) shows it.
+        	export AWS_VAULT="$profile"
+        }
+
+        # unassume — drop the credentials that `assume` exported.
+        unassume() {
+        	unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SECURITY_TOKEN \
+        	      AWS_SESSION_EXPIRATION AWS_CREDENTIAL_EXPIRATION AWS_VAULT AWS_PROFILE \
+        	      AWS_REGION AWS_DEFAULT_REGION
         }
 
         login() {

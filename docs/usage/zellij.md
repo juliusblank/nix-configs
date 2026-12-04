@@ -337,9 +337,8 @@ sessions: stop them with `zse stop --all` before you change it, and run
   - Registered but stopped → start it again with its registered use case,
     start directory and AWS profile (`-l` / `-a` override them). It works
     from any directory.
-  - Unknown → start a new session in `$PWD`, through `assume` if `-a` is
-    given. Inside Zellij, the new session starts in the background and
-    `zse` switches to it (not with `-a`: start those outside Zellij).
+  - Unknown → start a new session in `$PWD`. Inside Zellij, the new
+    session starts in the background and `zse` switches to it.
   - An old EXITED session from before serialization was turned off is
     deleted first, so it does not come back with its old layout.
   - `-r ID` (new sessions only): the session resumes the existing Claude
@@ -586,7 +585,7 @@ look different. The shade shows in:
     (`~/.claude/projects/*/<conversation id>.jsonl`, its sub-agent folder,
     and the project folder when it is then empty). Other conversations
     stay; Claude Code removes them after `cleanupPeriodDays` (30).
-  - the AWS side-car, the welcome sentinel, the review state and the
+  - the welcome sentinel, the review state and the
     registry entry, and the Zellij session (`zellij delete-session
     --force`, before the worktree and the transcript go).
 
@@ -595,9 +594,7 @@ look different. The shade shows in:
   agents. Default NAME: the current session.
 - **`zse restore [NAME...]`** — start the given (default: all) registered,
   stopped sessions in the background (`zellij attach --create-background`).
-  It skips orphans, and sessions with an AWS profile (`assume` needs the
-  YubiKey): for those it prints the command to start them. Use it after a
-  crash or a reboot.
+  It skips orphans. Use it after a crash or a reboot.
 - **`zse restart --all | NAME...`** — stop the running sessions, then
   `zse restore` them, so they pick up a new layout after `just deploy`.
   Conversations, worktrees and registry entries stay. It skips the current
@@ -643,9 +640,8 @@ look different. The shade shows in:
   project `<slug>` → `proj-<slug>`, explore `<slug>` → `exp-<slug>` (hints as
   for a new session). The worktree and branch stay, and `conv` keeps the
   conversation ID of the old name, so Claude resumes the same conversation.
-  The registry file, AWS side-car and welcome sentinel are renamed. A running
-  session is stopped (it asks; `--force` does not), renamed and restored;
-  sessions with an AWS profile are not restored. Lost, as with `zse restart`:
+  The registry file and welcome sentinel are renamed. A running
+  session is stopped (it asks; `--force` does not), renamed and restored. Lost, as with `zse restart`:
   scrollback and pane state.
 
 `stop`, `kill`, `switch` and `zse NAME` also accept a ticket ID or a project
@@ -656,17 +652,13 @@ Options and names:
 - `-l USE_CASE` — `code`, `project`, `ticket`, `review`, `review-doc`,
   `daily`, `explore`, `code-resume`. Default: the registered use case, else `$ZSE_LAYOUT`
   (devshells can bind a per-repo default), else `code`.
-- `-a AWS_PROFILE[,…]` — one or more profiles, comma-separated (#59). A
-  `*.core-admin-read` profile only goes to the AWS MCP (registry `aws_profile`,
-  `ZSE_AWS_PROFILES`; see `docs/usage/aws-mcp.md`): no `assume`, no YubiKey,
-  and the session can start in the background. `zse aws NAME PROFILE...`
-  changes the list later (in the session: `/mcp` reconnect). At most one
-  write profile: zse starts Zellij through the host's `assume` fn with it
-  (`aws-vault exec <profile> -d 8h`, 2h for on-call write, with YubiKey
-  TOTP on concinnity), and `restore` / `restart --all` skip such sessions. Every pane inherits the credentials. If the session
-  outlives them, panes silently use stale creds: on attach, `zse` reads a
-  side-car at `~/.cache/zse/sessions/<name>.env` and warns when
-  `AWS_SESSION_EXPIRATION` is within 15 min or past.
+- `-a AWS_PROFILE[,…]` — one or more profiles, comma-separated (#59, #63),
+  stored in the registry (`aws_profile`, also `ZSE_AWS_PROFILES` in every
+  pane). A `*.core-admin-read` profile goes to the AWS MCP (see
+  `docs/usage/aws-mcp.md`). At most one write profile: a hint only, the MCP
+  uses its read sibling. No pane gets AWS credentials at start; see
+  [AWS handling](#aws-handling). `zse aws NAME PROFILE...` changes the list
+  later (in the session: `/mcp` reconnect).
 - `-t HINT` — the hint in a new session's name; skips Claude and the
   prompt. `-t ''` means no hint.
 - `NAME` — default: `basename $PWD` (`zellij-<pid>` in a devshell that
@@ -699,30 +691,39 @@ NAME`, `zsep [NAME]` → `zse -l code-resume [NAME]`.
 
 ## AWS handling
 
-`zse -a <profile>` is the single surface for binding an AWS profile to a
-Zellij session. It calls through to the host's own `assume` fn (defined
-on concinnity in `hosts/concinnity/home.nix`); `zse` never speaks AWS
-protocols or edits `~/.aws/config` directly. `~/.aws/config` on
-concinnity is generated by the `taktile-infra generate-aws-config`
-workflow — do not modify it in this repo.
+Roadmap #59 and #63. zse stores a session's AWS profiles; it never gives a
+pane credentials:
 
-`assume` on concinnity accepts `assume <profile> [-- CMD ARGS...]`. With
-`--`, it `aws-vault exec`s the command and exits (no interactive subshell);
-without, it drops into the usual interactive subshell. `zse -a` uses the
-first form, writes the per-session AWS side-car from inside the subshell,
-then `exec`s `zellij`.
+- `zse` starts Zellij without `aws-vault` and clears the `AWS_*` credential
+  variables, `AWS_VAULT` and `AWS_PROFILE` of the starting shell, so every
+  session can start in the background, inside Zellij, and in `restore` /
+  `restart`.
+- **Claude** gets no AWS credentials (`zse-claude` clears them as well). It
+  reaches AWS only through the read-only AWS MCP, which takes the profiles
+  from the registry.
+- **A shell pane** gets credentials only when you run `assume PROFILE` in it
+  (no automatic `assume`, also not for the session's write profile).
 
-Side-car layout:
+`assume` on concinnity (`hosts/concinnity/home.nix`):
 
-```
-~/.cache/zse/sessions/<name>.env
-    AWS_PROFILE=<profile>
-    AWS_SESSION_EXPIRATION=<RFC3339>
-```
+- `assume PROFILE` exports the profile's credentials into the current shell
+  (`aws-vault export --format=export-env`, 8 h, 2 h for on-call write, YubiKey
+  TOTP through `ykman`) and sets `AWS_VAULT` for the prompt. A second `assume`
+  switches the profile in place; no subshell, so no nesting error.
+- `unassume` clears them.
+- `assume PROFILE -- CMD ARGS...` runs CMD in `aws-vault exec` (the old form).
 
-`zse` reads this on every attach to a running session and warns if the
-expiration is within 15 min or past. `zse kill` deletes the side-car; `zse` deletes a stale side-car on first
-check if the session no longer exists.
+**The credentials do not renew.** `aws-vault exec` renews them while its
+subshell runs; exported variables are a fixed copy. At
+`AWS_CREDENTIAL_EXPIRATION` every AWS call in that shell fails with an
+expired-token error: run `assume PROFILE` again (no YubiKey touch while the
+MFA session in 1Password is valid). The prompt (Starship `aws` module) shows
+the profile and the time left. For long jobs use `assume PROFILE -- CMD`.
+The credentials stay in the shell and its child processes until `unassume`
+or the shell ends.
+
+`~/.aws/config` on concinnity is generated by the `taktile-infra
+generate-aws-config` workflow — do not modify it in this repo.
 
 ## Related
 

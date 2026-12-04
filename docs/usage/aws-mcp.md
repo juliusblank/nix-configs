@@ -34,8 +34,10 @@ only, to that account first.
 **Per session (zse):**
 
 - `zse -a a.core-admin-read,b.core-admin-read NAME` starts a session for two
-  accounts. Read profiles need no `assume` and no YubiKey at start, so the
-  session can also start in the background or from the picker.
+  accounts. No profile needs `assume` or a YubiKey at start, so the session
+  can also start in the background or from the picker. Claude gets no AWS
+  credentials; `assume PROFILE` in a shell pane gives that pane access
+  (`docs/usage/zellij.md`, *AWS handling*).
 - `zse aws NAME` shows the profiles, `zse aws NAME PROFILE...` sets them, and
   `zse aws NAME none` clears them. In the session, run `/mcp` and reconnect
   `aws-mcp`: the wrapper reads the registry at each start.
