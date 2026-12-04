@@ -92,8 +92,49 @@ let
     `~/.aws/config` is newer, puts the session's profiles first (the zse
     registry's `aws_profile` of `$ZELLIJ_SESSION_NAME`, else `ZSE_AWS_PROFILES`,
     and `AWS_PROFILE`; each mapped to its `<account>.<suffix>` sibling), then all other read profiles, and runs the pinned proxy with
-    `--read-only`. `--print` prints the profile list and the command instead.
+    `--read-only`. Without a session profile it runs `aws-mcp-idle` instead
+    (no proxy, no credentials). `--print` prints the profile list and the command instead.
   */
+  /**
+    A stdio MCP server with no tools, for a session without AWS profiles: the
+    proxy (and its 1Password lookup) starts only where a session uses AWS. Its
+    instructions tell the model how the user turns AWS on.
+  */
+  awsMcpIdle = pkgs.writers.writePython3 "aws-mcp-idle" { flakeIgnore = [ "E501" ]; } ''
+    import json
+    import os
+    import sys
+
+    session = os.environ.get("ZELLIJ_SESSION_NAME", "<session>")
+    note = ("AWS is off in this session: it has no AWS profiles. "
+            "If the task needs AWS, ask the user to run "
+            f"`zse aws {session} <account>.${cfg.profileSuffix}` and then "
+            "reconnect aws-mcp with /mcp. Do not run the AWS CLI instead.")
+    for line in sys.stdin:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if "id" not in msg:
+            continue
+        method = msg.get("method")
+        if method == "initialize":
+            ver = msg.get("params", {}).get("protocolVersion", "2025-06-18")
+            result = {"protocolVersion": ver, "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "aws-mcp-idle", "version": "1"},
+                      "instructions": note}
+        elif method == "tools/list":
+            result = {"tools": []}
+        elif method == "ping":
+            result = {}
+        else:
+            out = {"jsonrpc": "2.0", "id": msg["id"],
+                   "error": {"code": -32601, "message": note}}
+            print(json.dumps(out), flush=True)
+            continue
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+  '';
+
   awsMcp = pkgs.writeShellApplication {
     name = "aws-mcp";
     runtimeInputs = [
@@ -123,6 +164,15 @@ let
         q="''${p%.*}.$suffix"
         if [[ -n ''${have[$q]:-} && -z ''${seen[$q]:-} ]]; then list+=("$q"); seen[$q]=1; fi
       done
+      # No session profile: no proxy, so no 1Password lookup (one per Claude
+      # session otherwise); an MCP server with no tools says how to turn AWS on.
+      if ((''${#list[@]} == 0)); then
+        if [[ ''${1:-} == --print ]]; then
+          echo "profiles: none for this session (no proxy; zse aws NAME PROFILE...)"
+          exit 0
+        fi
+        exec ${awsMcpIdle}
+      fi
       for p in "''${all[@]}"; do
         [[ -n ''${seen[$p]:-} ]] || list+=("$p")
       done
