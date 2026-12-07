@@ -447,6 +447,28 @@ backup-snapshots group="":
     group={{quote(group)}}
     restic --repo {{backup_repo}} snapshots --group-by tags ${group:+--tag "$group"}
 
+# Usage: just backup-restore <group> <target> [path…]
+#   e.g. `just backup-restore dj /tmp/restore-test ~/Music/Library/Purchased/SomeAlbum`
+# Snapshots hold absolute paths, so TARGET `/` puts the files back where they were (asks first).
+# Restore the latest snapshot of a group into TARGET; optional paths limit it
+[positional-arguments]
+backup-restore group target *paths:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    group=$1 target=$2
+    shift 2
+    if [[ $target == / ]]; then
+        read -r -p "Restore '$group' over the live files under /? [y/N] " ans </dev/tty
+        [[ $ans == [yY] ]] || { echo "Stopped."; exit 1; }
+    fi
+    inc=()
+    for p in "$@"; do inc+=(--include "$p"); done
+    RESTIC_PASSWORD=$(op read "{{backup_op_ref}}")
+    creds=$(AWS_CONFIG_FILE=$HOME/.aws/config aws configure export-credentials --profile personal-nix-configs-infra --format env)
+    export RESTIC_PASSWORD
+    eval "$creds"
+    restic --repo {{backup_repo}} restore latest --tag "$group" --target "$target" "${inc[@]}"
+
 # Usage: just backup-baseline dj   (e.g. before the Music cleanup)
 # Keep the latest snapshot of a group forever (adds tag `baseline`; forget never removes it)
 backup-baseline group:

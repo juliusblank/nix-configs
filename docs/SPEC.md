@@ -1168,25 +1168,19 @@ just backup-baseline dj # keep the latest dj snapshot forever (tag `baseline`)
 
 > A backup is only as good as its restore. Run through these steps after the initial seed to verify.
 
-```bash
-# Set up environment
-RESTIC_PASSWORD=$(op read "op://github_nix-configs/Restic Backup Password/password")
-export RESTIC_PASSWORD AWS_PROFILE=personal-nix-configs-infra AWS_CONFIG_FILE=$HOME/.aws/config
-REPO="s3:s3.eu-central-1.amazonaws.com/juliusblank-backups/serenity"
+`just backup-restore` gets the credentials the same way as `just backup` (restic
+cannot resolve the profile's `credential_process`, so the AWS CLI exports them).
 
-# List snapshots (of one group: --tag dj)
-restic --repo "$REPO" snapshots --group-by tags
+```bash
+# List snapshots (of one group: just backup-snapshots dj)
+just backup-snapshots
 
 # Spot-check: restore a single album to a temp directory
-restic --repo "$REPO" restore latest --tag dj \
-  --target /tmp/restore-test \
-  --include '/Users/jbl/Music/purchased/SomeAlbum'
+just backup-restore dj /tmp/restore-test ~/Music/Library/Purchased/SomeAlbum
 
 # Full restore (e.g. after hardware failure, to a new machine): one restore per group.
-# Snapshots hold absolute paths, so --target / puts them back where they were.
-for g in dj documents; do
-  restic --repo "$REPO" restore latest --tag "$g" --target /
-done
+# Snapshots hold absolute paths, so target / puts them back where they were (asks first).
+for g in dj documents; do just backup-restore "$g" /; done
 ```
 
 After the initial seed, periodically run `just backup-check` (10 % data sample) and occasionally a spot-check restore to confirm end-to-end integrity.
