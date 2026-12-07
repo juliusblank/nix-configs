@@ -1965,7 +1965,7 @@ _z_pick_lines() {
     ((tkw)) && head+="  ${tk:+${rc}${tk}${rc:+${e}[39m}}${(l:tkw - ${#tk}:: :)}"
     [[ $stw == 'input needed' ]] && stw="${e}[1m${stw}${e}[22m" plain=$stw || plain=$stw
     plain=${plain//$e\[[0-9;]#m/}
-    head+="  ${actcol} ${stw}${(l:12 - ${#plain}:: :)} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
+    head+="  ${actcol} ${stw}${(l:13 - ${#plain}:: :)} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
     ((agents)) && head+="  [$agents agents]"
     plain=${head//$e\[[0-9;]#m/}
     _z_width_r "$plain"
@@ -2008,7 +2008,7 @@ _z_pick_lines() {
   head+="${(r:namew:: :):-SESSION}"
   ((authw)) && head+="  ${(r:authw:: :):-AUTHOR}"
   ((tkw)) && head+="  ${(r:tkw:: :):-TICKET}"
-  head+="    ${(r:12:: :):-STATE} ${(l:4:: :):-AGE}"
+  head+="    ${(r:13:: :):-STATE} ${(l:4:: :):-AGE}"
   print -r -- "	${e}[2m${head}  TITLE${e}[22m"
   (($#rows)) || return 0
   # Rows are "group activity last_started<TAB>name<TAB>display": sort by
