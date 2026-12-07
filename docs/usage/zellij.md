@@ -30,7 +30,7 @@ rule makes the hint from the title.
 The name is only a label. What a session is about lives in the registry as
 **name keys** (`ticket`, `pr`, `owner`, `repo`, `slug`, `wt`, `url`, `title`,
 `hint`, `conv`); the panes read them with `zse-meta KEY`. Sessions from before
-the name schema (`PCS-123`, `review-<repo>-pr<n>`, `review-doc-…`, bare slugs)
+the name schema (`ABC-123`, `review-<repo>-pr<n>`, `review-doc-…`, bare slugs)
 keep working: `zse-meta` falls back to the old name parsing. `zse migrate`
 gives them the new names.
 
@@ -106,7 +106,7 @@ helper (installed via home-manager):
 ┏━━━━━━━━━━━┓
 ┃  TICKET   ┃
 ┗━━━━━━━━━━━┛
-→ /tktl-eng-delivery:ticket-start PCS-13558 — prime ticket context (tktl-eng-delivery)
+→ /tktl-eng-delivery:ticket-start ABC-13558 — prime ticket context (tktl-eng-delivery)
 ```
 
 A sentinel at `~/.cache/zse/sessions/<name>.welcomed` suppresses the
@@ -167,7 +167,7 @@ A single standalone ticket (bug fix, ops task). `zse -l ticket <ID>` names
 the session `tkt-<ID>-<hint>` and, before Zellij launches, creates the
 worktree `.claude/worktrees/<ID>` with the `tktl-eng-delivery` plugin's
 `scripts/worktree.sh`: it fetches origin, starts a new branch
-`<delivery.branchPrefix>/<ID>` (e.g. `juliusblank/PCS-14446`) at
+`<delivery.branchPrefix>/<ID>` (e.g. `juliusblank/ABC-14446`) at
 `origin/<default>` (never at the main checkout's HEAD), checks the result, and
 warns about foreign commits on a reused branch. Without the plugin, `zse` does
 the same itself on `$ZSE_BRANCH_USER/<ID>`. A failed fetch stops the start
@@ -301,8 +301,8 @@ SPEC row 31). Instead, `zse` keeps a registry, one file per session:
     created=2026-10-16T09:00:00Z
     last_started=2026-10-16T11:00:00Z
     names=2                      # name keys, for sessions with the new names:
-    ticket=PCS-123
-    wt=PCS-123
+    ticket=ABC-123
+    wt=ABC-123
     title=Fix cache TTL for entity reads
     hint=cache-ttl
 ```
@@ -381,9 +381,9 @@ sessions: stop them with `zse stop --all` before you change it, and run
   up: `󰜘` new commits, `󰆉` comments, `󰈈` reviews by others, since your
   last review; the header line has the legend. A row that needs you
   (`☐`) is bold as a whole. AUTHOR is the PR author's first name; a
-  Claudius PR shows the person who asked for it in italics, with the
-  robot after the name: `Matei 🤖` (from `requested by @…` in the PR
-  footer; without it, `Claudius 🤖`). TICKET is the ticket ID (from the PR title or
+  bot PR shows the person who asked for it in italics, with the
+  robot after the name: `Alex 🤖` (from `requested by @…` in the PR
+  footer; without it, `<ZSE_BOT_NAME> 🤖`). TICKET is the ticket ID (from the PR title or
   branch, or a ticket session's name); it is not repeated in the title.
   The repo part of a review's name (`infra-7812`) and the ticket ID have a
   colour per repo (`ZSE_REPO_COLOR`, muted; any other repo gets a stable
@@ -454,10 +454,10 @@ sessions: stop them with `zse stop --all` before you change it, and run
     moment.
   - **Review requests (`Tab`):** a second view with your open review
     requests: PRs that request your review on GitHub (`gh`) and PRs that
-    request the platform-team (`team`; no drafts, no PRs by Claudius or
-    eng-automations, updated in the last 7 days), and PR links from Slack
-    (`dm`, `@` mentions, and SH requests in `#team-platform` (`sh`): only
-    those sent during your Platform Support shifts, from incident.io, looked
+    request the example-team (`team`; no drafts, no PRs by the PR bot or
+    example-automation, updated in the last 7 days), and PR links from Slack
+    (`dm`, `@` mentions, and SH requests in `#team-support` (`sh`): only
+    those sent during your support shifts, from incident.io, looked
     up at most once an hour; Claude runs fixed Slack searches over the last 7 days
     and reads your Linear inbox, about 30 s to 2 min, and zse finds every
     PR link in the raw results itself; your own messages, bot messages,
@@ -472,17 +472,17 @@ sessions: stop them with `zse stop --all` before you change it, and run
     mention), Ⓛ (a review
     request in your Linear inbox), the GitHub icon (GitHub asks you), the
     clock icon (new commits since your review, no new request; only
-    without a review session), `#` (GitHub asks the platform-team), the
-    robot (a Claudius PR that asks the platform-team, shown only when one of
-    `ZSE_REQ_BOT_OWNERS` is an assignee: the infra squad, Matei, Robin). Rows
+    without a review session), `#` (GitHub asks the example-team), the
+    robot (a bot PR that asks the example-team, shown only when one of
+    `ZSE_REQ_BOT_OWNERS` (work file) is an assignee). Rows
     sort by a score, the sum of their sources' weights (SH 32, Slack 16,
     Linear and GitHub 4, new commits 2, team 1): SH requests come first,
     then every row with Slack before every row without it, and inside each level more sources come
     first (Slack + GitHub before Slack only). Equal scores: oldest first.
     The columns, in the same order and colours as the sessions view:
     VIA (the source icons), PR (`infra#7812`, the repo part in the
-    repo colour), AUTHOR (first name from GitHub; a Claudius PR: the
-    person it is for, `Robin 🤖`), TICKET (in the repo colour), STATE
+    repo colour), AUTHOR (first name from GitHub; a bot PR: the
+    person it is for, `Sam 🤖`), TICKET (in the repo colour), STATE
     (`↪ session · re-review` when a review session exists, `☑ reviewed
     4d ago` when you reviewed after the request), WAIT (how long the
     author waits for you: since the request, or since the first push
@@ -644,11 +644,11 @@ look different. The shade shows in:
 - **`zse manual-report [--all]`** — the PRs reviewed by URL since the
   last weekly check (`--all`: every one) as Markdown: per PR its data and
   the rule that most likely left it out of the requests view (a draft, a
-  Claudius PR whose assignees are not in `ZSE_REQ_BOT_OWNERS`, a review
+  bot PR whose assignees are not in `ZSE_REQ_BOT_OWNERS`, a review
   request to another team only, no review request, or a failed search when
   a rule should have listed it).
 - **`zse migrate NAME... | --all [--force]`** — give sessions from before the
-  name schema their new names: `PCS-123` → `tkt-PCS-123-<hint>`,
+  name schema their new names: `ABC-123` → `tkt-ABC-123-<hint>`,
   `review-<repo>-pr<n>` → `rev-<repo>-<n>-<hint>`, `review-doc-…` → `doc-…`,
   project `<slug>` → `proj-<slug>`, explore `<slug>` → `exp-<slug>` (hints as
   for a new session). The worktree and branch stay, and `conv` keeps the
@@ -658,7 +658,7 @@ look different. The shade shows in:
   scrollback and pane state.
 
 `stop`, `kill`, `switch` and `zse NAME` also accept a ticket ID or a project
-/ explore slug for a session with the new names (`zse kill PCS-123`).
+/ explore slug for a session with the new names (`zse kill ABC-123`).
 
 Options and names:
 
@@ -702,6 +702,23 @@ NAME`, `zsep [NAME]` → `zse -l code-resume [NAME]`.
    `<TAB>` completes it.
 3. **`Ctrl o d` → `zse <name>`** — detach, then attach again. Use it when
    you want the parent shell back.
+
+### Work settings
+
+The values of the organisation you work for are not in this repo: the
+team, the PR bot, the support shift, the repo short names and colours.
+zse sources them from an untracked work file, `~/.config/zse/work.zsh`
+(`ZSE_WORK_CONFIG` changes the path), after its own defaults. The review
+status pane (`zse-ci`) reads the bot and name values from the same file.
+[`home/modules/zse-work.example.zsh`](../../home/modules/zse-work.example.zsh)
+lists every value with neutral examples; copy it and fill in yours.
+
+Without the file, zse works with these limits:
+
+- the requests view has only `requested from you`, new commits, Slack DMs
+  and mentions, and Linear (no `team`, `bot` or SH requests);
+- bot PRs show the bot's login, not the person it is for;
+- repos get a colour from the pool and the short-name rule, no fixed entry.
 
 ## AWS handling
 

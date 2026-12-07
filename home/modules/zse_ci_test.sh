@@ -4,6 +4,9 @@
 
 set -uo pipefail
 JQ=${JQ:-jq}
+# The work settings that zse-ci.sh reads from the work file.
+export ZSE_NAME_AFFIX=example ZSE_BOT_LOGIN_RE=example-bot ZSE_BOT_NAME=Botty \
+  ZSE_QUIET_LOGIN_RE='^example-bot$|^example-automation$'
 here=$(cd "$(dirname "$0")" && pwd)
 fails=0
 
@@ -60,9 +63,9 @@ check "marker without at"    "$(run '{"head":"c2bbbbbbbb"}' "$sum")" "new 1 1 fa
 appr='{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"posted","event":"APPROVE"}'
 check "approved + comment"   "$(run "$appr" "$sum")" "approved 0 1 false approved"
 # A bot's PR comment is not news; a bot review is.
-botpr=$(printf '%s' "$pr" | "$JQ" -c '.comments = [{author: {login: "taktile-claudius"}, createdAt: "2026-12-01T12:00:00Z", body: "Factory review held"}, {author: {login: "github-actions"}, createdAt: "2026-12-01T12:01:00Z", body: "plan"}]')
+botpr=$(printf '%s' "$pr" | "$JQ" -c '.comments = [{author: {login: "example-bot"}, createdAt: "2026-12-01T12:00:00Z", body: "Factory review held"}, {author: {login: "github-actions"}, createdAt: "2026-12-01T12:01:00Z", body: "plan"}]')
 check "bot comments ignored" "$(printf '%s' "$botpr" | "$JQ" --arg me me --argjson local "$appr" -f "$here/zse-ci.jq" | "$JQ" -r "$sum")" "approved 0 0 false approved"
-botrv=$(printf '%s' "$pr" | "$JQ" -c '.comments = [] | .reviews += [{author: {login: "taktile-claudius"}, state: "COMMENTED", submittedAt: "2026-12-01T12:00:00Z", commit: {oid: "c2bbbbbbbb"}, body: "fixed"}]')
+botrv=$(printf '%s' "$pr" | "$JQ" -c '.comments = [] | .reviews += [{author: {login: "example-bot"}, state: "COMMENTED", submittedAt: "2026-12-01T12:00:00Z", commit: {oid: "c2bbbbbbbb"}, body: "fixed"}]')
 check "bot review counts"    "$(printf '%s' "$botrv" | "$JQ" --arg me me --argjson local "$appr" -f "$here/zse-ci.jq" | "$JQ" -r "$sum")" "new 0 1 false approved"
 check "counts"               "$(run null '[.counts.commits, .counts.comments, .counts.reviews] | join(" ")')" "1 1 0"
 check "wait new commit"      "$(run null .wait_since)" "2026-12-01T11:00:00Z"
@@ -72,12 +75,12 @@ prc=$(printf '%s' "$pr" | "$JQ" -c '.reviews[0].state = "COMMENTED"')
 check "wait comment only"    "$(printf '%s' "$prc" | "$JQ" --arg me me --argjson local '{"head":"c2bbbbbbbb","at":"2026-12-01T11:30:00Z","outcome":"local","event":""}' -f "$here/zse-ci.jq" | "$JQ" -r .wait_since)" "2026-12-01T12:00:00Z"
 pr0=$(printf '%s' "$pr" | "$JQ" -c '.reviews = []')
 check "wait never reviewed"  "$(printf '%s' "$pr0" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .wait_since)" "2026-11-30T08:00:00Z"
-# A Claudius PR: the requester from the footer, not the (unordered) assignees.
-bot=$(printf '%s' "$pr" | "$JQ" -c '.author = {login: "app/taktile-claudius"} | .assignees = [{login: "matei-x", name: "Matei Z"}, {login: "robin-x", name: "Robin Y"}] | .body = "Fix.\n\n🤖 Generated with Claudius · <sub>requested by @robin-x</sub>"')
+# A Botty PR: the requester from the footer, not the (unordered) assignees.
+bot=$(printf '%s' "$pr" | "$JQ" -c '.author = {login: "app/example-bot"} | .assignees = [{login: "max-x", name: "Max Z"}, {login: "rory-x", name: "Rory Y"}] | .body = "Fix.\n\n🤖 Generated with Botty · <sub>requested by @rory-x</sub>"')
 botauthor() { printf '%s' "$1" | "$JQ" --arg me me --argjson local null -f "$here/zse-ci.jq" | "$JQ" -r .author; }
-check "bot author"           "$(botauthor "$bot")" "Robin 🤖"
-check "bot not assignee"     "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.assignees = []')")" "Robin 🤖"
-check "bot no footer"        "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.body = "Software factory build"')")" "Claudius 🤖"
+check "bot author"           "$(botauthor "$bot")" "Rory 🤖"
+check "bot not assignee"     "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.assignees = []')")" "Rory 🤖"
+check "bot no footer"        "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.body = "Software factory build"')")" "Botty 🤖"
 
 echo
 if ((fails)); then

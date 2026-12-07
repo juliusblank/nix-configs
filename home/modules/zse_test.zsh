@@ -10,7 +10,20 @@ export XDG_STATE_HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
 # its own checks below turn it on.
 export ZSE_IMPROVER_CONF=$XDG_STATE_HOME/improver-conf
 print off >$ZSE_IMPROVER_CONF
-typeset -gA ZSE_REPO_SHORT=(workspace-services ws taktile-infra infra claude_code_fleet fleet nix-configs nix)
+typeset -gA ZSE_REPO_SHORT=(workspace-services ws example-infra infra claude_code_fleet fleet nix-configs nix)
+# Work settings from a test work file, never ~/.config/zse/work.zsh; a
+# second `source zse.zsh` reads the same file.
+export ZSE_WORK_CONFIG=$XDG_STATE_HOME/work.zsh
+cat >"$ZSE_WORK_CONFIG" <<'WORK'
+ZSE_NAME_AFFIX=example ZSE_BOT_LOGIN_RE=example-bot ZSE_BOT_NAME=Botty
+ZSE_QUIET_LOGIN_RE='^example-bot$|^example-automation$'
+ZSE_REQ_SOURCES=(github team bot rereview slack)
+ZSE_REQ_LABEL[team]=example-team ZSE_REQ_LABEL[bot]=Botty
+ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false -author:app/example-bot -author:app/example-automation'
+ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
+ZSE_REQ_BOT_OWNERS=(max-owner kim-lee-example)
+ZSE_REQ_SCHEDULE=SCHEDULE1 ZSE_REQ_SH_CHANNEL='#team-support'
+WORK
 ZSE_TEST_SRC="${0:A:h}/zse.zsh"
 source "$ZSE_TEST_SRC"
 zmodload zsh/datetime
@@ -27,9 +40,9 @@ check() {
 
 # Repo short names
 check "map ws"            "$(_z_repo_short workspace-services)" ws
-check "map infra"         "$(_z_repo_short taktile-infra)"      infra
+check "map infra"         "$(_z_repo_short example-infra)"      infra
 check "map fleet"         "$(_z_repo_short claude_code_fleet)"  fleet
-check "rule taktile-"     "$(_z_repo_short taktile-skills)"     skills
+check "rule affix"     "$(_z_repo_short example-skills)"     skills
 check "rule initials"     "$(_z_repo_short hackathon-athens-2026)" ha2
 check "rule cut 8"        "$(_z_repo_short devshell-configs)"   devshell
 check "rule short"        "$(_z_repo_short metadev)"            metadev
@@ -38,12 +51,12 @@ check "rule short"        "$(_z_repo_short metadev)"            metadev
 check "clean"             "$(_z_hint_clean 'Cache TTL / Entity reads!')"   cache-ttl-entity
 check "clean cut"         "$(_z_hint_clean 'containerization images')"     containe-images
 check "rule feat:"        "$(_z_hint_rule 'feat(home): add the zse picker for sessions')" zse-picker-sessions
-check "rule [ABC]"        "$(_z_hint_rule '[PCS] Fix cache TTL for entity reads')"        fix-cache-ttl
+check "rule [ABC]"        "$(_z_hint_rule '[ABC] Fix cache TTL for entity reads')"        fix-cache-ttl
 check "rule PEP:"         "$(_z_hint_rule 'PEP: make container images the default packaging')" containe-images-default
 check "rule empty"        "$(_z_hint_rule '')" ""
 
 # Names and the 40-char limit
-check "name"              "$(_z_name tkt PCS-15554 cache-ttl)"          tkt-PCS-15554-cache-ttl
+check "name"              "$(_z_name tkt ABC-15554 cache-ttl)"          tkt-ABC-15554-cache-ttl
 check "name no hint"      "$(_z_name proj platform-ha)"                 proj-platform-ha
 check "name fits"         "$(_z_name rev ws-20650 retrying-backoffs-everywhe)" rev-ws-20650-retrying-backoffs-everywhe
 check "name cut words"    "$(_z_name rev ws-20650 aaaaaaaaaaaa-bbbbbbbbbbbb-cccccccccccc)" rev-ws-20650-aaaaaaaaaaaa-bbbbbbbbbbbb
@@ -57,21 +70,21 @@ check "conv id shape"     "$([[ $(_z_conv_id foo /tmp) =~ '^[0-9a-f]{8}-[0-9a-f]
 # Registry: keys survive _z_reg_write; _z_find / _z_resolve
 ZSE_STATE_DIR=$(mktemp -d)
 _z_session_state() { print none; }
-_z_reg_write tkt-PCS-1-x ticket /tmp ""
-_z_reg_set tkt-PCS-1-x ticket PCS-1
-_z_reg_set tkt-PCS-1-x wt PCS-1
-_z_reg_write tkt-PCS-1-x ticket /tmp ""
-check "reg keeps keys"    "$(_z_reg_get tkt-PCS-1-x wt)"     PCS-1
-check "reg one wt line"   "$(grep -c '^wt=' "$ZSE_STATE_DIR/tkt-PCS-1-x")" 1
-check "find"              "$(_z_find ticket PCS-1)"          tkt-PCS-1-x
-check "resolve id"        "$(_z_resolve pcs-1)"              tkt-PCS-1-x
+_z_reg_write tkt-ABC-1-x ticket /tmp ""
+_z_reg_set tkt-ABC-1-x ticket ABC-1
+_z_reg_set tkt-ABC-1-x wt ABC-1
+_z_reg_write tkt-ABC-1-x ticket /tmp ""
+check "reg keeps keys"    "$(_z_reg_get tkt-ABC-1-x wt)"     ABC-1
+check "reg one wt line"   "$(grep -c '^wt=' "$ZSE_STATE_DIR/tkt-ABC-1-x")" 1
+check "find"              "$(_z_find ticket ABC-1)"          tkt-ABC-1-x
+check "resolve id"        "$(_z_resolve abc-1)"              tkt-ABC-1-x
 _z_reg_write proj-plat project /tmp ""
 check "resolve slug"      "$(_z_resolve plat)"               proj-plat
 check "resolve exact"     "$(_z_resolve proj-plat)"          proj-plat
 check "resolve none"      "$(_z_resolve nothing || print none)" none
-check "worktree from reg" "$(_z_worktree_name tkt-PCS-1-x)"  PCS-1
-check "worktree old rev"  "$(_z_worktree_name review-taktile-infra-pr7569)" pr-7569
-check "worktree old tkt"  "$(_z_worktree_name PCS-15554)"    PCS-15554
+check "worktree from reg" "$(_z_worktree_name tkt-ABC-1-x)"  ABC-1
+check "worktree old rev"  "$(_z_worktree_name review-example-infra-pr7569)" pr-7569
+check "worktree old tkt"  "$(_z_worktree_name ABC-15554)"    ABC-15554
 
 # Shades: lowest free per colour type, stored; code-resume shares code
 _z_reg_write tkt-a ticket /tmp ""
@@ -144,9 +157,9 @@ check "age days"          "$(_z_age "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((E
 _z_reg_write proj-plat project /work/plat ""
 claude() {
   print -r -- '[
-    {"name":"tkt-PCS-1-x","kind":"interactive","status":"busy","cwd":"/tmp"},
+    {"name":"tkt-ABC-1-x","kind":"interactive","status":"busy","cwd":"/tmp"},
     {"name":"proj-plat","kind":"interactive","status":"idle","waitingFor":"permission","cwd":"/work/plat"},
-    {"name":"","kind":"background","status":"busy","cwd":"/work/plat/.claude/worktrees/PCS-2"},
+    {"name":"","kind":"background","status":"busy","cwd":"/work/plat/.claude/worktrees/ABC-2"},
     {"name":"","kind":"background","status":"idle","cwd":"/elsewhere"},
     {"name":"code-x","kind":"interactive","status":"idle","cwd":"/tmp"}
   ]'
@@ -159,15 +172,15 @@ ZSE_REQ_MIN_AGE=0 ZSE_REQ_RETRY=0
 # No real Zellij: the exit check finds no pane, so the states stay as reported.
 zellij() { :; }
 _z_activity_load
-check "act busy"          "${ZSE_ACT[tkt-PCS-1-x]}"          busy
+check "act busy"          "${ZSE_ACT[tkt-ABC-1-x]}"          busy
 check "act waiting"       "${ZSE_ACT[proj-plat]}"            waiting
 check "act agents"        "${ZSE_AGENTS[proj-plat]:-0}"      1
 check "act word"          "$(_z_activity_word proj-plat)"    "waiting, 1 agent"
-check "active busy"       "$(_z_is_active tkt-PCS-1-x && print 1)" 1
+check "active busy"       "$(_z_is_active tkt-ABC-1-x && print 1)" 1
 check "inactive idle"     "$(_z_is_active code-x || print 0)" 0
 check "inactive unknown"  "$(_z_is_active nothing || print 0)" 0
 check "kill blocked agents" "$(_z_kill_blocked proj-plat && print 1)" 1
-check "kill blocked busy" "$(_z_kill_blocked tkt-PCS-1-x && print 1)" 1
+check "kill blocked busy" "$(_z_kill_blocked tkt-ABC-1-x && print 1)" 1
 
 # A Claude that hangs on exit keeps "waiting" in `claude agents`; its pane
 # shows the exit message, so zse records `exited` (also in the cache).
@@ -202,10 +215,10 @@ _z_activity_load
 setopt extended_glob
 # Picker: groups in ZSE_GROUPS order, a separator (empty name) before each,
 # rows padded to the width
-zellij() { print -rl -- tkt-PCS-1-x code-x; }
+zellij() { print -rl -- tkt-ABC-1-x code-x; }
 _z_reg_write code-x code /tmp ""
 lines=("${(@f)$(FZF_COLUMNS=83 _z_pick_lines)}")
-check "pick names"        "${(j:,:)${lines[@]%%$'\t'*}}"     ",,tkt-PCS-1-x,,proj-plat,,code-x"
+check "pick names"        "${(j:,:)${lines[@]%%$'\t'*}}"     ",,tkt-ABC-1-x,,proj-plat,,code-x"
 hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
 row=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "pick header"       "${hdr[1,10]}"                     "   SESSION"
@@ -256,8 +269,8 @@ rm -rf "$XDG_CACHE_HOME"; unset XDG_CACHE_HOME
 # Stacks and ticket groups in the sessions view (review sessions)
 export XDG_CACHE_HOME=$(mktemp -d)
 mkdir -p "$XDG_CACHE_HOME/zse/activity"
-printf 'state=submitted\nlabel=commented\nhead=x/base\nbase=main\nticket=PCS-100\n' >"$XDG_CACHE_HOME/zse/activity/rev-s1.pr"
-printf 'state=submitted\nlabel=commented\nhead=x/top\nbase=x/base\nticket=PCS-100\n' >"$XDG_CACHE_HOME/zse/activity/rev-s2.pr"
+printf 'state=submitted\nlabel=commented\nhead=x/base\nbase=main\nticket=ABC-100\n' >"$XDG_CACHE_HOME/zse/activity/rev-s1.pr"
+printf 'state=submitted\nlabel=commented\nhead=x/top\nbase=x/base\nticket=ABC-100\n' >"$XDG_CACHE_HOME/zse/activity/rev-s2.pr"
 printf 'state=submitted\nlabel=commented\nhead=y\nbase=main\nticket=OPT-555\n' >"$XDG_CACHE_HOME/zse/activity/rev-s3.pr"
 printf 'state=submitted\nlabel=commented\nhead=z\nbase=main\nticket=OPT-555\n' >"$XDG_CACHE_HOME/zse/activity/rev-s4.pr"
 zellij() { :; }
@@ -291,7 +304,7 @@ ZSE_REQ_DIR=$(mktemp -d)
 gh() {
   case "$*" in
     *user-review-requested*) print -r '[{"url":"https://github.com/o/r1/pull/1","repository":{"nameWithOwner":"o/r1"},"number":1,"title":"Fix A","author":{"login":"theo"},"createdAt":"2026-11-20T10:00:00Z"},{"url":"https://github.com/o/r2/pull/2","repository":{"nameWithOwner":"o/r2"},"number":2,"title":"Add B","author":{"login":"app/bot[bot]"},"createdAt":"2026-11-25T10:00:00Z"}]' ;;
-    *" author:app/taktile-claudius"*) print -r '[{"url":"https://github.com/o/r20/pull/20","repository":{"nameWithOwner":"o/r20"},"number":20,"title":"Bot for Matei","author":{"login":"app/taktile-claudius"},"assignees":[{"login":"mateimicu"}],"createdAt":"2026-11-27T10:00:00Z"},{"url":"https://github.com/o/r21/pull/21","repository":{"nameWithOwner":"o/r21"},"number":21,"title":"Bot for others","author":{"login":"app/taktile-claudius"},"assignees":[{"login":"someone"}],"createdAt":"2026-11-27T10:00:00Z"}]' ;;
+    *" author:app/example-bot"*) print -r '[{"url":"https://github.com/o/r20/pull/20","repository":{"nameWithOwner":"o/r20"},"number":20,"title":"Bot for Max","author":{"login":"app/example-bot"},"assignees":[{"login":"max-owner"}],"createdAt":"2026-11-27T10:00:00Z"},{"url":"https://github.com/o/r21/pull/21","repository":{"nameWithOwner":"o/r21"},"number":21,"title":"Bot for others","author":{"login":"app/example-bot"},"assignees":[{"login":"someone"}],"createdAt":"2026-11-27T10:00:00Z"}]' ;;
     *team-review-requested*) print -r '[{"url":"https://github.com/o/r2/pull/2","repository":{"nameWithOwner":"o/r2"},"number":2,"title":"Add B","author":{"login":"app/bot[bot]"},"createdAt":"2026-11-25T10:00:00Z"},{"url":"https://github.com/o/r3/pull/3","repository":{"nameWithOwner":"o/r3"},"number":3,"title":"Team C","author":{"login":"ann"},"createdAt":"2026-11-10T10:00:00Z"}]' ;;
     *) return 1 ;;
   esac
@@ -315,7 +328,7 @@ check "req no lock left"  "${#locks}" 0
 ZSE_REQ_QUERY[github]='broken'
 _z_req_fetch github
 check "req error kept"    "$([[ -r $ZSE_REQ_DIR/github.error && -r $ZSE_REQ_DIR/github.json ]] && print 1)" 1
-check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${${(f)$(<$ZSE_REQ_DIR/github.error)}[1]} (exit 1) · platform-team ✓ 0m · Claudius — · new commits — · Slack —"
+check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${${(f)$(<$ZSE_REQ_DIR/github.error)}[1]} (exit 1) · example-team ✓ 0m · Botty — · new commits — · Slack —"
 check "req error logged"  "$(command grep -c 'ERROR req/github .* failed after .*: exit 1' "$ZSE_LOG")" 1
 # The reason, from gh's stderr, in the status and the log
 gh_ok=$functions[gh]
@@ -388,8 +401,8 @@ rm -f "$ZSE_REQ_DIR/bot.json"
 () {
   local ZSE_REQ_DIR=$(mktemp -d)
   print -r -- '[
-    {"url":"https://github.com/o/s/pull/1","repo":"o/s","number":1,"title":"Base","author":"a","at":"2026-11-20T00:00:00Z","source":"github","head":"x/base","base":"main","ticket":"PCS-100"},
-    {"url":"https://github.com/o/s/pull/2","repo":"o/s","number":2,"title":"Top","author":"a","at":"2026-11-21T00:00:00Z","source":"github","head":"x/top","base":"x/base","ticket":"PCS-100"},
+    {"url":"https://github.com/o/s/pull/1","repo":"o/s","number":1,"title":"Base","author":"a","at":"2026-11-20T00:00:00Z","source":"github","head":"x/base","base":"main","ticket":"ABC-100"},
+    {"url":"https://github.com/o/s/pull/2","repo":"o/s","number":2,"title":"Top","author":"a","at":"2026-11-21T00:00:00Z","source":"github","head":"x/top","base":"x/base","ticket":"ABC-100"},
     {"url":"https://github.com/o/s/pull/3","repo":"o/s","number":3,"title":"Alone","author":"a","at":"2026-11-19T00:00:00Z","source":"github","head":"y","base":"main"},
     {"url":"https://github.com/o/s/pull/4","repo":"o/s","number":4,"title":"Tick A","author":"a","at":"2026-11-18T00:00:00Z","source":"team","head":"z1","base":"main","ticket":"OPT-555"},
     {"url":"https://github.com/o/s/pull/5","repo":"o/s","number":5,"title":"Tick B","author":"a","at":"2026-11-22T00:00:00Z","source":"github","head":"z2","base":"main","ticket":"OPT-555"}]' >"$ZSE_REQ_DIR/github.json"
@@ -398,7 +411,7 @@ rm -f "$ZSE_REQ_DIR/bot.json"
   check "group order"       "${(j:,:)keys}" "3,1,2,5,4"
   local top=${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/} hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
   check "group tree"        "${top##*d  }" "└ Top"
-  check "group ticket col"  "${#${hdr%%TICKET*}} ${#${hdr%%TITLE*}}" "${#${top%%PCS-100*}} ${#${top%%└*}}"
+  check "group ticket col"  "${#${hdr%%TICKET*}} ${#${hdr%%TITLE*}}" "${#${top%%ABC-100*}} ${#${top%%└*}}"
   check "group alone"       "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}##*  }" "Alone"
   rm -rf "$ZSE_REQ_DIR"
 }
@@ -446,7 +459,7 @@ _t_stream() {
   _t_search "is:dm github.com/ pull $w" "" 'For the next page of results use cursor `C2`' \
     "$(_t_msg DM Theo U2 2026-11-26T10:00:00Z 'stamp? <https://github.com/o/r1/pull/1/files#diff|github.com/o/r1/pull/1/files>')" \
     "$(_t_msg DM Me U1 2026-11-26T10:00:00Z 'mine <https://github.com/o/r11/pull/11|x>')" \
-    "$(_t_msg DM Claudius U3 2026-11-26T10:00:00Z 'digest <https://github.com/o/r12/pull/12|x>' bot)"
+    "$(_t_msg DM Botty U3 2026-11-26T10:00:00Z 'digest <https://github.com/o/r12/pull/12|x>' bot)"
   _t_search "is:dm github.com/ pull $w" C2 "$end" \
     "$(_t_msg DM Bo U4 2026-11-25T10:00:00Z 'closed one <https://github.com/o/r5/pull/5|x>')" \
     "$(_t_msg DM Bot U5 2026-11-25T10:00:00Z 'my own <https://github.com/o/r7/pull/7|x>')" \
@@ -459,15 +472,15 @@ _t_stream() {
   _t_search "@me github.com/ pull $w" "" "$end" \
     "$(_t_msg '#proj-x' Ann U8 2026-11-25T10:00:00Z 'review please <@U1|me> <https://github.com/o/r4/pull/4|x>')" \
     "$(_t_msg '#proj-y' Ann U8 2026-11-25T10:00:00Z 'group mention <!subteam^S1> <https://github.com/o/r13/pull/13|x>')"
-  _t_search "in:#team-platform github.com/ pull $w" "" "$end" \
-    "$(_t_msg '#team-platform' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
-    "$(_t_msg '#team-platform' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
-    "$(_t_msg '#team-platform' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
-    "$(_t_msg '#team-platform' Fay U12 2026-11-24T12:00:00Z 'SH: ping in my shift <https://github.com/o/r12/pull/12|x>')"
+  _t_search "in:#team-support github.com/ pull $w" "" "$end" \
+    "$(_t_msg '#team-support' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
+    "$(_t_msg '#team-support' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
+    "$(_t_msg '#team-support' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
+    "$(_t_msg '#team-support' Fay U12 2026-11-24T12:00:00Z 'SH: ping in my shift <https://github.com/o/r12/pull/12|x>')"
   _t_call mcp__claude_ai_Linear__get_notifications '{"limit":50}' '{"notifications":[
-    {"type":"pullRequestReviewRequested","title":"Ten","subtitle":"Katia Recard requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null},
-    {"type":"pullRequestReviewRequested","title":"Gone","subtitle":"Katia Recard requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":"2026-11-24T10:00:00.000Z"},
-    {"type":"issueNewComment","title":"Eleven","subtitle":"Katia Recard commented","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null}],"hasNextPage":false}'
+    {"type":"pullRequestReviewRequested","title":"Ten","subtitle":"Kim Lee requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null},
+    {"type":"pullRequestReviewRequested","title":"Gone","subtitle":"Kim Lee requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":"2026-11-24T10:00:00.000Z"},
+    {"type":"issueNewComment","title":"Eleven","subtitle":"Kim Lee commented","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null}],"hasNextPage":false}'
 }
 now_iso=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $EPOCHSECONDS)
 old_iso=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - (ZSE_REQ_DAYS + 2) * 86400)))
@@ -496,14 +509,14 @@ gh() {
     "p6":{"pullRequest":{"url":"https://github.com/o/r8/pull/8","title":"Eight","state":"OPEN","author":{"login":"dan"},"reviews":{"nodes":[]}}},
     "p7":{"pullRequest":{"url":"https://github.com/o/r9/pull/9","title":"Nine","state":"OPEN","author":{"login":"eve"},"reviews":{"nodes":[]}}},
     "p9":{"pullRequest":{"url":"https://github.com/o/r12/pull/12","title":"Twelve","state":"OPEN","author":{"login":"fay"},"reviews":{"nodes":[]}}},
-    "p8":{"pullRequest":{"url":"https://github.com/o/r10/pull/10","title":"Ten","state":"OPEN","author":{"login":"katia-recard-taktile"},"reviews":{"nodes":[]}}}}}'
+    "p8":{"pullRequest":{"url":"https://github.com/o/r10/pull/10","title":"Ten","state":"OPEN","author":{"login":"kim-lee-example"},"reviews":{"nodes":[]}}}}}'
 }
 parsed=$(_t_stream | _z_req_slack_parse)
 check "slack parse error" "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.error')" null
 check "slack parse urls"  "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '[.items[] | "\(.url | sub(".*github.com/"; "")) \(.via)"] | join(",")')" "o/r1/pull/1 dm,o/r12/pull/12 sh,o/r12/pull/12 sh,o/r4/pull/4 @,o/r5/pull/5 dm,o/r6/pull/6 dm,o/r7/pull/7 dm,o/r8/pull/8 sh,o/r9/pull/9 sh,o/ws/pull/26 dm,o/ws/pull/31 dm,o/ws/pull/32 dm"
 check "slack parse text"  "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.items[0].text')" "stamp? https://github.com/o/r1/pull/1/files#diff"
 check "slack parse at"    "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.items[0].at')" 2026-11-26T10:00:00Z
-check "linear parse"      "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -c '[.linear[] | [.title, .from]]')" '[["Ten","Katia Recard"]]'
+check "linear parse"      "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -c '[.linear[] | [.title, .from]]')" '[["Ten","Kim Lee"]]'
 check "slack page missing" "$(_t_stream | ${ZSE_JQ:-jq} -c 'select(.message.content[0].input.cursor? != "C2")' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "1 Slack result pages not fetched"
 check "slack query missing" "$(_t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.query? // "") | startswith("to:me") | not)' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "missing searches: to:me "
 rm -f "$ZSE_REQ_DIR"/*.json(N) "$ZSE_REQ_DIR"/*.error(N)
@@ -518,7 +531,7 @@ lines=("${(@f)$(_t_rl 100)}")
 check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r8/pull/8,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10"
 plain=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "linear icon"       "${plain[(w)2]}"                  $'\U000f0c0d'
-check "linear author"     "${plain[(w)4]}"                  "Katia"
+check "linear author"     "${plain[(w)4]}"                  "Kim"
 check "sh icon"           "${${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)2]}" $'\U000f078f'
 check "slack icon"        "${${${lines[5]#*$'\t'}//$'\e'\[[0-9;]#m/}[(w)2]}" $'\uf198'
 check "sh bar red"        "$([[ ${lines[3]} == *"$(_z_hex_fg ff5f5f)▌"* ]] && print 1)" 1
@@ -739,12 +752,12 @@ unfunction claude
   zellij() { [[ $1 == list-sessions ]] && print -rl -- rev-ws-1-a rev-infra-22-b; return 0; }
   claude() { return 1; }
   _z_reg_write rev-ws-1-a review /tmp "" https://github.com/o/workspace-services/pull/1
-  _z_reg_write rev-infra-22-b review /tmp "" https://github.com/o/taktile-infra/pull/22
+  _z_reg_write rev-infra-22-b review /tmp "" https://github.com/o/example-infra/pull/22
   _z_reg_write rev-x-333-c review /tmp "" https://github.com/o/x/pull/333
   _z_reg_set rev-ws-1-a title "Title one"; _z_reg_set rev-infra-22-b title "Title two"; _z_reg_set rev-x-333-c title "Title three"
-  _z_reg_set rev-ws-1-a repo workspace-services; _z_reg_set rev-infra-22-b repo taktile-infra
-  printf 'state=new\nlabel=new\nsummary=+2\nauthor=Robin 🤖\nbot=1\ncommits=2\ncomments=1\nreviews=10\nwait_since=2026-11-30T10:00:00Z\nticket=PCS-12345\n' >"$XDG_CACHE_HOME/zse/activity/rev-ws-1-a.pr"
-  printf 'state=submitted\nlabel=commented\nauthor=Katia\n' >"$XDG_CACHE_HOME/zse/activity/rev-infra-22-b.pr"
+  _z_reg_set rev-ws-1-a repo workspace-services; _z_reg_set rev-infra-22-b repo example-infra
+  printf 'state=new\nlabel=new\nsummary=+2\nauthor=Rory 🤖\nbot=1\ncommits=2\ncomments=1\nreviews=10\nwait_since=2026-11-30T10:00:00Z\nticket=ABC-12345\n' >"$XDG_CACHE_HOME/zse/activity/rev-ws-1-a.pr"
+  printf 'state=submitted\nlabel=commented\nauthor=Kim\n' >"$XDG_CACHE_HOME/zse/activity/rev-infra-22-b.pr"
   printf 'state=new\nlabel=pending\nsummary=pending\nauthor=Gabrielscinteie\nwait_since=2026-11-29T10:00:00Z\n' >"$XDG_CACHE_HOME/zse/activity/rev-x-333-c.pr"
   local -a lines=("${(@f)$(FZF_COLUMNS=180 _z_pick_lines --cached)}")
   hdr=${${lines[1]#*$'\t'}//$e\[[0-9;]#m/}
@@ -757,12 +770,12 @@ unfunction claude
   done
   check "align sessions rows"  "$rows" 3
   check "align sessions title" "$bad" 0
-  check "sessions bot after"   "$([[ ${(M)lines:#rev-ws-1-a*} == *"Robin 🤖"* ]] && print 1)" 1
+  check "sessions bot after"   "$([[ ${(M)lines:#rev-ws-1-a*} == *"Rory 🤖"* ]] && print 1)" 1
   check "sessions wait dash"   "$([[ ${${(M)lines:#rev-infra-22-b*}//$e\[[0-9;]#m/} == *" — "* ]] && print 1)" 1
   # Requests view: a bot PR, a session, a reviewed PR, a long author
   print -r -- '[
-    {"url":"https://github.com/o/workspace-services/pull/1","repo":"o/workspace-services","number":1,"title":"Title one","author":"app/taktile-claudius","name":"Robin","bot":true,"created":"2026-11-20T00:00:00Z","wait":"2026-11-30T00:00:00Z","at":"2026-11-20T00:00:00Z","source":"github","ticket":"PCS-12345"},
-    {"url":"https://github.com/o/taktile-infra/pull/7","repo":"o/taktile-infra","number":7,"title":"Title two","author":"katia-r","name":"Katia","created":"2026-11-21T00:00:00Z","wait":null,"reviewed":"2026-11-25T00:00:00Z","at":"2026-11-21T00:00:00Z","source":"github"},
+    {"url":"https://github.com/o/workspace-services/pull/1","repo":"o/workspace-services","number":1,"title":"Title one","author":"app/example-bot","name":"Rory","bot":true,"created":"2026-11-20T00:00:00Z","wait":"2026-11-30T00:00:00Z","at":"2026-11-20T00:00:00Z","source":"github","ticket":"ABC-12345"},
+    {"url":"https://github.com/o/example-infra/pull/7","repo":"o/example-infra","number":7,"title":"Title two","author":"kim-l","name":"Kim","created":"2026-11-21T00:00:00Z","wait":null,"reviewed":"2026-11-25T00:00:00Z","at":"2026-11-21T00:00:00Z","source":"github"},
     {"url":"https://github.com/o/x/pull/333","repo":"o/x","number":333,"title":"Title three","author":"gabriel","name":"Gabrielscinteie","created":"2026-11-01T00:00:00Z","wait":"2026-11-29T00:00:00Z","at":"2026-11-01T00:00:00Z","source":"team"}]' >"$ZSE_REQ_DIR/github.json"
   lines=("${(@f)$(FZF_COLUMNS=180 _z_req_lines)}")
   hdr=${${lines[1]#*$'\t'}//$e\[[0-9;]#m/}
@@ -775,7 +788,7 @@ unfunction claude
   done
   check "align requests rows"  "$rows" 3
   check "align requests title" "$bad" 0
-  check "requests bot after"   "$([[ ${lines[*]} == *"Robin 🤖"* ]] && print 1)" 1
+  check "requests bot after"   "$([[ ${lines[*]} == *"Rory 🤖"* ]] && print 1)" 1
   unfunction zellij claude
   rm -rf "$XDG_CACHE_HOME" "$ZSE_STATE_DIR"
 }
@@ -926,8 +939,8 @@ unfunction claude
   gh() {
     case "$*" in
       "api user"*) print me ;;
-      *pull/1*) print -r '{"author":{"login":"app/taktile-claudius"},"isDraft":false,"reviewRequests":[{"__typename":"Team","name":"Platform Team","slug":"taktile-org/platform-team"}],"assignees":[{"login":"someone"}],"labels":[{"name":"infra"}],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Bot PR","baseRefName":"main"}' ;;
-      *pull/2*) print -r '{"author":{"login":"ann"},"isDraft":true,"reviewRequests":[{"__typename":"Team","name":"Other","slug":"taktile-org/other-team"}],"assignees":[],"labels":[],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Draft PR","baseRefName":"main"}' ;;
+      *pull/1*) print -r '{"author":{"login":"app/example-bot"},"isDraft":false,"reviewRequests":[{"__typename":"Team","name":"Example Team","slug":"example-org/example-team"}],"assignees":[{"login":"someone"}],"labels":[{"name":"infra"}],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Bot PR","baseRefName":"main"}' ;;
+      *pull/2*) print -r '{"author":{"login":"ann"},"isDraft":true,"reviewRequests":[{"__typename":"Team","name":"Other","slug":"example-org/other-team"}],"assignees":[],"labels":[],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Draft PR","baseRefName":"main"}' ;;
       *) print -u2 'HTTP 404: Not Found'; return 1 ;;
     esac
   }
@@ -938,13 +951,13 @@ unfunction claude
   _z_manual_add https://github.com/o/r/pull/3
   _z_manual_add https://github.com/o/r/pull/9
   check "manual once"       "$(wc -l <$ZSE_MANUAL_FILE | tr -d ' ')" 4
-  check "manual data"       "$(jq -sc '.[0] | [.me, .pr.author, .pr.reviewRequests[0], .pr.labels[0]]' $ZSE_MANUAL_FILE)" '["me","app/taktile-claudius","taktile-org/platform-team","infra"]'
+  check "manual data"       "$(jq -sc '.[0] | [.me, .pr.author, .pr.reviewRequests[0], .pr.labels[0]]' $ZSE_MANUAL_FILE)" '["me","app/example-bot","example-org/example-team","infra"]'
   check "manual listed"     "$(jq -sc '.[2].listed' $ZSE_MANUAL_FILE)" '["team"]'
   check "manual no data"    "$(jq -sc '.[3].pr' $ZSE_MANUAL_FILE)" null
   l=("${(@f)$(_z_manual_report)}")
   check "report count"      "$l[1]" "# PRs reviewed by URL (4)"
-  check "report claudius"   "$(print -rl -- $l | command grep -c 'why not listed: Claudius PR; assignees (someone) not in ZSE_REQ_BOT_OWNERS')" 1
-  check "report draft"      "$(print -rl -- $l | command grep -c 'why not listed: draft: .*; review requested only from: taktile-org/other-team')" 1
+  check "report botty"   "$(print -rl -- $l | command grep -c 'why not listed: Botty PR; assignees (someone) not in ZSE_REQ_BOT_OWNERS')" 1
+  check "report draft"      "$(print -rl -- $l | command grep -c 'why not listed: draft: .*; review requested only from: example-org/other-team')" 1
   check "report listed"     "$(print -rl -- $l | command grep -c 'listed in the picker (team)')" 1
   check "report no data"    "$(print -rl -- $l | command grep -c 'no GitHub data')" 1
   # Due 7 days after the oldest new entry (no check yet), then 7 days after
@@ -1020,23 +1033,23 @@ unfunction claude
   rm -rf $d
 }
 
-# Requests view (_z_req_prinfo): a Claudius PR names the requester from its
-# footer, not the first assignee; no footer: Claudius.
+# Requests view (_z_req_prinfo): a Botty PR names the requester from its
+# footer, not the first assignee; no footer: Botty.
 () {
   local out
   gh() {
     print -r -- '{"data":{"viewer":{"login":"me"},
       "p1":{"pullRequest":{"url":"https://github.com/o/r/pull/1","headRefName":"b","baseRefName":"main","title":"t","createdAt":"2026-11-20T00:00:00Z",
-        "body":"x\n🤖 Generated with Claudius · <sub>requested by @vlad-r</sub>","author":{"login":"taktile-claudius"},
-        "assignees":{"nodes":[{"login":"matei-m","name":"Matei M"},{"login":"vlad-r","name":"Vlad R"}]},"commits":{"nodes":[]},"reviews":{"nodes":[]}}},
+        "body":"x\n🤖 Generated with Botty · <sub>requested by @val-r</sub>","author":{"login":"example-bot"},
+        "assignees":{"nodes":[{"login":"max-m","name":"Max M"},{"login":"val-r","name":"Val R"}]},"commits":{"nodes":[]},"reviews":{"nodes":[]}}},
       "p2":{"pullRequest":{"url":"https://github.com/o/r/pull/2","headRefName":"b","baseRefName":"main","title":"t","createdAt":"2026-11-20T00:00:00Z",
-        "body":"Software factory build","author":{"login":"taktile-claudius"},
-        "assignees":{"nodes":[{"login":"matei-m","name":"Matei M"}]},"commits":{"nodes":[]},"reviews":{"nodes":[]}}}}}'
+        "body":"Software factory build","author":{"login":"example-bot"},
+        "assignees":{"nodes":[{"login":"max-m","name":"Max M"}]},"commits":{"nodes":[]},"reviews":{"nodes":[]}}}}}'
   }
   _no_timeout() { shift; "$@"; }
   out=$(print -r -- '[{"url":"https://github.com/o/r/pull/1","at":"2026-11-20T00:00:00Z"},{"url":"https://github.com/o/r/pull/2","at":"2026-11-20T00:00:00Z"}]' \
     | ZSE_TIMEOUT=_no_timeout _z_req_prinfo | ${ZSE_JQ:-jq} -r '[.[].name] | join(",")')
-  check "prinfo requester"  "$out" "Vlad,Claudius"
+  check "prinfo requester"  "$out" "Val,Botty"
   unfunction gh
 }
 
