@@ -682,7 +682,8 @@ NAME`, `zsep [NAME]` → `zse -l code-resume [NAME]`.
 ### Switching sessions quickly
 
 1. **`Ctrl Space`** — a `shared` keybind that opens `zse pick` in a
-   floating pane (it closes after the pick). One keystroke from any mode.
+   floating pane of 80% × 80%, centred (it closes after the pick). One
+   keystroke from any mode.
    Zellij's own session manager stays on `Ctrl o` → `w`.
 2. **`zse switch <name>`** — in-place switch when you know the name;
    `<TAB>` completes it.
