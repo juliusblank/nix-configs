@@ -37,7 +37,7 @@ gives them the new names.
 | Use case | Layout file | Pane shape | Claude command |
 |---|---|---|---|
 | **code** (default) | `code.kdl` | claude · (shell · tig) · compact bar | `zse-claude --own` |
-| **project** | `project.kdl` | tabs: master (claude · (shell · (git \| agents status))) + agents (full-screen) | master: `zse-claude --own`; agents: `claude agents --cwd <repo>` |
+| **project** | `project.kdl` | tabs: project (claude · (shell · (git \| agents status))) + agents (full-screen) | project: `zse-claude --own`; agents: `claude agents --cwd <repo>` |
 | **ticket** | `ticket.kdl` | claude · (shell · tig) · compact bar | `zse-claude --own --worktree <ID>` (`zse-meta wt`) |
 | **review** | `review.kdl` | claude · (shell · CI) · compact bar (no tig) | `zse-claude --own --first-prompt "/review-plus:review <PR URL>"` (`zse-meta url`; review on first start; own conversation) |
 | **review-doc** | `review-doc.kdl` | claude · shell · compact bar (no tig, no CI) | `zse-claude --own --first-prompt "/tktl-eng-delivery:review-doc <url>"` (`zse-meta url`; review on first start; own conversation) |
@@ -56,7 +56,7 @@ derived from the session name and the pane's start directory. If a transcript wi
 (`--resume <id>`); otherwise it starts a fresh conversation under that ID
 (`--session-id <id>`). This replaces `claude --continue`, which resumes
 the most recent conversation **in the directory** — so a new `project`
-master in a repo where a `code` session ran before picked up that
+session in a repo where a `code` session ran before picked up that
 session's conversation. Old conversations stay reachable via `/resume`.
 
 The `agents` tab in `project` runs `claude agents --cwd <repo>` — a
@@ -66,7 +66,7 @@ Each claude pane also exports `ZSE_USE_CASE=<code|project|ticket|review|daily|ex
 (`code-resume` exports `code`) for zse's own scripts. The `project`, `ticket`,
 `review` and `review-doc` panes also export `DELIVERY_SESSION=<use case>`, the
 variable the delivery plugins (`project`, `ticket`, `review`) key off: the
-`project` plugin has a `SessionStart` hook that injects the master-session
+`project` plugin has a `SessionStart` hook that injects the project-session
 ground rules (`project/rules.md` and a mode file) when
 `DELIVERY_SESSION=project` and the cwd is not a `.claude/worktrees/*`
 sub-session. The hook fires on startup,
@@ -140,16 +140,16 @@ SSH-agent prompts.
 
 ### project
 
-A long-running "master" plan that dispatches ticket sub-sessions via
+A long-running project session that dispatches ticket sub-sessions via
 `claude agents`. Two explicit tabs:
 
-- **master** (default focus): `zse-claude --own` from the repo root — the
+- **project** (default focus): `zse-claude --own` from the repo root — the
   project's own conversation, independent of other sessions in the same
   repo and of agent sub-sessions.
   The git row on the right splits into git (left) and the **agents
   status pane (`zse-agents`)** (right): one line per Claude session under
   the repo root (state, name, `int` / `bg`, age, worktree), redrawn every
-  5 s (`ZSE_AGENTS_INTERVAL`), master itself left out. Source is
+  5 s (`ZSE_AGENTS_INTERVAL`), the project session itself left out. Source is
   `claude agents --json --cwd <repo>` — Claude Code has no compact or
   embeddable agent view of its own. `q` quits; Enter restarts it.
 - **agents**: full-screen `claude agents --cwd <repo>` for inspecting,
@@ -158,7 +158,7 @@ A long-running "master" plan that dispatches ticket sub-sessions via
   other sessions in the same repo (e.g. a `code` session) also show.
 
 The compact bar renders in both tabs via `default_tab_template` and shows
-`master | agents` with the active tab highlighted. Switch tabs with
+`project | agents` with the active tab highlighted. Switch tabs with
 `Alt ←` / `Alt →`, or `Ctrl t` then `←` / `→` or `1`–`9`.
 
 ### ticket

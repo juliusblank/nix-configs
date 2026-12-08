@@ -691,7 +691,7 @@ _z_branch_worktree() {
 
 # _z_ticket_worktree ROOT ID — the ticket's worktree `.claude/worktrees/ID`:
 # the tktl-eng-delivery plugin's `scripts/worktree.sh` when the plugin is
-# installed (one implementation with the project master's ticket sessions),
+# installed (one implementation with the project session's ticket sessions),
 # else `_z_branch_worktree` on `$ZSE_BRANCH_USER/ID`.
 _z_ticket_worktree() {
   emulate -L zsh
