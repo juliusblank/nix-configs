@@ -409,6 +409,11 @@ let
                     floating true
                     close_on_exit true
                     name "zse pick"
+                    // 80% of the screen, centred; Zellij's default is about half.
+                    x "10%"
+                    y "10%"
+                    width "80%"
+                    height "80%"
                 }
                 SwitchToMode "Normal"
             }
