@@ -21,13 +21,19 @@ ZSE_REPO_SHORT[example-services]=svc
 ZSE_REPO_COLOR[example-infra]=6fb3a3
 ZSE_REPO_COLOR[example-services]=7f9fcf
 
-# Review requests: your team's PRs and the bot's PRs for some owners.
-ZSE_REQ_SOURCES=(github team bot rereview slack)
+# Review requests: your team's PRs, the bot's PRs for some owners, and
+# the bot's PRs assigned to you (`mine`, drafts too).
+ZSE_REQ_SOURCES=(github mine team bot rereview slack)
 ZSE_REQ_LABEL[team]=example-team
 ZSE_REQ_LABEL[bot]=Botty
+ZSE_REQ_LABEL[mine]='Botty for you'
 ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false -author:app/example-bot -author:app/example-automation'
 ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
+ZSE_REQ_QUERY[mine]='author:app/example-bot assignee:@me'
 ZSE_REQ_BOT_OWNERS=(sam-example alex-example)
+# Team PRs from these authors (your squad) stay listed for 30 days without
+# activity (ZSE_REQ_SQUAD_DAYS), not 7. Empty: the ZSE_REQ_BOT_OWNERS people.
+#ZSE_REQ_SQUAD=(sam-example alex-example)
 ZSE_REQ_LINEAR_SEARCH='is:pr org:example-org archived:false'
 
 # SH requests: PR links in the support channel, only in your shifts
