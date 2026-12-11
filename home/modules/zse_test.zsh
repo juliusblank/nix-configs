@@ -1134,6 +1134,45 @@ unfunction claude
 # Only ever remove temporary directories.
 [[ $ZSE_STATE_DIR == ${TMPDIR:-/tmp}* || $ZSE_STATE_DIR == /tmp/* || $ZSE_STATE_DIR == /private/* ]] \
   && rm -rf "$ZSE_STATE_DIR"
+# zse ls panel: cells fit, short places, every row exactly the box width
+() {
+  _z_fit_r abc 5;                    check "ls fit pad"   "[$REPLY]" "[abc  ]"
+  _z_fit_r abcdefgh 5;               check "ls fit cut"   "$REPLY" "abcd…"
+  _z_ls_where_r $HOME/github/o/web-app 17;  check "ls where repo" "$REPLY" web-app
+  _z_ls_where_r $HOME/github/o/workspace-services/.claude/worktrees/ABC-1 17
+  check "ls where worktree" "$REPLY" ws/ABC-1
+  _z_ls_where_r /var/tmp/a/very/long/path/somewhere 12; check "ls where tail" "$REPLY" "…/somewhere"
+  local d=$(mktemp -d)
+  local ZSE_STATE_DIR=$d/reg ZSE_STALE_DIR=$d/stale
+  mkdir -p $ZSE_STATE_DIR $d/w
+  print -l use_case=ticket dir=$d/w aws_profile=dev >$ZSE_STATE_DIR/tkt-ABC-1-a-very-long-session-name-here
+  print -l use_case=code dir=$d/gone >$ZSE_STATE_DIR/code-x
+  unset ZSE_REG_LOADED
+  zellij() { [[ $1 == list-sessions ]] && print -l tkt-ABC-1-a-very-long-session-name-here other; return 0; }
+  setopt local_options extended_glob
+  local out line
+  local -a widths
+  out=$(COLUMNS=120 _z_ls_panel)
+  for line in ${(f)out}; do
+    line=${line//$'\e'\[[0-9;]##m/}
+    _z_width_r "$line"; widths+=($REPLY)
+  done
+  check "ls panel rows"   "${#widths}" 7
+  check "ls panel width"  "${(j: :)${(@u)widths}}" 88
+  check "ls panel aws"    "$(print -r -- ${out//$'\e'\[[0-9;]##m/} | command grep -c ' aws ')" 1
+  check "ls panel orphan" "$(print -r -- ${out//$'\e'\[[0-9;]##m/} | command grep -c 'code-x .*orphan')" 1
+  check "ls panel foot"   "$(print -r -- ${${(f)out}[6]//$'\e'\[[0-9;]##m/} | command grep -c '1 running · 0 stopped · 1 orphan · 1 untracked')" 1
+  widths=()
+  for line in ${(f)"$(COLUMNS=80 _z_ls_panel)"}; do
+    line=${line//$'\e'\[[0-9;]##m/}; _z_width_r "$line"; widths+=($REPLY)
+  done
+  check "ls panel narrow" "${(j: :)${(@u)widths}}" 80
+  check "ls panel too narrow" "$(COLUMNS=70 _z_ls_panel; print $?)" 1
+  unfunction zellij
+  unset ZSE_REG_LOADED
+  rm -rf $d
+}
+
 rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
 print

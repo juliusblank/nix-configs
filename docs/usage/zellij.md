@@ -349,11 +349,19 @@ sessions: stop them with `zse stop --all` before you change it, and run
     ticket / explore: the worktree), and no running Claude may have it
     open: quit it first. Example: `cd ~/github/taktile-org/taktile-infra
     && zse -t platform-shifts -r a669660c-… platform-shifts`.
-- **`zse ls`** — every registered session with use case, state, activity
-  (running sessions), AWS flag and start directory. States: `running`, `stopped`, `orphan` (start
-  directory is gone; `zse kill` it), plus `untracked` (a live Zellij
-  session that zse did not start) and `old-exited` (a serialized session
-  from before the registry).
+- **`zse ls`** — every registered session, in a terminal as a box like
+  the `zse restart` panel, at most 88 cells wide. Each row: a state mark
+  (`●` running, `○` stopped, `✗` orphan, `?` untracked), the use-case icon,
+  the name (dim when stopped or stale), the activity (running sessions) or
+  the state, the status (the stale reason, else the review state), `aws`
+  when the session has an AWS profile, and the place: the repo, or
+  `<short repo>/<worktree>` for a worktree. The footer counts the states,
+  the waiting and the busy sessions. Narrower than 79 cells, with a pipe,
+  `NO_COLOR` or `ZSE_UI=plain`: the plain table with all columns (name, use
+  case, state, activity, review, stale, AWS, full directory). States:
+  `running`, `stopped`, `orphan` (start directory is gone; `zse kill` it),
+  plus `untracked` (a live Zellij session that zse did not start) and
+  `old-exited` (a serialized session from before the registry).
 - **`zse stop [NAME]`** — stop the session (`zellij kill-session`).
   Registry entry, worktree and Claude conversation stay. Default NAME: the
   current session. `--all` stops every running session except the current
@@ -401,7 +409,7 @@ sessions: stop them with `zse stop --all` before you change it, and run
   rows (approved, merged, closed, stale) are grey. The current row is
   bold on a light slate background with an amber `▌`. Then background
   agents and the title. Reviews that need attention come first in their
-  group, closed and merged ones last. `zse ls` has a REVIEW column. Sessions are
+  group, closed and merged ones last. `zse ls` shows it in its status column. Sessions are
   grouped by type, each group under a separator line (`reviews ───`):
   reviews, doc reviews, tickets, projects, explorations, code, daily, other
   (no registered use case). In a group, running sessions come first (busy,
@@ -427,7 +435,7 @@ sessions: stop them with `zse stop --all` before you change it, and run
     `~/.cache/zse/stale/<name>` and refreshes it in the background (one
     GraphQL call after `ZSE_STALE_TTL_GH` = 1 h, one `claude -p` Linear
     call after `ZSE_STALE_TTL_LIN` = 6 h), then reloads. The preview says
-    the reason and the check time. `zse ls` has a STALE column.
+    the reason and the check time. `zse ls` shows the reason in its status column.
   - Activity, left of STATE: `󰒓 running` (md-cog, yellow), `󰂞 input
     needed` (md-bell_ring, red, bold: a permission prompt or a question),
     `󰒲 idle` (md-sleep, grey), `󰏃 stopped` (md-octagon, red; the row is

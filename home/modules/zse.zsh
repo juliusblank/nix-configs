@@ -3661,9 +3661,152 @@ _zse_start() {
   _z_launch "$name" "$use_case" "$dir" "$aws"
 }
 
+# ----- zse ls: the panel view -----
+
+# _z_fit_r TEXT WIDTH — TEXT cut (…) or padded with spaces to WIDTH cells.
+_z_fit_r() {
+  _z_cut_r "$1" "$2"
+  local t=$REPLY
+  _z_width_r "$t"
+  REPLY="$t${(l:$(($2 - REPLY)):: :)}"
+}
+
+# _z_ls_where_r DIR WIDTH — a short place for DIR: the repo under
+# ~/github/<owner>/<repo>, a worktree as <short repo>/<id>; else the end of
+# the path. At most WIDTH cells.
+_z_ls_where_r() {
+  emulate -L zsh
+  local d=$1 t
+  local -i w=$2
+  if [[ $d == $HOME/github/*/* ]]; then
+    local -a p=(${(s:/:)${d#$HOME/github/}})
+    if [[ ${p[3]:-} == .claude && ${p[4]:-} == worktrees && -n ${p[5]:-} ]]; then
+      _z_repo_short_r "${p[2]}"
+      t="$REPLY/${p[5]}"
+    else
+      t=${p[2]}
+    fi
+    _z_cut_r "$t" $w
+    return
+  fi
+  t=${d/#$HOME/~}
+  _z_width_r "$t"
+  if ((REPLY > w)); then
+    while ((REPLY > w - 2)) && [[ $t == */* ]]; do t=${t#*/}; _z_width_r "$t"; done
+    t="…/$t"
+    _z_cut_r "$t" $w
+    return
+  fi
+  REPLY=$t
+}
+
+# _z_ls_panel — `zse ls` in a terminal: a box like the restart panel, at
+# most 88 cells wide. One row per session: state mark, use-case icon, name,
+# activity, review or stale status, AWS, place. Returns 1 when the terminal
+# is too narrow (the caller prints the plain table).
+_z_ls_panel() {
+  emulate -L zsh
+  local e=$'\e'
+  local -i cols=${COLUMNS:-$(tput cols 2>/dev/null)} w
+  ((cols > 0)) || cols=80
+  w=$((cols < 88 ? cols : 88))
+  # │ M I name act stat aws where │ = 2+2+2+29+1+15+1+12+1+3+1+dw+2
+  local -i dw=$((w - 71))
+  ((dw >= 8)) || return 1
+  local -A zstate
+  local line
+  for line in ${(f)"$(zellij list-sessions --no-formatting 2>/dev/null)"}; do
+    [[ $line == *EXITED* ]] && zstate[${line%% *}]=exited || zstate[${line%% *}]=live
+  done
+  _z_activity_load
+  local bc="${e}[38;5;240m" rs="${e}[39m" dim="${e}[2m" nd="${e}[22m"
+  local -a rows
+  local -i run=0 stop=0 orph=0 untr=0 wait=0 busy=0
+  local n uc dir aws awsc state mark icon name act stat where col a word rc
+  local -i stale
+  local -A seen
+  for n in $(_z_reg_names) ${(ko)zstate}; do
+    [[ -n ${seen[$n]:-} ]] && continue
+    seen[$n]=1
+    _z_rg "$n" use_case; uc=$REPLY
+    _z_rg "$n" dir; dir=$REPLY
+    _z_rg "$n" aws_profile; aws=$REPLY
+    if [[ -z $uc ]]; then
+      [[ ${zstate[$n]} == live ]] && state=untracked || state=old-exited
+    elif [[ ${zstate[$n]:-} == live ]]; then
+      state=running
+    elif [[ ! -d $dir ]]; then
+      state=orphan
+    else
+      state=stopped
+    fi
+    case $state in
+      running) mark="${e}[38;5;78m●${rs}"; ((run++)) ;;
+      stopped) mark="${dim}○${nd}"; ((stop++)) ;;
+      orphan) mark="${e}[38;5;203m✗${rs}"; ((orph++)) ;;
+      *) mark="${e}[38;5;214m?${rs}"; ((untr++)) ;;
+    esac
+    icon=${ZSE_ICON[$uc]:-·} col=${ZSE_COLOR[$uc]:-245}
+    # Activity: icon and word for a live session, else the state.
+    if [[ $state == running || $state == untracked ]]; then
+      a=${ZSE_ACT[$n]:-?}
+      [[ $a == waiting ]] && ((wait++))
+      [[ $a == busy ]] && ((busy++))
+      _z_fit_r "$(_z_activity_word "$n")" 13; word=$REPLY
+      _z_hex_fg_r ${ZSE_ACT_COLOR[$a]:-8a8a8a}
+      if [[ $a == idle || $a == '?' || $a == exited ]]; then
+        act="${REPLY}${ZSE_ACT_ICON[$a]:-·}${rs} ${dim}${word}${nd}"
+      else
+        act="${REPLY}${ZSE_ACT_ICON[$a]:-·} ${word}${rs}"
+      fi
+    else
+      _z_fit_r "$state" 15
+      [[ $state == orphan ]] && act="${e}[38;5;203m${REPLY}${rs}" || act="${dim}${REPLY}${nd}"
+    fi
+    # Status: stale reason first (it says the work is done), else the review.
+    stat="" rc=245 stale=0
+    _z_stale "$n"
+    case $? in
+      0) stat=$REPLY rc=78 stale=1 ;;
+      2) stat=$REPLY rc=214 ;;
+    esac
+    if [[ -z $stat ]] && _z_review "$n"; then
+      stat="${ZSE_REVIEW_MARK[$REPLY]:-?} $REPLY"
+      case $REPLY in
+        approved) rc=78 ;; submitted) rc=75 ;; new) rc=214 ;; merged) rc=141 ;; *) rc=245 ;;
+      esac
+    fi
+    _z_fit_r "$stat" 12; stat="${e}[38;5;${rc}m${REPLY}${rs}"
+    awsc="   "; [[ -n $aws ]] && awsc="${e}[38;5;214maws${rs}"
+    _z_ls_where_r "$dir" $dw; _z_fit_r "$REPLY" $dw; where="${dim}${REPLY}${nd}"
+    _z_fit_r "$n" 29; name=$REPLY
+    if ((stale)) || [[ $state != running && $state != untracked ]]; then
+      name="${dim}${name}${nd}"
+    else
+      _z_sgr_r "$n" "$uc"; name="${e}[${REPLY}m${name}${e}[0m"
+    fi
+    rows+=("${bc}│${rs} ${mark} ${e}[38;5;${col}m${icon}${rs} ${name} ${act} ${stat} ${awsc} ${where} ${bc}│${rs}")
+  done
+  local -i total=${#rows}
+  # Header: ╭─ zse ls ──── 47 sessions · 41 running ─╮
+  local head=" zse ls " right=" $total session${${total:#1}:+s} · $run running "
+  print -r -- "${bc}╭─${rs}${e}[1;38;5;75m${head}${e}[22;39m${bc}${(l:$((w - 4 - ${#head} - ${#right}))::─:)}${rs}${dim}${right}${nd}${bc}─╮${rs}"
+  print -rl -- $rows
+  local left="$run running · $stop stopped"
+  ((orph)) && left+=" · ${e}[38;5;203m$orph orphan${rs}"
+  ((untr)) && left+=" · ${e}[38;5;214m$untr untracked${rs}"
+  local rt="$wait waiting · $busy busy"
+  setopt local_options extended_glob
+  local plain=${left//$'\e'\[[0-9;]##m/}
+  print -r -- "${bc}├${(l:$((w - 2))::─:)}┤${rs}"
+  print -r -- "${bc}│${rs} ${left}${(l:$((w - 4 - ${#plain} - ${#rt})):: :)}${dim}${rt}${nd} ${bc}│${rs}"
+  print -r -- "${bc}╰${(l:$((w - 2))::─:)}╯${rs}"
+}
+
 _zse_ls() {
   emulate -L zsh
   local -A zstate
+  _z_ui_fancy 1 && _z_ls_panel && return 0
   local line
   for line in ${(f)"$(zellij list-sessions --no-formatting 2>/dev/null)"}; do
     if [[ $line == *EXITED* ]]; then
