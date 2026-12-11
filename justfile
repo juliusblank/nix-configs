@@ -338,9 +338,23 @@ push-cache host:
 gc:
     #!/usr/bin/env bash
     set -euo pipefail
-    # User profiles first, then the system profiles (root) and the store-wide collection.
+    # macOS App Management blocks deleting an app bundle that was started once (the
+    # Chrome of SPEC row 62 gets a com.apple.macl mark). Only a process that the
+    # terminal app itself starts may delete it: not the nix-daemon, not a zellij pane.
+    if [ -n "${ZELLIJ:-}" ]; then
+        echo "just gc: run it in a plain terminal window, not in zellij (macOS App Management blocks the delete)." >&2
+        exit 1
+    fi
+    # User profiles: delete old generations only. The store collection runs as root
+    # below (local store, no daemon), so the daemon never deletes an app bundle.
+    profiles="${XDG_STATE_HOME:-$HOME/.local/state}/nix/profiles"
+    for p in "$profiles"/*; do
+        [ -L "$p" ] || continue
+        case "$p" in *-[0-9]*-link) continue ;; esac
+        nix profile wipe-history --profile "$p" --older-than 60d
+    done
+    # System profiles (root), then the store-wide collection.
     # sudo gets the store path: sudo's secure_path does not include the nix profile.
-    nix-collect-garbage --delete-older-than 60d
     sudo "$(command -v nix-collect-garbage)" --delete-older-than 60d
     state="${XDG_STATE_HOME:-$HOME/.local/state}/nix-configs"
     mkdir -p "$state"

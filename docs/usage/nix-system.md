@@ -186,6 +186,13 @@ date in `~/.local/state/nix-configs/last-gc`. `just status`, `build`, `diff` and
 warn when that date is more than 30 days old or missing. Old generations keep old app
 bundles (for example `Firefox.app`) that LaunchServices can still find.
 
+**Run `just gc` in a plain terminal window, not in zellij.** macOS App Management protects an
+app bundle that was started once (for example the Nix store Chrome that renders diagrams):
+only a process that the terminal app starts, with App Management allowed for it, may delete
+it. The Nix daemon and a zellij pane fail with `fchmodat … Operation not permitted`, and the
+whole collection stops. So `just gc` stops at once inside zellij, deletes only the old
+generations of the user profiles, and collects the store as root (no daemon).
+
 ## Deploying a release or another ref
 
 `just deploy <host>` deploys the current checkout. An optional second

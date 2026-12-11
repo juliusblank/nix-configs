@@ -221,7 +221,7 @@ just status              # active generation, HEAD drift, what each host runs
 just push-cache <host>   # push to S3 binary cache
 just fmt                 # format nix files
 just update              # update flake inputs
-just gc                  # delete generations older than 60 days, collect garbage (warns after 30 days)
+just gc                  # delete generations older than 60 days, collect garbage (warns after 30 days; not in zellij)
 just changelog           # regenerate CHANGELOG.md locally
 just backup [group…]     # run backup now (serenity; all groups, or e.g. `just backup dj`)
 just backup-snapshots [group]  # list snapshots, grouped by backup group
