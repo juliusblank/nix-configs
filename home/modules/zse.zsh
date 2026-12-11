@@ -2015,6 +2015,10 @@ _z_pick_preview() {
     _z_manual_report
     return 0
   fi
+  if [[ $n == zse:improver ]]; then
+    _z_improver_preview
+    return 0
+  fi
   if [[ $n == https://* ]]; then # a review request
     local src
     for src in $ZSE_REQ_SOURCES; do
@@ -2883,6 +2887,12 @@ _z_req_lines() {
   _z_manual_due_r
   # A weekly check is due: one row (Nerd Material flag).
   ((REPLY)) && print -r -- "zse:weekly	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: $REPLY PR${${REPLY:#1}:+s} reviewed by URL to check against the picker rules${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
+  _z_improver_due_r
+  if [[ $REPLY == first ]]; then
+    print -r -- "zse:improver	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: review improver, first run over all your reviews${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
+  elif [[ -n $REPLY ]]; then
+    print -r -- "zse:improver	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: review improver, $REPLY review${${REPLY:#1}:+s} recorded since the last check${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
+  fi
   print -rl -- $out
 }
 
@@ -3039,6 +3049,84 @@ _z_manual_open() {
   _zse_switch "$name"
 }
 
+# ----- Weekly review-improver check (roadmap #68) -----
+#
+# review-plus (claude-skills) records each review in ZSE_IMPROVER_DIR and
+# /review-plus:improve learns from them. Once a week (ZSE_IMPROVER_DAYS
+# after its last-check; at once when it never ran) the requests view shows
+# a row "weekly: review improver …"; Enter on it opens a code session in
+# ZSE_IMPROVER_REPO whose first prompt runs the check. The check writes
+# last-check when it ends, so the row stays until one has finished. No row
+# while ZSE_IMPROVER_CONF says off.
+typeset -g ZSE_IMPROVER_DIR="${ZSE_IMPROVER_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/review-plus}"
+typeset -g ZSE_IMPROVER_CONF="${ZSE_IMPROVER_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/review-plus/improver}"
+typeset -g ZSE_IMPROVER_REPO="${ZSE_IMPROVER_REPO:-$HOME/github/jbl-taktile/claude-skills}"
+typeset -gi ZSE_IMPROVER_DAYS=${ZSE_IMPROVER_DAYS:-7}
+
+# _z_improver_due_r — REPLY: empty when no check is due; else "first"
+# (never checked) or the number of reviews recorded since the last check.
+_z_improver_due_r() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  REPLY=''
+  [[ -r $ZSE_IMPROVER_CONF && ${$(<"$ZSE_IMPROVER_CONF")//[[:space:]]/} == off ]] && return 0
+  local lc=$ZSE_IMPROVER_DIR/last-check at
+  local -i since
+  if [[ ! -s $lc ]]; then
+    REPLY=first
+    return 0
+  fi
+  at=$(<"$lc")
+  since=$(TZ=UTC strftime -r '%Y-%m-%dT%H:%M:%SZ' "${at//[[:space:]]/}" 2>/dev/null) || since=0
+  ((EPOCHSECONDS - since >= ZSE_IMPROVER_DAYS * 86400)) || return 0
+  REPLY=0
+  [[ -s $ZSE_IMPROVER_DIR/reviews.jsonl ]] &&
+    REPLY=$(${ZSE_JQ:-jq} -rs --arg s "${at//[[:space:]]/}" \
+      '[.[] | select(.source == "record" and .at > $s)] | length' \
+      "$ZSE_IMPROVER_DIR/reviews.jsonl" 2>/dev/null)
+  [[ $REPLY == <-> ]] || REPLY=0
+  return 0
+}
+
+# _z_improver_preview — the preview of the weekly row: what the check
+# does, the last report and the dashboard.
+_z_improver_preview() {
+  emulate -L zsh
+  local -a reports=($ZSE_IMPROVER_DIR/report-*.md(N.On))
+  print -r -- "# Weekly review-improver check"
+  print
+  print -r -- "Enter: /review-plus:improve in a session in $ZSE_IMPROVER_REPO."
+  print -r -- "It finds patterns in what you asked for or corrected in your reviews"
+  print -r -- "and proposes changes to the review commands (only after your OK)."
+  print
+  if [[ -s $ZSE_IMPROVER_DIR/last-check ]]; then
+    print -r -- "last check: $(<"$ZSE_IMPROVER_DIR/last-check")"
+  else
+    print -r -- "last check: never (the first run scans all review transcripts)"
+  fi
+  ((${#reports})) && print -r -- "last report: $reports[1]"
+  [[ -r $ZSE_IMPROVER_DIR/dashboard.html ]] && print -r -- "dashboard: file://$ZSE_IMPROVER_DIR/dashboard.html"
+  return 0
+}
+
+# _z_improver_open — start (or switch to) today's improver session.
+_z_improver_open() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  local day=$(strftime '%Y%m%d' $EPOCHSECONDS) name prompt=/review-plus:improve
+  _z_improver_due_r
+  [[ $REPLY == first ]] && prompt+=" --all"
+  name="code-review-improver-$day"
+  if ! _z_reg_get "$name" use_case >/dev/null 2>&1; then
+    _z_reg_write "$name" code "$ZSE_IMPROVER_REPO" ""
+    _z_reg_set "$name" names 2
+    _z_reg_set "$name" hint "review-improver-$day"
+    _z_reg_set "$name" prompt "$prompt"
+  fi
+  _z_log info improver "weekly check: session $name"
+  _zse_switch "$name"
+}
+
 # _z_status_icon NAME USE_CASE [STALE] — the coloured status icon of a
 # review, ticket or project session (grey when STALE is set; `·` when the
 # state is unknown); fails for other use cases.
@@ -3133,6 +3221,10 @@ _zse_pick() {
   [[ -n $key ]] || return 0
   if [[ $key == zse:weekly ]]; then
     _z_manual_open
+    return
+  fi
+  if [[ $key == zse:improver ]]; then
+    _z_improver_open
     return
   fi
   # A pasted URL (the query, no row): record it for the weekly check.
