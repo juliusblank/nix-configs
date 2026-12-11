@@ -16,8 +16,20 @@
 # ☐ new (you need to act) · ☑ submitted · 󰸞 approved · ✗ closed ·  merged.
 #
 # Keys: r refresh, t ticket status (Linear, through `claude -p`), q quit.
+#
+# The work file (ZSE_WORK_CONFIG, default ~/.config/zse/work.zsh; zsh
+# syntax) gives zse-ci.jq the name affix, the PR bot and the quiet logins.
 
 set -uo pipefail
+
+work=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
+if [[ -r $work ]]; then
+  # shellcheck disable=SC2016 # expanded by zsh, not here
+  eval "$(zsh -c 'source "$1" >/dev/null 2>&1
+    for v in ZSE_NAME_AFFIX ZSE_BOT_LOGIN_RE ZSE_BOT_NAME ZSE_QUIET_LOGIN_RE; do
+      [[ -n ${(P)v:-} ]] && print -r -- "export $v=${(qq)${(P)v}}"
+    done' zse "$work" 2>/dev/null)"
+fi
 
 session=${ZELLIJ_SESSION_NAME:-}
 pr=$("$ZSE_META" pr)

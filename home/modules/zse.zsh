@@ -83,6 +83,24 @@ _z_info() { local fd=1; [[ $1 == -2 ]] && { fd=2; shift; }; _z_say info $fd "$*"
 _z_warn() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say warn $fd "$*"; }
 _z_err() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say err $fd "$*"; }
 
+# ----- Work settings -----
+#
+# Values of the organisation you work for (team, PR bot, support shift,
+# repo names) are not in this repo. They live in an untracked work file,
+# ZSE_WORK_CONFIG (default ~/.config/zse/work.zsh), which zse sources at the
+# end of this file when it exists, so it can change any default below.
+# home/modules/zse-work.example.zsh shows every value with neutral examples.
+# Without the file, the team, bot and SH request sources are off.
+#   ZSE_NAME_AFFIX      a prefix / suffix to drop from repo names and logins
+#                       (`example-infra` → `infra`, `sam-example` → `Sam`)
+#   ZSE_BOT_LOGIN_RE    the login of the PR bot whose PRs end with
+#                       `requested by @login` (a regex; empty: no bot)
+#   ZSE_BOT_NAME        the bot's name in the picker (default `bot`)
+#   ZSE_QUIET_LOGIN_RE  automation logins whose PR comments are not news
+typeset -g ZSE_WORK_CONFIG=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
+typeset -g ZSE_NAME_AFFIX=${ZSE_NAME_AFFIX:-} ZSE_BOT_LOGIN_RE=${ZSE_BOT_LOGIN_RE:-}
+typeset -g ZSE_BOT_NAME=${ZSE_BOT_NAME:-bot} ZSE_QUIET_LOGIN_RE=${ZSE_QUIET_LOGIN_RE:-}
+
 # ----- Log -----
 #
 # One log for zse and its background jobs (request searches and the
@@ -733,8 +751,8 @@ _z_review_worktree() {
 # ----- Names: <type>-<repo>-<id>-<hint> -----
 
 # _z_repo_short REPO — short repo name for session names: the entry in
-# $ZSE_REPO_SHORT (a map from home/modules/zellij.nix), else: drop a
-# `taktile-` prefix; 3+ parts (split on - and _) become their initials;
+# $ZSE_REPO_SHORT (a map from home/modules/zellij.nix and the work file), else:
+# drop the `$ZSE_NAME_AFFIX-` prefix; 3+ parts (split on - and _) become their initials;
 # otherwise the first 8 chars.
 _z_repo_short() { _z_repo_short_r "$1"; print -r -- "$REPLY"; }
 # _z_repo_short_r REPO — the same in REPLY (no subshell).
@@ -745,7 +763,7 @@ _z_repo_short_r() {
     REPLY=${ZSE_REPO_SHORT[$r]}
     return
   fi
-  r=${r#taktile-}
+  [[ -n $ZSE_NAME_AFFIX ]] && r=${r#${ZSE_NAME_AFFIX}-}
   local -a parts
   parts=(${(s:-:)${r//_/-}})
   if ((${#parts} >= 3)); then
@@ -1356,8 +1374,8 @@ typeset -g ZSE_ATT_COLOR=${ZSE_ATT_COLOR:-ffaf00} ZSE_DONE_COLOR=8a8a8a
 typeset -gi ZSE_AGE_WARN=86400 ZSE_AGE_LATE=$((3 * 86400))
 # Repo colours (roadmap #58, muted): one per known repo; any other repo
 # gets a stable colour from ZSE_REPO_COLOR_POOL by a hash of its name.
-typeset -gA ZSE_REPO_COLOR=(taktile-infra 6fb3a3 workspace-services 7f9fcf taktile-services 8fb36b
-  claude_code_fleet c4a36b taktile-skills b38bb3 claude-skills b38bb3 nix-configs 9e9e9e)
+# The work file adds its repos (ZSE_REPO_COLOR[REPO]=RRGGBB).
+typeset -gA ZSE_REPO_COLOR=(nix-configs 9e9e9e)
 typeset -ga ZSE_REPO_COLOR_POOL=(a3a37f 8f9fb3 b3967f 7fb38f a38fb3 b38f8f)
 typeset -g ZSE_REPO_COLOR_OTHER=9aa0a6
 
@@ -1468,7 +1486,7 @@ _z_review() {
     [[ $REPLY_SUMMARY == (#b)*+([0-9]##)\ $'\uf41f'* ]] && REPLY_NM=$match[1]
     [[ $REPLY_SUMMARY == (#b)*+([0-9]##)\ $'\uf4af'* ]] && REPLY_NR=$match[1]
   fi
-  # A Claudius PR: the robot after the name (`Robin 🤖`; older files have it
+  # A bot PR: the robot after the name (`Alex 🤖`; older files have it
   # before).
   [[ $REPLY_AUTHOR == '🤖 '* ]] && REPLY_AUTHOR="${REPLY_AUTHOR#🤖 } 🤖"
   # A file from before the states: only `new=` and `summary=`.
@@ -1800,9 +1818,9 @@ _z_pick_lines() {
     newc[$n]="${REPLY_NC:-0} ${REPLY_NM:-0} ${REPLY_NR:-0}" waits[$n]=$REPLY_WAIT
     # A review that needs me: the whole row bold.
     [[ $REPLY == new && -z ${stales[$n]:-} ]] && news[$n]=1
-    # The PR author in the AUTHOR column: `Theo`; a Claudius PR: `Matei 🤖`
+    # The PR author in the AUTHOR column: `Sam`; a bot PR: `Alex 🤖`
     # in italics. (C): state files from before the capitals.
-    [[ $REPLY_AUTHOR == claudius ]] && REPLY_AUTHOR="claudius 🤖" REPLY_BOT=1
+    [[ ${REPLY_AUTHOR:l} == ${ZSE_BOT_NAME:l} ]] && REPLY_AUTHOR="$ZSE_BOT_NAME 🤖" REPLY_BOT=1
     [[ -n $REPLY_AUTHOR ]] && authors[$n]=${(C)REPLY_AUTHOR}
     [[ -n $REPLY_BOT ]] && bots[$n]=1
     # The ticket ID: a review's ticket (the group below may replace it), a
@@ -2101,8 +2119,9 @@ _z_pick_preview() {
 # socket in that user-only directory). One lock directory per source stops
 # a second run while one runs.
 typeset -g ZSE_REQ_DIR="${ZSE_REQ_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests}"
-typeset -ga ZSE_REQ_SOURCES=(github team bot rereview slack)
-typeset -gA ZSE_REQ_LABEL=(github 'requested from you' team 'platform-team' bot 'Claudius' rereview 'new commits' slack 'Slack')
+# `team` and `bot` need a query (ZSE_REQ_QUERY): the work file adds them.
+typeset -ga ZSE_REQ_SOURCES=(github rereview slack)
+typeset -gA ZSE_REQ_LABEL=(github 'requested from you' team 'team' bot 'bot' rereview 'new commits' slack 'Slack')
 typeset -gA ZSE_REQ_TAG=(github gh team team slack slack)
 # The requests view: one icon per source (Nerd Font: Slack, GitHub), in
 # this order; the rows sort by their score (ZSE_REQ_WEIGHT), then oldest
@@ -2134,17 +2153,19 @@ typeset -gi ZSE_REQ_SH_WARN=$((4 * 3600)) ZSE_REQ_SH_LATE=86400
 # Slack (DMs, mentions), then the direct requests (Linear, GitHub), then new commits since your review,
 # then the team; inside each level, more sources come first.
 typeset -gA ZSE_REQ_WEIGHT=(sh 32 slack 16 linear 4 github 4 rereview 2 team 1 bot 1)
-# Platform Support (incident.io): SH requests count only in your shifts.
-typeset -g ZSE_REQ_SCHEDULE=${ZSE_REQ_SCHEDULE:-01KY4FJZ1S64RZPPN1JR95R9TQ}
-typeset -gA ZSE_REQ_QUERY=(
-  github 'user-review-requested:@me'
-  team 'team-review-requested:taktile-org/platform-team draft:false -author:app/taktile-claudius -author:app/eng-automations'
-  bot 'team-review-requested:taktile-org/platform-team draft:false author:app/taktile-claudius'
-)
-# Claudius PRs (source `bot`) count only when one of these people is an
-# assignee (Claudius assigns the person who asked for the PR): the infra
-# squad, Matei, Robin.
-typeset -ga ZSE_REQ_BOT_OWNERS=(${=ZSE_REQ_BOT_OWNERS:-katia-recard-taktile tplessas GabrielScinteie ivaylostaykov-work mateimicu r-raymond})
+# SH requests: PR links in the support channel (ZSE_REQ_SH_CHANNEL, for
+# example `#team-support`) count only in your support shifts, from an
+# incident.io schedule (ZSE_REQ_SCHEDULE). Both empty: no SH requests.
+typeset -g ZSE_REQ_SCHEDULE=${ZSE_REQ_SCHEDULE:-} ZSE_REQ_SH_CHANNEL=${ZSE_REQ_SH_CHANNEL:-}
+# The GitHub searches per source. `team`: PRs that request a review from
+# your team; `bot`: the same for the PRs of the PR bot. The work file sets
+# both, for example
+#   ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false -author:app/example-bot'
+#   ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
+typeset -gA ZSE_REQ_QUERY=(github 'user-review-requested:@me')
+# Bot PRs (source `bot`) count only when one of these logins is an
+# assignee (the bot assigns the person who asked for the PR).
+typeset -ga ZSE_REQ_BOT_OWNERS=(${=ZSE_REQ_BOT_OWNERS:-})
 typeset -gi ZSE_REQ_DAYS=7
 # A source whose cache is younger than this (seconds) is not searched again.
 typeset -gi ZSE_REQ_MIN_AGE=${ZSE_REQ_MIN_AGE:-20}
@@ -2158,18 +2179,25 @@ typeset -gi ZSE_REQ_SLACK_TIMEOUT=${ZSE_REQ_SLACK_TIMEOUT:-300}
 # BEFORE: the day before the window starts, YYYY-MM-DD (UTC).
 typeset -g ZSE_REQ_SLACK_TOOLS=mcp__claude_ai_Slack__slack_search_public_and_private,mcp__claude_ai_Slack__slack_read_user_profile,mcp__claude_ai_Linear__get_notifications
 # Linear names a PR only by its title: zse finds it on GitHub with this search.
-typeset -g ZSE_REQ_LINEAR_SEARCH=${ZSE_REQ_LINEAR_SEARCH:-'is:pr org:taktile-org archived:false'}
+# The work file can limit it to your organisation (`org:example-org`).
+typeset -g ZSE_REQ_LINEAR_SEARCH=${ZSE_REQ_LINEAR_SEARCH:-'is:pr archived:false'}
 typeset -g ZSE_REQ_SLACK_PROMPT='Make these tool calls, one after the other, and nothing else. Do not summarise, filter or repeat the results.
 1. Read my own Slack profile with the Slack profile tool (no user ID).
 2. Run each of these Slack searches with the Slack search tool. When a result gives a cursor for the next page, run the same query again with that cursor, until the result says "End of results":
-   - `is:dm github.com/ pull after:BEFORE`
-   - `to:me github.com/ pull after:BEFORE`
-   - `@me github.com/ pull after:BEFORE`
-   - `in:#team-platform github.com/ pull after:BEFORE`
+QUERIES
 3. Get my Linear notifications with the notifications tool, limit 50. While hasNextPage is true and the last notification was created on or after BEFORE, get the next page with the cursor.
 After the last call, reply DONE.'
-# The queries that the search must run (prefixes of the Slack queries).
-typeset -ga ZSE_REQ_SLACK_QUERIES=('is:dm ' 'to:me ' '@me ' 'in:#team-platform ')
+# The queries that the search must run (prefixes of the Slack queries);
+# _z_req_slack_queries adds `in:<ZSE_REQ_SH_CHANNEL> `.
+typeset -ga ZSE_REQ_SLACK_QUERIES=('is:dm ' 'to:me ' '@me ')
+
+# _z_req_slack_queries — REPLY: the Slack query prefixes, with the SH
+# channel when one is set.
+_z_req_slack_queries() {
+  reply=($ZSE_REQ_SLACK_QUERIES)
+  [[ -n $ZSE_REQ_SH_CHANNEL ]] && reply+=("in:$ZSE_REQ_SH_CHANNEL ")
+  return 0
+}
 # A command for fzf actions: run a zse function in a fresh zsh.
 typeset -g ZSE_ZCALL='zsh -c '\''source "$ZSE_SOURCE"; "$@"'\'' zse'
 
@@ -2179,7 +2207,7 @@ typeset -g ZSE_ZCALL='zsh -c '\''source "$ZSE_SOURCE"; "$@"'\'' zse'
 # picker. Skips the search while the cache is younger than
 # ZSE_REQ_MIN_AGE seconds, and after a rate limit plans one retry
 # (<source>.retry) for when the limit resets.
-# Ticket IDs: 2–6 letters, a dash, at least 3 digits (PCS-16523); not these
+# Ticket IDs: 2–6 letters, a dash, at least 3 digits (ABC-16523); not these
 # words (UTF-8 has too few digits anyway).
 typeset -g ZSE_TICKET_RE='(?:^|[^A-Za-z0-9])([A-Za-z]{2,6}-[0-9]{3,})(?![0-9])'
 typeset -ga ZSE_TICKET_NOT=(SHA ISO RFC CVE UTC)
@@ -2254,12 +2282,14 @@ _z_req_prinfo() {
     return 0
   fi
   rm -f "$errf"
-  print -r -- "$in" | $jq -c --argjson d "$data" --arg re "$ZSE_TICKET_RE" --arg not "${(j:|:)ZSE_TICKET_NOT}" '
+  print -r -- "$in" | $jq -c --argjson d "$data" --arg re "$ZSE_TICKET_RE" --arg not "${(j:|:)ZSE_TICKET_NOT}" \
+    --arg affix "$ZSE_NAME_AFFIX" --arg botre "$ZSE_BOT_LOGIN_RE" --arg botname "$ZSE_BOT_NAME" '
     def tickets: [match($re; "g").captures[0].string | ascii_upcase
                   | select(split("-")[0] | test("^(" + $not + ")$") | not)];
     def first_name: ((.name // "" | split(" ") | .[0] // "") as $f
-      | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | sub("-taktile$"; "")
-          | sub("^taktile-"; "") | split("-")[0] | split(".")[0] | split("_")[0]) end
+      | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "")
+          | if $affix != "" then ltrimstr($affix + "-") | rtrimstr("-" + $affix) else . end
+          | split("-")[0] | split(".")[0] | split("_")[0]) end
       | ascii_downcase | (.[0:1] | ascii_upcase) + .[1:]);
     ($d.data.viewer.login // "") as $me
     | ([$d.data | to_entries[] | select(.key != "viewer") | .value.pullRequest | select(. != null)
@@ -2267,13 +2297,13 @@ _z_req_prinfo() {
       | {key: .url, value: {head: .headRefName, base: .baseRefName, created: .createdAt,
           ticket: ([(.headRefName // "" | tickets), (.title // "" | tickets), (.body // "" | tickets)]
                    | map(first // empty) | first),
-          # The author by first name; a Claudius PR: the person it is for,
-          # from the footer (`requested by @login`), else Claudius (as in
-          # zse-ci.jq; assignees come in no fixed order).
-          bot: ((.author.login // "") | test("claudius")),
-          name: (if (.author.login // "") | test("claudius")
+          # The author by first name; a PR of the PR bot (ZSE_BOT_LOGIN_RE):
+          # the person it is for, from the footer (`requested by @login`),
+          # else ZSE_BOT_NAME (as in zse-ci.jq; assignees come in no fixed order).
+          bot: ($botre != "" and ((.author.login // "") | test($botre))),
+          name: (if $botre != "" and ((.author.login // "") | test($botre))
                  then (([.body // "" | capture("requested by @(?<l>[A-Za-z0-9-]+)"; "i").l] | first) as $r
-                       | if $r == null then {login: "claudius"}
+                       | if $r == null then {login: $botname}
                          else ([.assignees.nodes[]? | select(.login == $r)] | first // {login: $r}) end
                        | first_name)
                  else (.author | first_name) end),
@@ -2415,7 +2445,7 @@ _z_req_fetch() {
 # tools only). Claude copies the raw shifts; zse picks yours with jq.
 typeset -g ZSE_REQ_SHIFT_PROMPT='Call the incident.io identity_show tool, then schedule_show with id SCHEDULE, from FROM, until UNTIL. Reply with one line of compact JSON and nothing else: {"me":"<user.id from identity_show>","shifts":[<every item of current_shifts, shifts and next_shifts as {"user_id":…,"start_at":…,"end_at":…}>]}. Copy the values exactly; do not filter or merge. If a tool fails, reply ERROR.'
 
-# _z_req_shifts — your Platform Support shifts from ZSE_REQ_DAYS days ago
+# _z_req_shifts — your support shifts from ZSE_REQ_DAYS days ago
 # to tomorrow in shifts.json ([{start, end}]), looked up at most once an
 # hour (a swap made during the day shows up the same day). incident.io
 # gives the shift that runs now in current_shifts, and may split it, with a
@@ -2426,6 +2456,7 @@ _z_req_shifts() {
   setopt extended_glob
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   local f="$ZSE_REQ_DIR/shifts.json" out json p
+  [[ -n $ZSE_REQ_SCHEDULE ]] || return 1
   [[ -n $f(#qN.mh-1) ]] && return 0
   p=${ZSE_REQ_SHIFT_PROMPT//SCHEDULE/$ZSE_REQ_SCHEDULE}
   p=${p//FROM/$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))}
@@ -2452,7 +2483,7 @@ _z_req_shifts() {
 # reason goes to slack.why and the earlier result stays), merged with the
 # earlier entries by PR URL and source; drops requests older than
 # ZSE_REQ_DAYS days, your own PRs, PRs that are closed or merged, and SH
-# requests (`sh`, #team-platform) sent outside your Platform Support shifts
+# requests (`sh`, ZSE_REQ_SH_CHANNEL) sent outside your support shifts
 # (all stay when the shifts are unknown); adds the PR data from GitHub (one
 # GraphQL call); writes slack.json and the time of the search.
 # _z_req_slack_parse — the stream-json output of the search on stdin → a
@@ -2460,12 +2491,14 @@ _z_req_shifts() {
 # {url, via, from, at, text}; error is set when a call or a page is missing.
 #   Slack: every GitHub PR link in the text of a message (not in its
 #   context), without the messages you sent and bot messages. via: `dm` in a
-#   DM or group DM, `@` when it mentions you, `sh` in #team-platform; other
+#   DM or group DM, `@` when it mentions you, `sh` in ZSE_REQ_SH_CHANNEL; other
 #   channel messages (for example user-group mentions) are dropped.
 #   Linear: review requests in the Linear inbox (not archived), with the PR
 #   title in `title` and no url (_z_req_linear_urls finds the PR).
 _z_req_slack_parse() {
-  ${ZSE_JQ:-jq} -Rsc --arg queries "${(pj:\n:)ZSE_REQ_SLACK_QUERIES}" '
+  local -a reply
+  _z_req_slack_queries
+  ${ZSE_JQ:-jq} -Rsc --arg queries "${(pj:\n:)reply}" --arg shchan "$ZSE_REQ_SH_CHANNEL" '
     def body: if type == "array" then map(.text? // "") | join("") elif type == "string" then . else "" end;
     def cap(re): (capture(re)? // {});
     (split("\n") | map(fromjson? // empty)) as $ev
@@ -2490,7 +2523,7 @@ _z_req_slack_parse() {
         | ($c.chan // "" | sub(" \\(ID: [^)]*\\)$"; "")) as $chan
         | (if $chan | test("^(DM|Group DM|Multi-party DM|mpdm)"; "i") then "dm"
            elif $me != null and ($text | contains("<@" + $me)) then "@"
-           elif $chan == "#team-platform" then "sh"
+           elif $shchan != "" and $chan == $shchan then "sh"
            else empty end) as $via
         | ($text | [scan("https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+")] | unique[])
         | {url: ., via: $via, from: $f.name, at: ($t.ts | tonumber | todate),
@@ -2540,7 +2573,11 @@ _z_req_slack() {
   # The whole window on every search: one search costs about the same for
   # one day or for ZSE_REQ_DAYS days.
   since=$((now - ZSE_REQ_DAYS * 86400))
-  local p=${ZSE_REQ_SLACK_PROMPT//BEFORE/$(TZ=UTC strftime '%Y-%m-%d' $((since - 86400)))}
+  local p qs=() reply
+  _z_req_slack_queries
+  for q in $reply; do qs+=("   - \`${q}github.com/ pull after:BEFORE\`"); done
+  p=${ZSE_REQ_SLACK_PROMPT//QUERIES/${(pj:\n:)qs}}
+  p=${p//BEFORE/$(TZ=UTC strftime '%Y-%m-%d' $((since - 86400)))}
   out=$(
     cd "$HOME" || exit 1
     unset DELIVERY_SESSION ZSE_USE_CASE CLAUDECODE CLAUDE_CODE_ENTRYPOINT \
@@ -2764,7 +2801,11 @@ _z_req_lines() {
     tk=${f[10]}
     [[ $tk != . ]] && ((${#tk} > tw)) && tw=${#tk}
     name=${f[13]}
-    [[ $name == . ]] && name=${${${f[6]%-taktile}#taktile-}%%[-._]*}
+    if [[ $name == . ]]; then
+      name=${f[6]}
+      [[ -n $ZSE_NAME_AFFIX ]] && name=${${name%-$ZSE_NAME_AFFIX}#$ZSE_NAME_AFFIX-}
+      name=${name%%[-._]*}
+    fi
     [[ ${f[14]} == 1 ]] && name+=" 🤖"
     _z_width_r "$name"
     ((REPLY > aw)) && aw=$REPLY
@@ -2857,7 +2898,11 @@ _z_req_lines() {
     [[ -n $fg && -n $state ]] && fg=${ZSE_REQ_UL_COLOR[dim]}
     [[ -n $fg ]] && { _z_hex_fg_r $fg; bar="${REPLY}▌${e}[39m"; }
     # The author by first name (from the PR info; older caches: the login).
-    [[ -z $name ]] && { name=${${${author%-taktile}#taktile-}%%[-._]*}; name=${(C)name}; }
+    if [[ -z $name ]]; then
+      name=$author
+      [[ -n $ZSE_NAME_AFFIX ]] && name=${${name%-$ZSE_NAME_AFFIX}#$ZSE_NAME_AFFIX-}
+      name=${(C)${name%%[-._]*}}
+    fi
     au=$name
     [[ $bot == 1 ]] && au="${e}[3m${name} 🤖${e}[23m" name+=" 🤖"
     # The PR (`infra#7812`) and the ticket in the repo colour, as in the
@@ -3026,21 +3071,22 @@ _z_manual_report() {
   fi
   ${ZSE_JQ:-jq} -rs --arg s "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $since)" \
     --arg team "${${${ZSE_REQ_QUERY[team]#*team-review-requested:}%% *}:l}" \
-    --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" --argjson days $ZSE_REQ_DAYS '
+    --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" --argjson days $ZSE_REQ_DAYS \
+    --arg botre "$ZSE_BOT_LOGIN_RE" --arg quiet "$ZSE_QUIET_LOGIN_RE" --arg bot "$ZSE_BOT_NAME" '
     ($owners | split(" ")) as $o
     | def reasons:
         .me as $me | .pr as $p
         | if (.listed | length) > 0 then ["listed in the picker (\(.listed | join(", "))) when you pasted it: no rule change needed"]
           elif $p == null then ["no GitHub data (gh failed when it was added)"]
           else [
-            (if $p.isDraft then "draft: the platform-team and Claudius searches skip drafts" else empty end),
+            (if $p.isDraft then "draft: the team and bot searches skip drafts" else empty end),
             ($p.reviewRequests as $rr
              | if any($rr[]; . == $me) then "review requested from you: \"requested from you\" should list it (search failed, or the request came later)"
                elif any($rr[]; ascii_downcase == $team) then
-                 (if ($p.author | test("claudius"; "i")) then
-                    (if any($p.assignees[]; . as $a | $o | index($a)) then "Claudius PR for a listed owner: should be listed (search failed?)"
-                     else "Claudius PR; assignees (\($p.assignees | join(", ") | if . == "" then "none" else . end)) not in ZSE_REQ_BOT_OWNERS" end)
-                  elif ($p.author | test("eng-automations"; "i")) then "author eng-automations: excluded from the platform-team search"
+                 (if $botre != "" and ($p.author | test($botre; "i")) then
+                    (if any($p.assignees[]; . as $a | $o | index($a)) then "\($bot) PR for a listed owner: should be listed (search failed?)"
+                     else "\($bot) PR; assignees (\($p.assignees | join(", ") | if . == "" then "none" else . end)) not in ZSE_REQ_BOT_OWNERS" end)
+                  elif $quiet != "" and ($p.author | test($quiet; "i")) then "author \($p.author): an automation account (ZSE_QUIET_LOGIN_RE), excluded from the team search"
                   else "review requested from \($team): should be listed (search failed, or not updated in the last \($days) days?)" end)
                elif ($rr | length) == 0 then "no open review request (to you or \($team)); found through another channel"
                else "review requested only from: \($rr | join(", "))" end),
@@ -4403,6 +4449,9 @@ _zse() {
     '-t[hint in the name]:hint:' \
     '*:session name:_zse_names'
 }
+
+# The work settings (see "Work settings" at the top) win over the defaults.
+[[ -r $ZSE_WORK_CONFIG ]] && source "$ZSE_WORK_CONFIG"
 
 if (( $+functions[compdef] )); then
   compdef _zse zse

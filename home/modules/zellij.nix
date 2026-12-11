@@ -2,14 +2,13 @@
 
 let
   /**
-    Short repo names for zse session names (`rev-<short>-<n>-…`). Repos
-    without an entry get a rule in `_z_repo_short` (zse.zsh): drop
-    `taktile-`, initials for 3+ parts, else the first 8 chars.
+    Short repo names for zse session names (`rev-<short>-<n>-…`). Work
+    repos get theirs in the untracked work file (`ZSE_REPO_SHORT[repo]=…`,
+    see zse-work.example.zsh). Repos without an entry get a rule in
+    `_z_repo_short` (zse.zsh): drop `$ZSE_NAME_AFFIX-`, initials for 3+
+    parts, else the first 8 chars.
   */
   zseRepoShort = {
-    "workspace-services" = "ws";
-    "taktile-infra" = "infra";
-    "claude_code_fleet" = "fleet";
     "nix-configs" = "nix";
   };
 

@@ -60,9 +60,11 @@ def outcome:
       [$rv[] | select(.author.login != $me and .submittedAt > $base.at)
         | {author: .author.login, kind: ("review " + (.state | ascii_downcase)), at: .submittedAt, line: (.body | first_line)}]
       # PR comments from bots (the factory's status notes, CI, Linear) are
-      # not news; bot reviews are (Claudius answers in review threads).
+      # not news; bot reviews are (a PR bot answers in review threads).
+      # ZSE_QUIET_LOGIN_RE (work file): more automation logins.
       + [$cm[] | select(.author.login != $me and .createdAt > $base.at)
-        | select(.author.login // "" | test("\\[bot\\]$|^app/|^github-actions$|^linear-|^taktile-claudius$|^eng-automations$|^cursor"; "i") | not)
+        | select(.author.login // "" | test("\\[bot\\]$|^app/|^github-actions$|^linear-|^cursor"
+            + (if ($ENV.ZSE_QUIET_LOGIN_RE // "") != "" then "|" + $ENV.ZSE_QUIET_LOGIN_RE else "" end); "i") | not)
         | {author: .author.login, kind: "comment", at: .createdAt, line: (.body | first_line)}]
       | sort_by(.at)
     end
@@ -91,21 +93,22 @@ def outcome:
 | {
     title,
     # The author's first name, capitalised (the login without a name). A
-    # Claudius PR: the person who asked for it, from the footer's
-    # `requested by @login` (their name when they are an assignee), with a
-    # robot after it: "Matei 🤖". No footer (a software-factory build):
-    # "Claudius 🤖". Assignees are not used: GitHub returns them in no fixed
-    # order, and anyone can assign themselves.
+    # PR of the PR bot (ZSE_BOT_LOGIN_RE): the person who asked for it, from
+    # the footer's `requested by @login` (their name when they are an
+    # assignee), with a robot after it: "Alex 🤖". No footer: "<ZSE_BOT_NAME> 🤖".
+    # Assignees are not used: GitHub returns them in no fixed order, and
+    # anyone can assign themselves.
     author: (def first_name: ((.name // "" | split(" ") | .[0] // "") as $f
-               | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | sub("-taktile$"; "") | sub("^taktile-"; "") | split("-")[0] | split(".")[0] | split("_")[0]) end
+               | if $f != "" then $f else (.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "") | ($ENV.ZSE_NAME_AFFIX // "") as $a | (if $a != "" then ltrimstr($a + "-") | rtrimstr("-" + $a) else . end) | split("-")[0] | split(".")[0] | split("_")[0]) end
                | ascii_downcase | (.[0:1] | ascii_upcase) + .[1:]);
-      if (.author.login // "") | test("taktile-claudius")
+      ($ENV.ZSE_BOT_LOGIN_RE // "") as $botre
+      | if $botre != "" and ((.author.login // "") | test($botre))
       then (([.body // "" | capture("requested by @(?<l>[A-Za-z0-9-]+)"; "i").l] | first) as $r
-            | if $r == null then {login: "claudius"}
+            | if $r == null then {login: ($ENV.ZSE_BOT_NAME // "bot")}
               else ([(.assignees // [])[] | select(.login == $r)] | first // {login: $r}) end
             | first_name) + " 🤖"
       else (.author | first_name) end),
-    bot: ((.author.login // "") | test("taktile-claudius")),
+    bot: (($ENV.ZSE_BOT_LOGIN_RE // "") as $botre | $botre != "" and ((.author.login // "") | test($botre))),
     state, draft: .isDraft, decision: (.reviewDecision // ""), mergeable: (.mergeable // ""),
     branch: .headRefName, base_branch: (.baseRefName // ""), head: (.headRefOid[0:7]),
     ticket: ([(.headRefName // "" | tickets), (.title // "" | tickets), (.body // "" | tickets)] | map(first // empty) | first),
