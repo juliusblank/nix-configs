@@ -480,8 +480,9 @@ in
   # the sandbox blocks fails; the fix is a grant here. Grants (SPEC row 33, from a
   # scan of the bypasses in the transcripts):
   # - `filesystem.allowWrite`: the caches of prek (pre-commit hook on
-  #   `git commit`), zse, gh (run logs) and review-plus, the zse state, and the
-  #   Claude temp dir of other sessions (`/tmp/claude-<uid>`).
+  #   `git commit`), zse, gh (run logs) and review-plus, the state of zse and
+  #   review-plus (the review log of the improver), and the Claude temp dir of
+  #   other sessions (`/tmp/claude-<uid>`).
   # - `network.allowUnixSockets`: the 1Password SSH agent (git over SSH from a
   #   script or a compound command; 1Password asks to approve each use), the
   #   1Password desktop socket (`aws-vault` with the `op-desktop` backend; 1Password
@@ -549,6 +550,7 @@ in
               "~/.local/state/zse"
               "~/.cache/gh"
               "~/.cache/review-plus"
+              "~/.local/state/review-plus"
               "/private/tmp/claude-502"
             ];
             network.allowUnixSockets = [
