@@ -17,8 +17,9 @@ export ZSE_WORK_CONFIG=$XDG_STATE_HOME/work.zsh
 cat >"$ZSE_WORK_CONFIG" <<'WORK'
 ZSE_NAME_AFFIX=example ZSE_BOT_LOGIN_RE=example-bot ZSE_BOT_NAME=Botty
 ZSE_QUIET_LOGIN_RE='^example-bot$|^example-automation$'
-ZSE_REQ_SOURCES=(github team bot rereview slack)
-ZSE_REQ_LABEL[team]=example-team ZSE_REQ_LABEL[bot]=Botty
+ZSE_REQ_SOURCES=(github mine team bot rereview slack)
+ZSE_REQ_LABEL[team]=example-team ZSE_REQ_LABEL[bot]=Botty ZSE_REQ_LABEL[mine]='Botty for you'
+ZSE_REQ_QUERY[mine]='author:app/example-bot assignee:@me'
 ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false -author:app/example-bot -author:app/example-automation'
 ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
 ZSE_REQ_BOT_OWNERS=(max-owner kim-lee-example)
@@ -304,8 +305,9 @@ ZSE_REQ_DIR=$(mktemp -d)
 gh() {
   case "$*" in
     *user-review-requested*) print -r '[{"url":"https://github.com/o/r1/pull/1","repository":{"nameWithOwner":"o/r1"},"number":1,"title":"Fix A","author":{"login":"theo"},"createdAt":"2026-11-20T10:00:00Z"},{"url":"https://github.com/o/r2/pull/2","repository":{"nameWithOwner":"o/r2"},"number":2,"title":"Add B","author":{"login":"app/bot[bot]"},"createdAt":"2026-11-25T10:00:00Z"}]' ;;
+    *"assignee:@me"*) print -r '[{"url":"https://github.com/o/r22/pull/22","repository":{"nameWithOwner":"o/r22"},"number":22,"title":"Bot for me","author":{"login":"app/example-bot"},"assignees":[{"login":"me"}],"isDraft":true,"createdAt":"2026-11-27T10:00:00Z"}]' ;;
     *" author:app/example-bot"*) print -r '[{"url":"https://github.com/o/r20/pull/20","repository":{"nameWithOwner":"o/r20"},"number":20,"title":"Bot for Max","author":{"login":"app/example-bot"},"assignees":[{"login":"max-owner"}],"createdAt":"2026-11-27T10:00:00Z"},{"url":"https://github.com/o/r21/pull/21","repository":{"nameWithOwner":"o/r21"},"number":21,"title":"Bot for others","author":{"login":"app/example-bot"},"assignees":[{"login":"someone"}],"createdAt":"2026-11-27T10:00:00Z"}]' ;;
-    *team-review-requested*) print -r '[{"url":"https://github.com/o/r2/pull/2","repository":{"nameWithOwner":"o/r2"},"number":2,"title":"Add B","author":{"login":"app/bot[bot]"},"createdAt":"2026-11-25T10:00:00Z"},{"url":"https://github.com/o/r3/pull/3","repository":{"nameWithOwner":"o/r3"},"number":3,"title":"Team C","author":{"login":"ann"},"createdAt":"2026-11-10T10:00:00Z"}]' ;;
+    *team-review-requested*) print -r '[{"url":"https://github.com/o/r2/pull/2","repository":{"nameWithOwner":"o/r2"},"number":2,"title":"Add B","author":{"login":"app/bot[bot]"},"createdAt":"2026-11-25T10:00:00Z","updatedAt":"2099-01-01T00:00:00Z"},{"url":"https://github.com/o/r3/pull/3","repository":{"nameWithOwner":"o/r3"},"number":3,"title":"Team C","author":{"login":"ann"},"createdAt":"2026-11-10T10:00:00Z","updatedAt":"2099-01-01T00:00:00Z"}]' ;;
     *) return 1 ;;
   esac
 }
@@ -328,7 +330,7 @@ check "req no lock left"  "${#locks}" 0
 ZSE_REQ_QUERY[github]='broken'
 _z_req_fetch github
 check "req error kept"    "$([[ -r $ZSE_REQ_DIR/github.error && -r $ZSE_REQ_DIR/github.json ]] && print 1)" 1
-check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${${(f)$(<$ZSE_REQ_DIR/github.error)}[1]} (exit 1) · example-team ✓ 0m · Botty — · new commits — · Slack —"
+check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${${(f)$(<$ZSE_REQ_DIR/github.error)}[1]} (exit 1) · Botty for you — · example-team ✓ 0m · Botty — · new commits — · Slack —"
 check "req error logged"  "$(command grep -c 'ERROR req/github .* failed after .*: exit 1' "$ZSE_LOG")" 1
 # The reason, from gh's stderr, in the status and the log
 gh_ok=$functions[gh]
@@ -373,6 +375,22 @@ _z_req_fetch bot
 check "bot owners only"   "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/bot.json")" "https://github.com/o/r20/pull/20"
 check "bot icon"          "$([[ $(FZF_COLUMNS=100 _z_req_lines) == *$'\U000f06a9'* ]] && print 1)" 1
 rm -f "$ZSE_REQ_DIR/bot.json"
+# Bot PRs assigned to you: drafts too, in the direct tier
+_z_req_fetch mine
+check "mine draft title"  "$(${ZSE_JQ:-jq} -r '[.[].title] | join(",")' "$ZSE_REQ_DIR/mine.json")" "draft · Bot for me"
+check "mine direct bar"   "$([[ ${(M)${(f)"$(FZF_COLUMNS=100 _z_req_lines)"}:#*r22/pull/22*} == *"$(_z_hex_fg d7d787)▌"* ]] && print 1)" 1
+rm -f "$ZSE_REQ_DIR/mine.json"
+# Team: older than ZSE_REQ_DAYS only for squad authors (ZSE_REQ_SQUAD_DAYS)
+() {
+  local -a ZSE_REQ_SQUAD=(sq)
+  rm -f "$ZSE_REQ_DIR/team.json"
+  gh() { [[ $1 == search ]] || return 1; print -r -- "$*" >"$ZSE_REQ_DIR/q"; print -r '[{"url":"https://github.com/o/r30/pull/30","repository":{"nameWithOwner":"o/r30"},"number":30,"title":"Old squad","author":{"login":"sq"},"createdAt":"2020-01-01T00:00:00Z","updatedAt":"2020-01-01T00:00:00Z"},{"url":"https://github.com/o/r31/pull/31","repository":{"nameWithOwner":"o/r31"},"number":31,"title":"Old other","author":{"login":"ot"},"createdAt":"2020-01-01T00:00:00Z","updatedAt":"2020-01-01T00:00:00Z"},{"url":"https://github.com/o/r32/pull/32","repository":{"nameWithOwner":"o/r32"},"number":32,"title":"New other","author":{"login":"ot"},"createdAt":"2020-01-01T00:00:00Z","updatedAt":"2099-01-01T00:00:00Z"}]'; }
+  _z_req_fetch team
+  check "team squad window" "$(${ZSE_JQ:-jq} -r '[.[].number] | join(",")' "$ZSE_REQ_DIR/team.json")" "30,32"
+  check "team search days"  "$([[ $(<$ZSE_REQ_DIR/q) == *"updated:>=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_SQUAD_DAYS * 86400)))"* ]] && print 1)" 1
+  rm -f "$ZSE_REQ_DIR/team.json" "$ZSE_REQ_DIR/q"
+}
+eval "gh() { $gh_ok }"
 # Score: the sum of the source weights, highest first, then oldest first
 () {
   local ZSE_REQ_DIR=$(mktemp -d) n src
@@ -962,6 +980,8 @@ unfunction claude
     case "$*" in
       "api user"*) print me ;;
       *pull/1*) print -r '{"author":{"login":"app/example-bot"},"isDraft":false,"reviewRequests":[{"__typename":"Team","name":"Example Team","slug":"example-org/example-team"}],"assignees":[{"login":"someone"}],"labels":[{"name":"infra"}],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Bot PR","baseRefName":"main"}' ;;
+      *pull/4*) print -r '{"author":{"login":"app/example-bot"},"isDraft":true,"reviewRequests":[],"assignees":[{"login":"me"}],"labels":[],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Mine","baseRefName":"main"}' ;;
+      *pull/5*) print -r '{"author":{"login":"sq"},"isDraft":false,"reviewRequests":[{"__typename":"Team","name":"Example Team","slug":"example-org/example-team"}],"assignees":[],"labels":[],"createdAt":"2020-01-01T10:00:00Z","updatedAt":"2020-01-01T10:00:00Z","state":"OPEN","title":"Old","baseRefName":"main"}' ;;
       *pull/2*) print -r '{"author":{"login":"ann"},"isDraft":true,"reviewRequests":[{"__typename":"Team","name":"Other","slug":"example-org/other-team"}],"assignees":[],"labels":[],"createdAt":"2026-11-20T10:00:00Z","updatedAt":"2026-11-21T10:00:00Z","state":"OPEN","title":"Draft PR","baseRefName":"main"}' ;;
       *) print -u2 'HTTP 404: Not Found'; return 1 ;;
     esac
@@ -973,6 +993,14 @@ unfunction claude
   _z_manual_add https://github.com/o/r/pull/3
   _z_manual_add https://github.com/o/r/pull/9
   check "manual once"       "$(wc -l <$ZSE_MANUAL_FILE | tr -d ' ')" 4
+  # Two more for the report only (removed before the weekly checks)
+  cp $ZSE_MANUAL_FILE $d/base
+  _z_manual_add https://github.com/o/r/pull/4
+  ZSE_REQ_SQUAD=(sq) _z_manual_add https://github.com/o/r/pull/5
+  l=("${(@f)$(ZSE_REQ_SQUAD=(sq) _z_manual_report)}")
+  check "report mine"       "$(print -rl -- $l | command grep -c 'why not listed: Botty PR assigned to you: "Botty for you" should list it')" 1
+  check "report window"     "$(print -rl -- $l | command grep -c 'why not listed: review requested from example-org/example-team, but not updated for [0-9]* days: older than the 30-day window for squad authors')" 1
+  mv $d/base $ZSE_MANUAL_FILE
   check "manual data"       "$(jq -sc '.[0] | [.me, .pr.author, .pr.reviewRequests[0], .pr.labels[0]]' $ZSE_MANUAL_FILE)" '["me","app/example-bot","example-org/example-team","infra"]'
   check "manual listed"     "$(jq -sc '.[2].listed' $ZSE_MANUAL_FILE)" '["team"]'
   check "manual no data"    "$(jq -sc '.[3].pr' $ZSE_MANUAL_FILE)" null

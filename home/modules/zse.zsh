@@ -2121,22 +2121,23 @@ _z_pick_preview() {
 # socket in that user-only directory). One lock directory per source stops
 # a second run while one runs.
 typeset -g ZSE_REQ_DIR="${ZSE_REQ_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests}"
-# `team` and `bot` need a query (ZSE_REQ_QUERY): the work file adds them.
+# `team`, `bot` and `mine` need a query (ZSE_REQ_QUERY): the work file adds them.
 typeset -ga ZSE_REQ_SOURCES=(github rereview slack)
-typeset -gA ZSE_REQ_LABEL=(github 'requested from you' team 'team' bot 'bot' rereview 'new commits' slack 'Slack')
+typeset -gA ZSE_REQ_LABEL=(github 'requested from you' mine 'bot for you' team 'team' bot 'bot' rereview 'new commits' slack 'Slack')
 typeset -gA ZSE_REQ_TAG=(github gh team team slack slack)
 # The requests view: one icon per source (Nerd Font: Slack, GitHub), in
 # this order; the rows sort by their score (ZSE_REQ_WEIGHT), then oldest
 # first.
 # Linear (no logo in the Nerd Font: a circled L), "new commits since my
 # review" (a clock with an arrow) and SH requests in your shift (a siren).
-typeset -gA ZSE_REQ_ICON=(sh $'\U000f078f' slack $'\uf198' linear $'\U000f0c0d' github $'\uf09b' rereview $'\U000f02da' team '#' bot $'\U000f06a9')
-typeset -ga ZSE_REQ_RANK=(sh slack linear github rereview team bot)
+# A PR bot PR assigned to you (`mine`): the robot, in the GitHub colour.
+typeset -gA ZSE_REQ_ICON=(sh $'\U000f078f' slack $'\uf198' linear $'\U000f0c0d' github $'\uf09b' mine $'\U000f06a9' rereview $'\U000f02da' team '#' bot $'\U000f06a9')
+typeset -ga ZSE_REQ_RANK=(sh slack linear github mine rereview team bot)
 # Colours (truecolor, for a dark background): one per source icon (none:
 # the default colour), and one per tier for the bar in the first cell. A
 # row's tier is its source with the highest weight: sh, slack (DM/@),
-# direct (GitHub, Linear) or other (no bar).
-typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 github a8b8d8 rereview 5fd7d7 team 808080 bot 808080)
+# direct (GitHub, Linear, bot PRs for you) or other (no bar).
+typeset -gA ZSE_REQ_COLOR=(sh ff5f5f slack ffaf00 linear 5e6ad2 github a8b8d8 mine a8b8d8 rereview 5fd7d7 team 808080 bot 808080)
 typeset -gA ZSE_REQ_TIER_COLOR=(sh ff5f5f slack ffaf00 direct d7d787)
 # The underline of the current row (fzf underlines it; SGR 58 in the row
 # sets its colour): by tier, muted; grey for dimmed rows and sessions.
@@ -2154,21 +2155,35 @@ typeset -gi ZSE_REQ_SH_WARN=$((4 * 3600)) ZSE_REQ_SH_LATE=86400
 # ones, so SH requests in your shift come first (the shift's duty), then
 # Slack (DMs, mentions), then the direct requests (Linear, GitHub), then new commits since your review,
 # then the team; inside each level, more sources come first.
-typeset -gA ZSE_REQ_WEIGHT=(sh 32 slack 16 linear 4 github 4 rereview 2 team 1 bot 1)
+typeset -gA ZSE_REQ_WEIGHT=(sh 32 slack 16 linear 4 github 4 mine 4 rereview 2 team 1 bot 1)
 # SH requests: PR links in the support channel (ZSE_REQ_SH_CHANNEL, for
 # example `#team-support`) count only in your support shifts, from an
 # incident.io schedule (ZSE_REQ_SCHEDULE). Both empty: no SH requests.
 typeset -g ZSE_REQ_SCHEDULE=${ZSE_REQ_SCHEDULE:-} ZSE_REQ_SH_CHANNEL=${ZSE_REQ_SH_CHANNEL:-}
 # The GitHub searches per source. `team`: PRs that request a review from
-# your team; `bot`: the same for the PRs of the PR bot. The work file sets
-# both, for example
+# your team; `bot`: the same for the PRs of the PR bot; `mine`: the PR
+# bot's PRs assigned to you (you asked for them), with or without a review
+# request, drafts too (the title starts with `draft ·`). The work file sets
+# them, for example
 #   ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false -author:app/example-bot'
 #   ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
+#   ZSE_REQ_QUERY[mine]='author:app/example-bot assignee:@me'
 typeset -gA ZSE_REQ_QUERY=(github 'user-review-requested:@me')
 # Bot PRs (source `bot`) count only when one of these logins is an
 # assignee (the bot assigns the person who asked for the PR).
 typeset -ga ZSE_REQ_BOT_OWNERS=(${=ZSE_REQ_BOT_OWNERS:-})
 typeset -gi ZSE_REQ_DAYS=7
+# Team requests (`team`) from these authors (your squad) count when they
+# were updated in the last ZSE_REQ_SQUAD_DAYS days, not only ZSE_REQ_DAYS:
+# a squad PR can wait weeks for a review without any activity. Empty:
+# the ZSE_REQ_BOT_OWNERS people (read when used, after the work file).
+typeset -ga ZSE_REQ_SQUAD=(${=ZSE_REQ_SQUAD:-})
+typeset -gi ZSE_REQ_SQUAD_DAYS=${ZSE_REQ_SQUAD_DAYS:-30}
+# _z_req_squad — the squad logins, space-separated.
+_z_req_squad() {
+  if (($#ZSE_REQ_SQUAD)); then print -r -- "${(j: :)ZSE_REQ_SQUAD}"
+  else print -r -- "${(j: :)ZSE_REQ_BOT_OWNERS}"; fi
+}
 # A source whose cache is younger than this (seconds) is not searched again.
 typeset -gi ZSE_REQ_MIN_AGE=${ZSE_REQ_MIN_AGE:-20}
 # After a rate limit: one retry when the limit resets within
@@ -2354,7 +2369,7 @@ _z_req_retry_r() {
   emulate -L zsh
   zmodload -F zsh/datetime p:EPOCHSECONDS
   local res=graphql reset
-  [[ $1 == (github|team|bot) ]] && res=search
+  [[ $1 == (github|mine|team|bot) ]] && res=search
   REPLY=''
   reset=$(${ZSE_TIMEOUT:-timeout} 10 gh api rate_limit --jq ".resources.$res.reset" 2>/dev/null) || return 0
   [[ $reset == <-> ]] || return 0
@@ -2367,7 +2382,7 @@ _z_req_fetch() {
   emulate -L zsh
   setopt extended_glob
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS p:EPOCHREALTIME
-  local src=$1 lock="$ZSE_REQ_DIR/$1.lock" q json why='' rf dur note
+  local src=$1 lock="$ZSE_REQ_DIR/$1.lock" q json why='' rf dur note cut
   local -i rc=0
   local -F t0=$EPOCHREALTIME
   mkdir -p "$ZSE_REQ_DIR"
@@ -2400,19 +2415,29 @@ _z_req_fetch() {
     fi
   else
     q=${ZSE_REQ_QUERY[$src]:-}
-    [[ $src == (team|bot) ]] && q+=" updated:>=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))"
+    # The window: ZSE_REQ_DAYS; the team search reaches back
+    # ZSE_REQ_SQUAD_DAYS and jq keeps older rows only for squad authors.
+    cut=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_DAYS * 86400)))
+    if [[ $src == team ]]; then
+      q+=" updated:>=$(strftime '%Y-%m-%d' $((EPOCHSECONDS - ZSE_REQ_SQUAD_DAYS * 86400)))"
+    elif [[ $src == (bot|mine) ]]; then
+      q+=" updated:>=$cut"
+    fi
     if [[ -z $q ]]; then
       why='no query'
     else
-      json=$(${ZSE_TIMEOUT:-timeout} 30 gh search prs --state=open --limit 100 \
-        --json url,repository,number,title,author,createdAt,assignees -- ${=q} 2>"$lock/err")
+      json=$(${ZSE_TIMEOUT:-timeout} 30 gh search prs --state=open --limit 200 \
+        --json url,repository,number,title,author,createdAt,updatedAt,assignees,isDraft -- ${=q} 2>"$lock/err")
       rc=$?
       if ((rc)); then
         why=$(_z_req_why $rc "$lock/err")
       elif ! json=$(print -r -- "$json" | ${ZSE_JQ:-jq} -c --arg s "$src" --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" \
-        '($owners | split(" ")) as $o
+        --arg squad "$(_z_req_squad)" --arg cut "$cut" \
+        '($owners | split(" ")) as $o | ($squad | split(" ")) as $sq
          | [.[] | select($s != "bot" or ([.assignees[]?.login] | any(. as $a | $o | index($a))))
-         | {url, repo: .repository.nameWithOwner, number, title,
+         | select($s != "team" or (.updatedAt // "") >= $cut or (.author.login as $a | $sq | index($a)))
+         | {url, repo: .repository.nameWithOwner, number,
+            title: ((if .isDraft == true then "draft · " else "" end) + .title),
                  author: (.author.login // "" | sub("^app/"; "") | sub("\\[bot\\]$"; "")), at: .createdAt, source: $s}]' \
         2>>"$lock/err" | _z_req_prinfo); then
         why='unexpected gh output'
@@ -2826,7 +2851,7 @@ _z_req_lines() {
     # order); the rows that need me, per tier, for the group labels.
     case $via[1] in
       sh|slack) tier=$via[1] ;;
-      linear|github) tier=direct ;;
+      linear|github|mine) tier=direct ;;
       *) tier=other ;;
     esac
     tiers[$u]=$tier
@@ -3074,22 +3099,30 @@ _z_manual_report() {
   ${ZSE_JQ:-jq} -rs --arg s "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $since)" \
     --arg team "${${${ZSE_REQ_QUERY[team]#*team-review-requested:}%% *}:l}" \
     --arg owners "${(j: :)ZSE_REQ_BOT_OWNERS}" --argjson days $ZSE_REQ_DAYS \
-    --arg botre "$ZSE_BOT_LOGIN_RE" --arg quiet "$ZSE_QUIET_LOGIN_RE" --arg bot "$ZSE_BOT_NAME" '
-    ($owners | split(" ")) as $o
+    --arg botre "$ZSE_BOT_LOGIN_RE" --arg quiet "$ZSE_QUIET_LOGIN_RE" --arg bot "$ZSE_BOT_NAME" \
+    --arg mlabel "${ZSE_REQ_LABEL[mine]}" --arg squad "$(_z_req_squad)" --argjson sqdays $ZSE_REQ_SQUAD_DAYS '
+    ($owners | split(" ")) as $o | ($squad | split(" ")) as $sq
     | def reasons:
-        .me as $me | .pr as $p
+        .me as $me | .pr as $p | .at as $at
+        | ($botre != "" and ($p.author // "" | test($botre; "i"))) as $isbot
+        | ($isbot and any($p.assignees[]?; . == $me)) as $mine
         | if (.listed | length) > 0 then ["listed in the picker (\(.listed | join(", "))) when you pasted it: no rule change needed"]
           elif $p == null then ["no GitHub data (gh failed when it was added)"]
           else [
-            (if $p.isDraft then "draft: the team and bot searches skip drafts" else empty end),
+            (if $p.isDraft and ($mine | not) then "draft: the team and bot searches skip drafts" else empty end),
             ($p.reviewRequests as $rr
-             | if any($rr[]; . == $me) then "review requested from you: \"requested from you\" should list it (search failed, or the request came later)"
+             | if $mine then "\($bot) PR assigned to you: \"\($mlabel)\" should list it (search failed, or not updated in the last \($days) days?)"
+               elif any($rr[]; . == $me) then "review requested from you: \"requested from you\" should list it (search failed, or the request came later)"
                elif any($rr[]; ascii_downcase == $team) then
-                 (if $botre != "" and ($p.author | test($botre; "i")) then
+                 (if $isbot then
                     (if any($p.assignees[]; . as $a | $o | index($a)) then "\($bot) PR for a listed owner: should be listed (search failed?)"
                      else "\($bot) PR; assignees (\($p.assignees | join(", ") | if . == "" then "none" else . end)) not in ZSE_REQ_BOT_OWNERS" end)
                   elif $quiet != "" and ($p.author | test($quiet; "i")) then "author \($p.author): an automation account (ZSE_QUIET_LOGIN_RE), excluded from the team search"
-                  else "review requested from \($team): should be listed (search failed, or not updated in the last \($days) days?)" end)
+                  else (($sq | index($p.author)) != null) as $insq
+                       | (if $insq then $sqdays else $days end) as $w
+                       | ((($at | fromdateiso8601) - ($p.updatedAt | fromdateiso8601)) / 86400 | floor) as $idle
+                       | if $idle >= $w then "review requested from \($team), but not updated for \($idle) days: older than the \($w)-day window\(if $insq then " for squad authors (ZSE_REQ_SQUAD_DAYS)" else " (ZSE_REQ_DAYS)" end)"
+                         else "review requested from \($team), updated \($idle) days before: should be listed (search failed?)" end end)
                elif ($rr | length) == 0 then "no open review request (to you or \($team)); found through another channel"
                else "review requested only from: \($rr | join(", "))" end),
             (if ($p.state // "OPEN") != "OPEN" then "state when added: \($p.state)" else empty end)]

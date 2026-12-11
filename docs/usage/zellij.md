@@ -489,11 +489,16 @@ sessions: stop them with `zse stop --all` before you change it, and run
     mention), Ⓛ (a review
     request in your Linear inbox), the GitHub icon (GitHub asks you), the
     clock icon (new commits since your review, no new request; only
-    without a review session), `#` (GitHub asks the example-team), the
-    robot (a bot PR that asks the example-team, shown only when one of
-    `ZSE_REQ_BOT_OWNERS` (work file) is an assignee). Rows
+    without a review session), `#` (GitHub asks the example-team; updated
+    in the last 7 days, or 30 days (`ZSE_REQ_SQUAD_DAYS`) when the author is
+    in `ZSE_REQ_SQUAD`, by default the `ZSE_REQ_BOT_OWNERS` people), the
+    robot in grey (a bot PR that asks the example-team, shown only when one of
+    `ZSE_REQ_BOT_OWNERS` (work file) is an assignee), the robot in the
+    GitHub colour (`mine`: a bot PR assigned to you, updated in the last 7
+    days, with or without a review request; a draft shows `draft ·` before
+    its title; a direct request; the work file sets `ZSE_REQ_QUERY[mine]`). Rows
     sort by a score, the sum of their sources' weights (SH 32, Slack 16,
-    Linear and GitHub 4, new commits 2, team 1): SH requests come first,
+    Linear, GitHub and bot PRs for you 4, new commits 2, team 1): SH requests come first,
     then every row with Slack before every row without it, and inside each level more sources come
     first (Slack + GitHub before Slack only). Equal scores: oldest first.
     The columns, in the same order and colours as the sessions view:
@@ -661,9 +666,11 @@ look different. The shade shows in:
 - **`zse manual-report [--all]`** — the PRs reviewed by URL since the
   last weekly check (`--all`: every one) as Markdown: per PR its data and
   the rule that most likely left it out of the requests view (a draft, a
-  bot PR whose assignees are not in `ZSE_REQ_BOT_OWNERS`, a review
-  request to another team only, no review request, or a failed search when
-  a rule should have listed it).
+  bot PR whose assignees are not in `ZSE_REQ_BOT_OWNERS`, a team
+  request with no update inside the window (`ZSE_REQ_DAYS`, or
+  `ZSE_REQ_SQUAD_DAYS` for squad authors), a review request to another team
+  only, no review request, or a failed search when a rule should have
+  listed it).
 - **`zse migrate NAME... | --all [--force]`** — give sessions from before the
   name schema their new names: `ABC-123` → `tkt-ABC-123-<hint>`,
   `review-<repo>-pr<n>` → `rev-<repo>-<n>-<hint>`, `review-doc-…` → `doc-…`,
