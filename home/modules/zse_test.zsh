@@ -6,6 +6,10 @@ emulate -L zsh
 # Never touch the real zse state: every zse directory defaults to these
 # temporary roots, also when a test sources zse.zsh again.
 export XDG_STATE_HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
+# The weekly review-improver row (#68) stays out of the request-view checks;
+# its own checks below turn it on.
+export ZSE_IMPROVER_CONF=$XDG_STATE_HOME/improver-conf
+print off >$ZSE_IMPROVER_CONF
 typeset -gA ZSE_REPO_SHORT=(workspace-services ws taktile-infra infra claude_code_fleet fleet nix-configs nix)
 ZSE_TEST_SRC="${0:A:h}/zse.zsh"
 source "$ZSE_TEST_SRC"
@@ -932,6 +936,52 @@ unfunction claude
   check "report all"        "$(_z_manual_report --all | head -n 1)" "# PRs reviewed by URL (4)"
   rm -f "$(_z_reg_file $name)"
   unfunction gh _zse_switch
+  source "$ZSE_TEST_SRC"  # brings back the real _zse_switch
+  rm -rf $d
+}
+
+# Weekly review-improver check (#68): off, first run, not due, due; row,
+# preview and session
+() {
+  local d=$(mktemp -d)
+  local ZSE_IMPROVER_DIR=$d/state ZSE_IMPROVER_CONF=$d/conf ZSE_IMPROVER_REPO=$d/repo
+  mkdir -p $ZSE_IMPROVER_DIR
+  print off >$ZSE_IMPROVER_CONF
+  _z_improver_due_r
+  check "improver off"      "$REPLY" ""
+  check "improver off row"  "$(FZF_COLUMNS=120 _z_req_lines | command grep -c '^zse:improver')" 0
+  print on >$ZSE_IMPROVER_CONF
+  _z_improver_due_r
+  check "improver first"    "$REPLY" first
+  check "improver first row" "$(FZF_COLUMNS=120 _z_req_lines | command grep -c '^zse:improver	.*weekly: review improver, first run')" 1
+  rm -f $ZSE_IMPROVER_CONF # no config file: on
+  print -r -- "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 2 * 86400)))" >$ZSE_IMPROVER_DIR/last-check
+  _z_improver_due_r
+  check "improver not due"  "$REPLY" ""
+  local old=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 8 * 86400)))
+  print -r -- "$old" >$ZSE_IMPROVER_DIR/last-check
+  {
+    print -r '{"source":"record","at":"2020-01-01T00:00:00Z","pr":1}'
+    print -r '{"source":"record","at":"2099-01-01T00:00:00Z","pr":2}'
+    print -r '{"source":"record","at":"2099-01-02T00:00:00Z","pr":3}'
+    print -r '{"source":"scan","start":"2099-01-01T00:00:00Z","session":"s"}'
+  } >$ZSE_IMPROVER_DIR/reviews.jsonl
+  _z_improver_due_r
+  check "improver due"      "$REPLY" 2
+  check "improver due row"  "$(FZF_COLUMNS=120 _z_req_lines | command grep -c '^zse:improver	.*weekly: review improver, 2 reviews recorded since the last check')" 1
+  check "improver preview"  "$(_z_pick_preview zse:improver | command grep -c "^last check: $old")" 1
+  _zse_switch() { print -r -- "switch $1" >$d/switched; }
+  _z_improver_open
+  local name=$(<$d/switched)
+  name=${name#switch }
+  check "improver session"  "$name" "code-review-improver-$(strftime '%Y%m%d' $EPOCHSECONDS)"
+  check "improver use case" "$(_z_reg_get $name use_case) $(_z_reg_get $name dir)" "code $ZSE_IMPROVER_REPO"
+  check "improver prompt"   "$(_z_reg_get $name prompt)" "/review-plus:improve"
+  rm -f "$(_z_reg_file $name)" $ZSE_IMPROVER_DIR/last-check
+  _z_improver_open
+  check "improver prompt all" "$(_z_reg_get $name prompt)" "/review-plus:improve --all"
+  rm -f "$(_z_reg_file $name)"
+  unfunction _zse_switch
   source "$ZSE_TEST_SRC"  # brings back the real _zse_switch
   rm -rf $d
 }

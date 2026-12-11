@@ -533,6 +533,16 @@ sessions: stop them with `zse stop --all` before you change it, and run
     done and opens a code session `code-nix-picker-rules-<date>` in
     nix-configs (`ZSE_MANUAL_REPO`) whose first prompt asks Claude to
     propose changes to the request rules (and wait for your go-ahead).
+    **Weekly review-improver check** (#68): seven days after the last
+    check of the `review-plus` improver
+    (`~/.local/state/review-plus/last-check`, `ZSE_IMPROVER_DAYS`; never
+    checked: at once), the requests view shows a row `⚑ weekly: review
+    improver …` with the number of reviews recorded since then. `Enter`
+    opens a code session `code-review-improver-<date>` in claude-skills
+    (`ZSE_IMPROVER_REPO`) whose first prompt is `/review-plus:improve`
+    (`--all` on the first run). It proposes changes to the review commands
+    and writes `last-check` when it ends, so the row stays until a check
+    has finished. `off` in `~/.config/review-plus/improver` hides the row.
     The preview shows the Slack message and `gh pr view`. `Ctrl-R`
     searches again, `Tab` goes back to the sessions. The results are
     in `~/.cache/zse/requests/` (`last-slack-search`: the time of the last
