@@ -714,6 +714,28 @@ unfunction claude
   rm -rf "$CLAUDE_CONFIG_DIR" "$d" "$ZSE_STATE_DIR/r-exists"
 }
 
+# --join (#71): a new project session whose first prompt joins a running
+# project; the slug comes from NAME, a Linear project URL, or the link itself
+() {
+  local d; d=$(mktemp -d)
+  local u=https://linear.app/acme/project/cache-ttl-1a2b3c4d5e6f/overview
+  local launched=""
+  _z_launch() { launched="$1|$2"; }
+  _t_join() {
+    (cd "$d" && ZSE_AWS_CONFIG=$d/none ZSE_AWS_RULES=$d/none _zse_start "$@" >/dev/null 2>&1 </dev/null
+     print -r -- "$launched|$(_z_reg_get "${launched%%|*}" prompt 2>/dev/null)")
+  }
+  check "join url slug"     "$(_t_join --join $u)" "proj-cache-ttl|project|/tktl-eng-delivery:project-join $u"
+  check "join name wins"    "$(_t_join -l project --join $u billing)" "proj-billing|project|/tktl-eng-delivery:project-join $u"
+  check "join plain slug"   "$(_t_join --join search)" "proj-search|project|/tktl-eng-delivery:project-join search"
+  check "join other layout" "$(_zse_start -l code --join $u x 2>&1)" "zse: --join only works for a project session (-l project)."
+  check "join existing"     "$(_zse_start --join $u 2>&1 </dev/null)" "zse: session 'proj-cache-ttl' already exists; --join only works for a new session."
+  check "no join no prompt" "$(_t_join -l project plain)" "proj-plain|project|"
+  rm -rf "$ZSE_STATE_DIR"/{proj-cache-ttl,proj-billing,proj-search,proj-plain} "$d"
+  unfunction _z_launch _t_join
+  source "$ZSE_TEST_SRC"
+}
+
 # Speed (#53): the cached sessions view uses no `claude agents` call and
 # stays under 0.3 s with 30 sessions; a fetch shows its sources as searching
 () {
