@@ -1162,12 +1162,15 @@ _z_doc_slug() {
 # ----- Activity: what each session's Claude is doing -----
 
 # _z_activity_load — fill the global maps from one `claude agents --json`
-# call (about 0.2 s): ZSE_ACT[session] = busy | waiting | idle | ? (the
-# interactive claude whose name is the session name; zse-claude sets
+# call (about 0.2 s): ZSE_ACT[session] = busy | waiting | idle | exited | ?
+# (the interactive claude whose name is the session name; zse-claude sets
 # --name), ZSE_AGENTS[session] = number of background Claude sessions
 # running under a project session's start directory (its ticket
 # sub-sessions). No hooks: Claude reports its own state, so a crashed
-# session cannot stay "busy".
+# session cannot stay "busy". Exception: a Claude that hangs on exit (its
+# pane already shows "Resume this session with:") keeps its last state in
+# `claude agents`; a full load checks the pane of each busy / waiting
+# session and records it as `exited` (in the cache too).
 _z_activity_load() {
   emulate -L zsh
   typeset -gA ZSE_ACT ZSE_AGENTS
@@ -1180,13 +1183,21 @@ _z_activity_load() {
     [[ -n $json ]] || return 0
   else
     json=$(${ZSE_TIMEOUT:-timeout} 5 claude agents --json 2>/dev/null) || return 0
+    # Busy / waiting sessions whose Claude has exited but still hangs.
+    local -a gone
+    for name in ${(f)"$(print -r -- "$json" | ${ZSE_JQ:-jq} -r '.[] | select(.kind != "background" and (.name // "") != "" and (.waitingFor or .status == "busy" or .status == "waiting")) | .name' 2>/dev/null)"}; do
+      _z_claude_exited "$name" && gone+=("$name")
+    done
+    if ((${#gone})); then
+      json=$(print -r -- "$json" | ${ZSE_JQ:-jq} -c --args 'map(if (.name // "") as $n | $ARGS.positional | index($n) then .status = "exited" | del(.waitingFor) else . end)' "${gone[@]}" 2>/dev/null) || return 0
+    fi
     mkdir -p "${cache:h}" && print -r -- "$json" >"$cache.tmp" && mv "$cache.tmp" "$cache"
   fi
-  local -A rank=(busy 3 waiting 2 idle 1 '?' 0)
+  local -A rank=(busy 4 waiting 3 idle 2 exited 1 '?' 0)
   for line in ${(f)"$(print -r -- "$json" | ${ZSE_JQ:-jq} -r '.[] | [.name // "", .kind // "", (if .waitingFor then "waiting" else (.status // "?") end), .cwd // ""] | join("\u001f")' 2>/dev/null)"}; do
     # \x1f, not a tab: read collapses a leading empty field (no name).
     IFS=$'\x1f' read -r name kind st cwd <<<"$line"
-    [[ $st == (busy|waiting|idle) ]] || st='?'
+    [[ $st == (busy|waiting|idle|exited) ]] || st='?'
     if [[ $kind == background ]]; then
       for n in $(_z_reg_names); do
         _z_rg "$n" use_case; [[ $REPLY == project ]] || continue
@@ -1197,6 +1208,25 @@ _z_activity_load() {
       ((${rank[$st]} > ${rank[${ZSE_ACT[$name]:-?}]})) || [[ -z ${ZSE_ACT[$name]:-} ]] && ZSE_ACT[$name]=$st
     fi
   done
+}
+
+# _z_claude_exited NAME — true when the session's Claude pane (ID from
+# zse-claude, else the layout's pane named `claude`) ends with Claude's exit
+# message: Claude has quit, even if its process still hangs.
+_z_claude_exited() {
+  emulate -L zsh
+  setopt extended_glob
+  local name=$1 pid="" l
+  [[ -r $ZSE_CACHE_DIR/$name.claude-pane ]] && pid=$(<"$ZSE_CACHE_DIR/$name.claude-pane")
+  if [[ -z $pid ]]; then
+    for l in ${(f)"$(zellij --session "$name" action list-panes 2>/dev/null)"}; do
+      [[ $l == terminal_*[[:space:]]terminal[[:space:]]##claude ]] && { pid=${l%%[[:space:]]*}; break; }
+    done
+  fi
+  [[ -n $pid ]] || return 1
+  local -a lines=(${(f)"$(zellij --session "$name" action dump-screen --pane-id "$pid" 2>/dev/null)"})
+  lines=(${lines:#[[:space:]]#})
+  ((${#lines} >= 2)) && [[ ${lines[-2]} == [[:space:]]#Resume\ this\ session\ with:* && ${lines[-1]} == *--resume* ]]
 }
 
 # _z_is_active NAME — true when the session's Claude is busy or waiting for
@@ -1220,9 +1250,9 @@ typeset -gA ZSE_ICON=(ticket '◆' project '▲' review '✓' review-doc '¶' ex
 typeset -gA ZSE_COLOR=(ticket 178 project 208 review 70 review-doc 37 explore 134 code 69 code-resume 69 daily 245)
 # Activity per running session (Nerd Font): icon, colour and the STATE
 # word in the picker. `?` (no `claude agents` data yet) counts as running.
-typeset -gA ZSE_ACT_ICON=(busy $'\U000f0493' waiting $'\U000f009e' idle $'\U000f04b2' '?' '·')
-typeset -gA ZSE_ACT_COLOR=(busy f2c94c waiting f85149 idle 8a8a8a '?' 8a8a8a)
-typeset -gA ZSE_ACT_WORD=(busy running waiting 'input needed' idle idle '?' running)
+typeset -gA ZSE_ACT_ICON=(busy $'\U000f0493' waiting $'\U000f009e' idle $'\U000f04b2' exited $'\U000f0425' '?' '·')
+typeset -gA ZSE_ACT_COLOR=(busy f2c94c waiting f85149 idle 8a8a8a exited 6e6e6e '?' 8a8a8a)
+typeset -gA ZSE_ACT_WORD=(busy running waiting 'input needed' idle idle exited 'Claude exited' '?' running)
 # Status icons (Nerd Font) and colours per state: a review's PR state, a
 # ticket's Linear issue state type, a project's Linear project status (the
 # stale cache: gh, lin). Other use cases keep their use-case icon.
@@ -1700,7 +1730,7 @@ _z_activity_refresh() {
 # type colour, name, state, age, new-on-PR badge, agents, title, on a
 # background tinted with the session's shade. Sessions are grouped by type
 # (ZSE_GROUPS); a separator line with an empty name heads each group.
-# Inside a group: running first (busy, waiting, idle), then stopped;
+# Inside a group: running first (busy, waiting, idle or exited), then stopped;
 # newest first.
 _z_pick_lines() {
   emulate -L zsh
@@ -1729,7 +1759,7 @@ _z_pick_lines() {
   local -i width=$(_z_pick_width) rest namew=0 badgew=0 authw=0 tkw=0 needs done
   local -A badges sorts authors bots news trees tickets stales ucs states newc waits
   local -a rows prs
-  local -A order=(busy 1 waiting 2 idle 3 '?' 4)
+  local -A order=(busy 1 waiting 2 idle 3 exited 3 '?' 4)
   local -a names=($(_z_reg_names) ${(k)live})
   local e=$'\e'
   names=(${(u)names})
@@ -1935,7 +1965,7 @@ _z_pick_lines() {
     ((tkw)) && head+="  ${tk:+${rc}${tk}${rc:+${e}[39m}}${(l:tkw - ${#tk}:: :)}"
     [[ $stw == 'input needed' ]] && stw="${e}[1m${stw}${e}[22m" plain=$stw || plain=$stw
     plain=${plain//$e\[[0-9;]#m/}
-    head+="  ${actcol} ${stw}${(l:12 - ${#plain}:: :)} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
+    head+="  ${actcol} ${stw}${(l:13 - ${#plain}:: :)} ${agefg}${(l:4:: :)age}${agec:+${e}[39m}"
     ((agents)) && head+="  [$agents agents]"
     plain=${head//$e\[[0-9;]#m/}
     _z_width_r "$plain"
@@ -1978,7 +2008,7 @@ _z_pick_lines() {
   head+="${(r:namew:: :):-SESSION}"
   ((authw)) && head+="  ${(r:authw:: :):-AUTHOR}"
   ((tkw)) && head+="  ${(r:tkw:: :):-TICKET}"
-  head+="    ${(r:12:: :):-STATE} ${(l:4:: :):-AGE}"
+  head+="    ${(r:13:: :):-STATE} ${(l:4:: :):-AGE}"
   print -r -- "	${e}[2m${head}  TITLE${e}[22m"
   (($#rows)) || return 0
   # Rows are "group activity last_started<TAB>name<TAB>display": sort by
@@ -3702,9 +3732,10 @@ _zse_stop() {
 # session, the registry entry and caches, the worktree (only when
 # _z_worktree_safe; kept when another registered session uses it) and the
 # session's own Claude conversation. Asks for the worktree and the
-# conversation; --yes-safe does not ask (the picker asks first), and then
-# refuses the current session and a busy / waiting session or one with
-# running agents.
+# conversation; --yes-safe does not ask (the picker asks first, and names a
+# session that waits for input), and then refuses the current session and a
+# busy session or one with running agents. A session whose Claude exited
+# (state `exited`) is not active.
 _zse_kill() {
   emulate -L zsh
   local yes=""
@@ -3721,7 +3752,7 @@ _zse_kill() {
       return 1
     fi
     _z_activity_load
-    if _z_is_active "$name"; then
+    if _z_kill_blocked "$name"; then
       _z_warn "'$name' is active ($(_z_activity_word "$name")) — not killed."
       return 1
     fi
@@ -3788,13 +3819,30 @@ _zse_kill() {
   _z_ok "killed '$name'."
 }
 
-# _z_pick_kill NAME — Ctrl-X in zse pick: say what goes, ask, then
-# `zse kill --yes-safe`. Rows without a session name (group separators,
-# requests) do nothing.
+# _z_kill_blocked NAME — true when `zse kill --yes-safe` must refuse NAME:
+# its Claude is busy or it has running agents (after _z_activity_load).
+_z_kill_blocked() {
+  [[ ${ZSE_ACT[$1]:-} == busy ]] || ((${ZSE_AGENTS[$1]:-0} > 0))
+}
+
+# _z_pick_kill NAME — Ctrl-X in zse pick: check first (the current session
+# and a busy one are refused before any question), say what goes and the
+# Claude state when it is not idle, ask, then `zse kill --yes-safe`. Rows
+# without a session name (group separators, requests) do nothing.
 _z_pick_kill() {
   emulate -L zsh
-  local name=${1:-} reply what="session" wt root why conv uc review=""
+  local name=${1:-} reply what="session" wt root why conv uc review="" state=""
   [[ -n $name && $name != https://* ]] || return 0
+  if [[ $name == ${ZELLIJ_SESSION_NAME:-} ]]; then
+    _z_err "'$name' is the current session — not killed."
+    printf 'press a key '; read -rsk1 reply </dev/tty; return 0
+  fi
+  _z_activity_load
+  if _z_kill_blocked "$name"; then
+    _z_warn "'$name' is active ($(_z_activity_word "$name")) — not killed."
+    printf 'press a key '; read -rsk1 reply </dev/tty; return 0
+  fi
+  [[ ${ZSE_ACT[$name]:-} == (waiting|exited) ]] && state=" (${ZSE_ACT_WORD[${ZSE_ACT[$name]}]})"
   root=$(git -C "$(_z_reg_get "$name" dir 2>/dev/null || print /nonexistent)" rev-parse --show-toplevel 2>/dev/null)
   uc=$(_z_reg_get "$name" use_case 2>/dev/null)
   [[ $uc == review* ]] && review=--review
@@ -3808,7 +3856,7 @@ _z_pick_kill() {
   fi
   conv=$(_z_conv_file "$name")
   [[ -n $conv ]] && what+=", conversation ($(du -h "$conv" | cut -f1 | tr -d ' '))"
-  printf 'kill %s: %s? [y/N] ' "$name" "$what"
+  printf 'kill %s%s: %s? [y/N] ' "$name" "$state" "$what"
   read -rk1 reply </dev/tty
   print
   if [[ $reply == [yY] ]]; then

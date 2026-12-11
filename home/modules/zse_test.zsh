@@ -156,6 +156,8 @@ ZSE_TIMEOUT=_no_timeout
 # Searches always run here (no throttle, no rate-limit retry); the checks
 # for both are below.
 ZSE_REQ_MIN_AGE=0 ZSE_REQ_RETRY=0
+# No real Zellij: the exit check finds no pane, so the states stay as reported.
+zellij() { :; }
 _z_activity_load
 check "act busy"          "${ZSE_ACT[tkt-PCS-1-x]}"          busy
 check "act waiting"       "${ZSE_ACT[proj-plat]}"            waiting
@@ -164,6 +166,38 @@ check "act word"          "$(_z_activity_word proj-plat)"    "waiting, 1 agent"
 check "active busy"       "$(_z_is_active tkt-PCS-1-x && print 1)" 1
 check "inactive idle"     "$(_z_is_active code-x || print 0)" 0
 check "inactive unknown"  "$(_z_is_active nothing || print 0)" 0
+check "kill blocked agents" "$(_z_kill_blocked proj-plat && print 1)" 1
+check "kill blocked busy" "$(_z_kill_blocked tkt-PCS-1-x && print 1)" 1
+
+# A Claude that hangs on exit keeps "waiting" in `claude agents`; its pane
+# shows the exit message, so zse records `exited` (also in the cache).
+functions -c claude _test_claude_orig
+claude() {
+  print -r -- '[
+    {"name":"rev-gone","kind":"interactive","status":"waiting","waitingFor":"input needed","cwd":"/tmp"},
+    {"name":"rev-ask","kind":"interactive","status":"waiting","waitingFor":"input needed","cwd":"/tmp"}
+  ]'
+}
+zellij() {
+  case "$*" in
+    "--session rev-gone action list-panes") print -rl -- "PANE_ID  TYPE  TITLE" "terminal_0  terminal  claude" "terminal_1  terminal  shell" ;;
+    "--session rev-gone action dump-screen --pane-id terminal_0") print -rl -- "" "Resume this session with:" "claude --resume abc" "" ;;
+    "--session rev-ask action list-panes") print -rl -- "terminal_0  terminal  claude" ;;
+    "--session rev-ask action dump-screen --pane-id terminal_0") print -rl -- "❯ 1. Keep" "Enter to select" ;;
+  esac
+}
+_z_activity_load
+check "act exited"        "${ZSE_ACT[rev-gone]}"             exited
+check "act still waiting" "${ZSE_ACT[rev-ask]}"              waiting
+check "inactive exited"   "$(_z_is_active rev-gone || print 0)" 0
+check "exited word"       "${ZSE_ACT_WORD[exited]}"          "Claude exited"
+check "kill ok exited"    "$(_z_kill_blocked rev-gone || print 0)" 0
+check "kill ok waiting"   "$(_z_kill_blocked rev-ask || print 0)" 0
+zellij() { :; }
+_z_activity_load --cached
+check "exited cached"     "${ZSE_ACT[rev-gone]}"             exited
+functions -c _test_claude_orig claude
+_z_activity_load
 
 setopt extended_glob
 # Picker: groups in ZSE_GROUPS order, a separator (empty name) before each,

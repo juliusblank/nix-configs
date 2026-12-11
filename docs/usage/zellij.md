@@ -405,14 +405,15 @@ sessions: stop them with `zse stop --all` before you change it, and run
   grouped by type, each group under a separator line (`reviews ───`):
   reviews, doc reviews, tickets, projects, explorations, code, daily, other
   (no registered use case). In a group, running sessions come first (busy,
-  waiting, idle), then stopped ones; newest first. The list cycles: down on the last row goes to the first, up on
+  waiting, idle or Claude exited), then stopped ones; newest first. The list cycles: down on the last row goes to the first, up on
   the first to the last; the cursor skips the separators. Enter switches
   (`zse switch`: a stopped session starts first; Enter on a separator does
   nothing), `Ctrl-R` reloads, `Ctrl-L` opens the log (`zse log`) in
-  `less` at its end, `Ctrl-X` kills the session on the row (one
-  confirmation line lists what goes, for example `kill tkt-SEC-3045-…:
-  session, worktree, conversation (2.1M)? [y/N]`; then `zse kill
-  --yes-safe`), the preview shows the registry keys and the worktree.
+  `less` at its end, `Ctrl-X` kills the session on the row (it first
+  refuses the current session and a busy one or one with running agents;
+  else one confirmation line lists what goes and names a waiting or exited
+  Claude, for example `kill tkt-SEC-3045-… (input needed): session,
+  worktree, conversation (2.1M)? [y/N]`; then `zse kill --yes-safe`), the preview shows the registry keys and the worktree.
   - Stale: a session whose work is done has its name struck through and
     dimmed, a reason in the STATUS column (`✓ merged`, `⊘ closed`,
     `✓ approved`, `✓ done`, `⊘ canceled`; a review's own badge already
@@ -600,8 +601,10 @@ look different. The shade shows in:
     --force`, before the worktree and the transcript go).
 
   `--yes-safe` does not ask (the picker's `Ctrl-X` asks first), and refuses
-  the current session and a busy or waiting session or one with running
-  agents. Default NAME: the current session.
+  the current session and a busy session or one with running agents. A
+  session that waits for input is killed (the picker's question names it);
+  a Claude that hangs on exit (its pane shows `Resume this session with:`)
+  counts as `exited`, not active. Default NAME: the current session.
 - **`zse restore [NAME...]`** — start the given (default: all) registered,
   stopped sessions in the background (`zellij attach --create-background`).
   It skips orphans. Use it after a crash or a reboot.
