@@ -243,6 +243,7 @@ just backup-check        # verify backup integrity (10 % sample)
 │   ├── ghostty.nix        # Ghostty terminal config (imported by darwin.nix)
 │   └── modules/
 │       ├── aerospace.nix  # AeroSpace tiling WM
+│       ├── archidekt-mcp.nix  # Archidekt MCP server (command-tower-mcp) for Claude Desktop, login from 1Password (serenity)
 │       ├── aws.nix        # declarative ~/.aws/config (serenity)
 │       ├── aws-mcp.nix    # AWS MCP Server via mcp-proxy-for-aws, read profiles only (concinnity)
 │       ├── finicky.nix    # Finicky: AWS links → Firefox containers, the rest → Dia (concinnity)
