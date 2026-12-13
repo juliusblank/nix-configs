@@ -40,6 +40,7 @@ in
     ../../home/modules/aws.nix
     ../../home/modules/harmonic-dj.nix
     ../../home/modules/backup.nix
+    ../../home/modules/archidekt-mcp.nix
   ];
 
   home = {
@@ -96,6 +97,9 @@ in
 
     # Harmonic DJ, evaluation phase (roadmap #32; docs/harmonic-dj.md)
     harmonicDj.enable = true;
+
+    # Archidekt MCP server in Claude Desktop (roadmap #74; docs/usage/archidekt-mcp.md)
+    archidektMcp.enable = true;
 
     # Restic S3 backup in groups — one snapshot series per group (`just backup [group…]`)
     backup = {

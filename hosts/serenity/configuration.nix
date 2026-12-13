@@ -159,6 +159,7 @@
     casks = [
       "1password"
       "aerospace"
+      "claude" # Claude Desktop; MCP servers: custom.archidektMcp in home.nix
       "ghostty"
       "orbstack"
       "telegram"
