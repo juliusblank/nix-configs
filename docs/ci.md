@@ -9,7 +9,7 @@ flowchart TD
     end
 
     subgraph "Skipped when no nix files changed"
-        check-flake["check-flake matrix\n(macos-15 × 2)\nbuild serenity | build concinnity\n(flake check on serenity leg)\nsame-repo PR or push to main:\nsign + push closure to S3 cache"]
+        check-flake["check-flake matrix\n(macos-26 × 2)\nbuild serenity | build concinnity\n(flake check on serenity leg)\nsame-repo PR or push to main:\nsign + push closure to S3 cache"]
     end
 
     subgraph "Only on chore/release-* branches"

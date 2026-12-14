@@ -74,7 +74,7 @@ jobs:
     name: Build (${{ matrix.host }})
     needs: changes
     if: needs.changes.outputs.nix == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       PUSH_CACHE: >-
         ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
