@@ -4,8 +4,9 @@ Claude Code reaches the AWS MCP Server through `mcp-proxy-for-aws`, which signs
 every request with SigV4 from local credentials (roadmap #59 in
 `docs/SPEC.md`). There is no OAuth and no browser link.
 
-- **Read only.** The proxy gets only `*.core-admin-read` profiles and runs with
-  `--read-only`. Write access stays with a person (`assume`, `login`, the
+- **Read only.** The proxy gets only `*.core-admin-read` profiles and accepts
+  no other profile. It runs without `--read-only`, because that flag also hides
+  `run_script`; the read roles keep every call read-only. Write access stays with a person (`assume`, `login`, the
   console).
 - **Profiles.** The session's profiles come first, then all other read
   profiles. Each `run_script`, `get_presigned_url` and `get_tasks` call can

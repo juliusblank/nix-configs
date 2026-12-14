@@ -5,7 +5,7 @@
   ...
 }:
 
-# The AWS MCP Server through `mcp-proxy-for-aws` (SigV4), read-only, with the
+# The AWS MCP Server through `mcp-proxy-for-aws` (SigV4), read roles only, with the
 # profile list taken from the session (roadmap #59, docs/SPEC.md "AWS MCP:
 # read-only profiles from the context").
 let
@@ -91,8 +91,9 @@ let
     `aws-mcp [--print]` — the stdio MCP server: regenerates the config when
     `~/.aws/config` is newer, puts the session's profiles first (the zse
     registry's `aws_profile` of `$ZELLIJ_SESSION_NAME`, else `ZSE_AWS_PROFILES`,
-    and `AWS_PROFILE`; each mapped to its `<account>.<suffix>` sibling), then all other read profiles, and runs the pinned proxy with
-    `--read-only`. Without a session profile it runs `aws-mcp-idle` instead
+    and `AWS_PROFILE`; each mapped to its `<account>.<suffix>` sibling), then all other read profiles, and runs the pinned proxy, without
+    `--read-only`: that flag hides every tool without `readOnlyHint=true`,
+    which includes `run_script`; the read roles keep the access read-only. Without a session profile it runs `aws-mcp-idle` instead
     (no proxy, no credentials). `--print` prints the profile list and the command instead.
   */
   /**
@@ -177,7 +178,7 @@ let
         [[ -n ''${seen[$p]:-} ]] || list+=("$p")
       done
       cmd=(${pkgs.uv}/bin/uvx --from ${lib.escapeShellArg "mcp-proxy-for-aws==${cfg.proxyVersion}"} mcp-proxy-for-aws
-        ${lib.escapeShellArg cfg.endpoint} --read-only --region ${lib.escapeShellArg cfg.region})
+        ${lib.escapeShellArg cfg.endpoint} --region ${lib.escapeShellArg cfg.region})
       if [[ ''${1:-} == --print ]]; then
         printf 'profiles: %s\ncommand: %s\n' "''${list[*]}" "''${cmd[*]}"
         exit 0
@@ -193,7 +194,7 @@ let
 in
 {
   options.custom.awsMcp = {
-    enable = lib.mkEnableOption "the AWS MCP Server through mcp-proxy-for-aws (read-only)";
+    enable = lib.mkEnableOption "the AWS MCP Server through mcp-proxy-for-aws (read roles only)";
     endpoint = lib.mkOption {
       type = lib.types.str;
       default = "https://aws-mcp.eu-central-1.api.aws/mcp";

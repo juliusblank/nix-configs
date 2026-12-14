@@ -739,15 +739,23 @@ default browser (Dia), where no AWS session lives.
 
 **Server.** A user-scope stdio entry `aws-mcp` replaces the HTTP entry:
 `mcp-proxy-for-aws` (1.6 or later, pinned; from nixpkgs when packaged, else `uvx`
-with a pinned version) against `https://aws-mcp.eu-central-1.api.aws/mcp`, with
-`--read-only`. The proxy signs each request with SigV4 from local credentials, so
+with a pinned version) against `https://aws-mcp.eu-central-1.api.aws/mcp`, without
+`--read-only` (see below). The proxy signs each request with SigV4 from local credentials, so
 AWS sees the role, and a read role cannot write. No OAuth, no browser link.
 
 **Read-only, writes by humans only.** Two layers:
 
 1. The proxy gets only `*.core-admin-read` profiles. No `admin`,
    `core-engineer`, `on-call-engineer-*` or other profile can reach the MCP.
-2. `--read-only` drops the tools that need write permissions.
+2. The proxy accepts only the profiles in its list (`AWS_MCP_PROXY_PROFILES`):
+   a call that names another profile, also the base profile `aws-mcp-base`,
+   is refused; without a name, the first (read) profile is used.
+
+The proxy's `--read-only` flag is not used (2026-12-14): it shows only tools
+that the AWS MCP Server marks `readOnlyHint=true`, and the server does not
+mark `run_script` that way (seen 2026-12-14: a session had only the
+documentation tools, `list_regions` and `get_tasks`), so the MCP could not
+read AWS at all. The read roles keep every call read-only.
 
 Any write stays with a human (`assume`, `login`, the console).
 
