@@ -2157,7 +2157,7 @@ typeset -gi ZSE_REQ_SH_WARN=$((4 * 3600)) ZSE_REQ_SH_LATE=86400
 # then the team; inside each level, more sources come first.
 typeset -gA ZSE_REQ_WEIGHT=(sh 32 slack 16 linear 4 github 4 mine 4 rereview 2 team 1 bot 1)
 # SH requests: PR links in the support channel (ZSE_REQ_SH_CHANNEL, for
-# example `#team-support`) count only in your support shifts, from an
+# example `#support`) count only in your support shifts, from an
 # incident.io schedule (ZSE_REQ_SCHEDULE). Both empty: no SH requests.
 typeset -g ZSE_REQ_SCHEDULE=${ZSE_REQ_SCHEDULE:-} ZSE_REQ_SH_CHANNEL=${ZSE_REQ_SH_CHANNEL:-}
 # The GitHub searches per source. `team`: PRs that request a review from

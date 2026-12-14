@@ -38,5 +38,5 @@ ZSE_REQ_LINEAR_SEARCH='is:pr org:example-org archived:false'
 
 # SH requests: PR links in the support channel, only in your shifts
 # (an incident.io schedule ID).
-ZSE_REQ_SH_CHANNEL='#team-support'
+ZSE_REQ_SH_CHANNEL='#support'
 ZSE_REQ_SCHEDULE=01EXAMPLESCHEDULEID0000000

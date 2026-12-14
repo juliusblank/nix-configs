@@ -10,7 +10,7 @@ export XDG_STATE_HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d)
 # its own checks below turn it on.
 export ZSE_IMPROVER_CONF=$XDG_STATE_HOME/improver-conf
 print off >$ZSE_IMPROVER_CONF
-typeset -gA ZSE_REPO_SHORT=(workspace-services ws example-infra infra claude_code_fleet fleet nix-configs nix)
+typeset -gA ZSE_REPO_SHORT=(acme-services ws example-infra infra claude_code_fleet fleet nix-configs nix)
 # Work settings from a test work file, never ~/.config/zse/work.zsh; a
 # second `source zse.zsh` reads the same file.
 export ZSE_WORK_CONFIG=$XDG_STATE_HOME/work.zsh
@@ -23,7 +23,7 @@ ZSE_REQ_QUERY[mine]='author:app/example-bot assignee:@me'
 ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false -author:app/example-bot -author:app/example-automation'
 ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
 ZSE_REQ_BOT_OWNERS=(max-owner kim-lee-example)
-ZSE_REQ_SCHEDULE=SCHEDULE1 ZSE_REQ_SH_CHANNEL='#team-support'
+ZSE_REQ_SCHEDULE=SCHEDULE1 ZSE_REQ_SH_CHANNEL='#support'
 WORK
 ZSE_TEST_SRC="${0:A:h}/zse.zsh"
 source "$ZSE_TEST_SRC"
@@ -40,7 +40,7 @@ check() {
 }
 
 # Repo short names
-check "map ws"            "$(_z_repo_short workspace-services)" ws
+check "map ws"            "$(_z_repo_short acme-services)" ws
 check "map infra"         "$(_z_repo_short example-infra)"      infra
 check "map fleet"         "$(_z_repo_short claude_code_fleet)"  fleet
 check "rule affix"     "$(_z_repo_short example-skills)"     skills
@@ -490,11 +490,11 @@ _t_stream() {
   _t_search "@me github.com/ pull $w" "" "$end" \
     "$(_t_msg '#proj-x' Ann U8 2026-11-25T10:00:00Z 'review please <@U1|me> <https://github.com/o/r4/pull/4|x>')" \
     "$(_t_msg '#proj-y' Ann U8 2026-11-25T10:00:00Z 'group mention <!subteam^S1> <https://github.com/o/r13/pull/13|x>')"
-  _t_search "in:#team-support github.com/ pull $w" "" "$end" \
-    "$(_t_msg '#team-support' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
-    "$(_t_msg '#team-support' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
-    "$(_t_msg '#team-support' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
-    "$(_t_msg '#team-support' Fay U12 2026-11-24T12:00:00Z 'SH: ping in my shift <https://github.com/o/r12/pull/12|x>')"
+  _t_search "in:#support github.com/ pull $w" "" "$end" \
+    "$(_t_msg '#support' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
+    "$(_t_msg '#support' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
+    "$(_t_msg '#support' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
+    "$(_t_msg '#support' Fay U12 2026-11-24T12:00:00Z 'SH: ping in my shift <https://github.com/o/r12/pull/12|x>')"
   _t_call mcp__claude_ai_Linear__get_notifications '{"limit":50}' '{"notifications":[
     {"type":"pullRequestReviewRequested","title":"Ten","subtitle":"Kim Lee requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null},
     {"type":"pullRequestReviewRequested","title":"Gone","subtitle":"Kim Lee requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":"2026-11-24T10:00:00.000Z"},
@@ -791,11 +791,11 @@ unfunction claude
   mkdir -p "$XDG_CACHE_HOME/zse/activity" "$ZSE_REQ_DIR"
   zellij() { [[ $1 == list-sessions ]] && print -rl -- rev-ws-1-a rev-infra-22-b; return 0; }
   claude() { return 1; }
-  _z_reg_write rev-ws-1-a review /tmp "" https://github.com/o/workspace-services/pull/1
+  _z_reg_write rev-ws-1-a review /tmp "" https://github.com/o/acme-services/pull/1
   _z_reg_write rev-infra-22-b review /tmp "" https://github.com/o/example-infra/pull/22
   _z_reg_write rev-x-333-c review /tmp "" https://github.com/o/x/pull/333
   _z_reg_set rev-ws-1-a title "Title one"; _z_reg_set rev-infra-22-b title "Title two"; _z_reg_set rev-x-333-c title "Title three"
-  _z_reg_set rev-ws-1-a repo workspace-services; _z_reg_set rev-infra-22-b repo example-infra
+  _z_reg_set rev-ws-1-a repo acme-services; _z_reg_set rev-infra-22-b repo example-infra
   printf 'state=new\nlabel=new\nsummary=+2\nauthor=Rory 🤖\nbot=1\ncommits=2\ncomments=1\nreviews=10\nwait_since=2026-11-30T10:00:00Z\nticket=ABC-12345\n' >"$XDG_CACHE_HOME/zse/activity/rev-ws-1-a.pr"
   printf 'state=submitted\nlabel=commented\nauthor=Kim\n' >"$XDG_CACHE_HOME/zse/activity/rev-infra-22-b.pr"
   printf 'state=new\nlabel=pending\nsummary=pending\nauthor=Gabrielscinteie\nwait_since=2026-11-29T10:00:00Z\n' >"$XDG_CACHE_HOME/zse/activity/rev-x-333-c.pr"
@@ -814,7 +814,7 @@ unfunction claude
   check "sessions wait dash"   "$([[ ${${(M)lines:#rev-infra-22-b*}//$e\[[0-9;]#m/} == *" — "* ]] && print 1)" 1
   # Requests view: a bot PR, a session, a reviewed PR, a long author
   print -r -- '[
-    {"url":"https://github.com/o/workspace-services/pull/1","repo":"o/workspace-services","number":1,"title":"Title one","author":"app/example-bot","name":"Rory","bot":true,"created":"2026-11-20T00:00:00Z","wait":"2026-11-30T00:00:00Z","at":"2026-11-20T00:00:00Z","source":"github","ticket":"ABC-12345"},
+    {"url":"https://github.com/o/acme-services/pull/1","repo":"o/acme-services","number":1,"title":"Title one","author":"app/example-bot","name":"Rory","bot":true,"created":"2026-11-20T00:00:00Z","wait":"2026-11-30T00:00:00Z","at":"2026-11-20T00:00:00Z","source":"github","ticket":"ABC-12345"},
     {"url":"https://github.com/o/example-infra/pull/7","repo":"o/example-infra","number":7,"title":"Title two","author":"kim-l","name":"Kim","created":"2026-11-21T00:00:00Z","wait":null,"reviewed":"2026-11-25T00:00:00Z","at":"2026-11-21T00:00:00Z","source":"github"},
     {"url":"https://github.com/o/x/pull/333","repo":"o/x","number":333,"title":"Title three","author":"gabriel","name":"Gabrielscinteie","created":"2026-11-01T00:00:00Z","wait":"2026-11-29T00:00:00Z","at":"2026-11-01T00:00:00Z","source":"team"}]' >"$ZSE_REQ_DIR/github.json"
   lines=("${(@f)$(FZF_COLUMNS=180 _z_req_lines)}")
@@ -1189,7 +1189,7 @@ unfunction claude
   _z_fit_r abc 5;                    check "ls fit pad"   "[$REPLY]" "[abc  ]"
   _z_fit_r abcdefgh 5;               check "ls fit cut"   "$REPLY" "abcd…"
   _z_ls_where_r $HOME/github/o/web-app 17;  check "ls where repo" "$REPLY" web-app
-  _z_ls_where_r $HOME/github/o/workspace-services/.claude/worktrees/ABC-1 17
+  _z_ls_where_r $HOME/github/o/acme-services/.claude/worktrees/ABC-1 17
   check "ls where worktree" "$REPLY" ws/ABC-1
   _z_ls_where_r /var/tmp/a/very/long/path/somewhere 12; check "ls where tail" "$REPLY" "…/somewhere"
   local d=$(mktemp -d)
