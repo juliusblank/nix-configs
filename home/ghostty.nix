@@ -3,7 +3,7 @@
   # Declarative Ghostty config at ~/.config/ghostty/config.
   #
   # nixpkgs `ghostty` is Linux-only — keep `package = null` on macOS and install Ghostty.app
-  # separately (nix-homebrew cask on serenity; IRU or official dmg on concinnity).
+  # separately (nix-homebrew cask on both hosts).
   #
   # Spotlight (Cmd+Space) indexes /Applications and ~/Applications; it usually does *not*
   # pick up ~/.nix-profile/Applications. Put Ghostty.app in /Applications (Homebrew cask

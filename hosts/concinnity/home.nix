@@ -66,8 +66,9 @@ in
     # key to SSH/git; only the item name is configured here (no secrets).
     #
     # Isolation model:
-    #   - "github ssh key" (Private vault) → work GitHub access + commit signing
-    #   - "serenity" (Private vault) → personal repos (nix-configs, blog, etc.)
+    #   - the work GitHub key → work GitHub access + work commit signing
+    #   - the concinnity signing key → signs non-work commits
+    #     (personal identity)
     #
     # Repos that should NOT be accessible from the work machine (DJ tooling,
     # purely private projects) should use a different SSH key that is not
@@ -520,8 +521,9 @@ in
           enabledPlugins = {
             "tktl-eng-data@taktile-skills" = true;
             # Off: since 0.19.0 its hooks run `node …/decide-ui.mjs` on every
-            # turn; `node` is not on the global PATH here, so each hook fails
-            # with exit 127 (SPEC roadmap #43). Turn on again for decide-ui work.
+            # turn; they failed with exit 127 while `node` was not on the PATH
+            # (SPEC roadmap #43). `nodejs_22` is there now (row 62); it stays
+            # off by choice. Turn on again for decide-ui work.
             "tktl-eng-frontend@taktile-skills" = false;
             # The same plugin from claude.ai's org plugin sync (`@synced`,
             # ~/.claude/plugins/synced): not in installed_plugins.json, so the
