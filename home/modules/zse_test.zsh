@@ -23,7 +23,7 @@ ZSE_REQ_QUERY[mine]='author:app/example-bot assignee:@me'
 ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false -author:app/example-bot -author:app/example-automation'
 ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
 ZSE_REQ_BOT_OWNERS=(max-owner kim-lee-example)
-ZSE_REQ_SCHEDULE=SCHEDULE1 ZSE_REQ_SH_CHANNEL='#team-support'
+ZSE_REQ_SCHEDULE=SCHEDULE1 ZSE_REQ_SH_CHANNEL='#support'
 WORK
 ZSE_TEST_SRC="${0:A:h}/zse.zsh"
 source "$ZSE_TEST_SRC"
@@ -490,11 +490,11 @@ _t_stream() {
   _t_search "@me github.com/ pull $w" "" "$end" \
     "$(_t_msg '#proj-x' Ann U8 2026-11-25T10:00:00Z 'review please <@U1|me> <https://github.com/o/r4/pull/4|x>')" \
     "$(_t_msg '#proj-y' Ann U8 2026-11-25T10:00:00Z 'group mention <!subteam^S1> <https://github.com/o/r13/pull/13|x>')"
-  _t_search "in:#team-support github.com/ pull $w" "" "$end" \
-    "$(_t_msg '#team-support' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
-    "$(_t_msg '#team-support' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
-    "$(_t_msg '#team-support' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
-    "$(_t_msg '#team-support' Fay U12 2026-11-24T12:00:00Z 'SH: ping in my shift <https://github.com/o/r12/pull/12|x>')"
+  _t_search "in:#support github.com/ pull $w" "" "$end" \
+    "$(_t_msg '#support' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
+    "$(_t_msg '#support' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
+    "$(_t_msg '#support' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
+    "$(_t_msg '#support' Fay U12 2026-11-24T12:00:00Z 'SH: ping in my shift <https://github.com/o/r12/pull/12|x>')"
   _t_call mcp__claude_ai_Linear__get_notifications '{"limit":50}' '{"notifications":[
     {"type":"pullRequestReviewRequested","title":"Ten","subtitle":"Kim Lee requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":null},
     {"type":"pullRequestReviewRequested","title":"Gone","subtitle":"Kim Lee requested your review","createdAt":"2026-11-23T10:00:00.000Z","archivedAt":"2026-11-24T10:00:00.000Z"},

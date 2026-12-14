@@ -1,6 +1,6 @@
 # Remote SSH auth + commit signing — options
 
-**Status:** open. Sync pending with IT, Matei and Robin (SPEC roadmap row 29).
+**Status:** open. Sync pending with IT and the team leads (SPEC roadmap row 29).
 No decision is made yet; this page records the options and trade-offs.
 
 ## Problem
@@ -68,8 +68,8 @@ on the YubiKey; each use needs PIN + touch.
 - **Merge:** GitHub mobile app + branch protection, so a misused token
   can push branches but cannot ship to `main`.
 
-Caveats: one fine-grained PAT per resource owner (`taktile-org` and
-personal). `taktile-org` admins may need to approve fine-grained tokens.
+Caveats: one fine-grained PAT per resource owner (the work org and
+personal). The work org's admins may need to approve fine-grained tokens.
 
 ### E. Stop signing
 
@@ -109,6 +109,6 @@ fine-grained PAT for push), **C** (YubiKey) kept for high-value access
 ## Questions for the sync
 
 - Is Secretive (third-party, open source) acceptable on managed Macs?
-- Does `taktile-org` allow / require approval for fine-grained PATs?
+- Does the work org allow / require approval for fine-grained PATs?
 - Org policy on unattended keys and on keeping 1Password unlocked.
 - Is there a company-standard approach for remote / unattended dev work?
