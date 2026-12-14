@@ -86,7 +86,7 @@
   security.pam.services.sudo_local.touchIdAuth = true;
 
   # Additive only (cleanup = "none") — GUI apps are managed by IRU;
-  # homebrew is only used for brews that must come from homebrew.
+  # homebrew only adds the few casks below that IRU does not provide (no brews).
   homebrew = {
     enable = true;
     user = "julius.blank";
