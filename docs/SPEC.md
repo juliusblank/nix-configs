@@ -203,7 +203,7 @@ The zse session manager (`home/modules/zse.zsh`, `home/modules/zellij.nix`; usag
   | Use case | Today | New |
   |---|---|---|
   | ticket | `ABC-15554` | `tkt-ABC-15554-cache-ttl` |
-  | review | `review-workspace-services-pr20650` | `rev-ws-20650-retry-backoff` |
+  | review | `review-acme-services-pr20650` | `rev-ws-20650-retry-backoff` |
   | review-doc | `review-doc-<title>-<id8>` / `review-doc-<repo>-pr<n>` | `doc-<title>-<id8>` / `doc-<repo>-<n>` |
   | project | `<slug>` | `proj-<slug>` |
   | explore | `<slug>` | `exp-<slug>` |
@@ -436,17 +436,17 @@ Every column starts in the same cell on every row: a row without the SH bar has 
 | Claude (left, 45 %) | Release brief (first prompt, skill `rm-brief`) |
 | `zse-release` (top right) | Clock, pipeline board, problem list |
 | Tips (middle right) | Tip for the selected problem |
-| Shell (bottom right) | A workspace-services checkout for hotfix cherry-picks |
+| Shell (bottom right) | A checkout of the workspace repo for hotfix cherry-picks |
 
 `zse-release`:
 - **Clock** (one line, UTC and Berlin; Mon–Thu): `tag 05:20 ✓ · canary 06:23 ✗ manual · soak until 11:40 · full 09:23 · cut-off 17:00 (5h12m left)`. The soak end is the canary run's end + 1 h. Also the services deploy window (07:00–18:00 Berlin, Fri to 15:00) and the infra deploy window (Mon–Thu 06–17 UTC, Fri 06–12 UTC; holiday freeze 2026-12-23 → 2027-01-03).
-- **Pipeline board**, one line per stage, from the deployment-pipeline repo's data (a private GitHub Pages site; it builds every 5 min). zse downloads the newest `github-pages` artifact (2 REST calls) and reads `data/<repo>.json` of the services and the workspace repo (`stages[]` with ref, sha and `deploying`; `workspaces.prod.rows[]` status counts):
+- **Pipeline board**, one line per stage, from the pipeline repo's data (a private GitHub Pages site; it builds every 5 min). zse downloads the newest `github-pages` artifact (2 REST calls) and reads `data/<repo>.json` of the services and the workspace repo (`stages[]` with ref, sha and `deploying`; `workspaces.prod.rows[]` status counts):
   - workspace repo: `main · dev · stg · canary · prod` with ref, and prod counts `updated 420 · deploying 34 · failed 1 · excluded 1`.
   - services repo: `main · dev · stg · prod` with ref.
-  - infra repo: the last `deploy-to-prod.yaml` runs (`gh run list`), main vs. the last green run in the window (`n merges not applied`). When the infra page lands (deployment-pipeline #14), zse reads its JSON instead.
-  - The parts that the pages data does not have, by `gh`: today's tag and its `ci-orchestrator.yaml` run, the open E2E PR (label `release-process`) with `Release QA Check` and E2E checks, `ws-release-scheduler.yaml` runs, `notion-qa-prod-trigger.yaml`.
+  - infra repo: the last `deploy-to-prod.yaml` runs (`gh run list`), main vs. the last green run in the window (`n merges not applied`). When the pipeline site gets an infra page, zse reads its JSON instead.
+  - The parts that the pages data does not have, by `gh`: today's tag and its CI run, the open E2E PR with its QA and E2E checks, the release scheduler runs, the QA trigger runs. The workflow file names and the PR label are set in the work file.
   - `o` opens the pages site for the stage on the cursor.
-- **Pending QA ticks**, its own block under the board while the release waits for QA (hidden when all are ticked): one row per unticked commit on today's Notion release page (database "Release changes"), with author, team, PR number and title, age, and `away` when the author's Slack status says out of office. Source, in this order: the failed `Release QA Check` job log of the E2E PR (`gh run view --log-failed`, no language model call) when it names the commits; otherwise one cached Haiku call (`notion-fetch` of today's release page, read only) every 5 min. The same block for the taktile-services QA doc (`notion-qa-prod-trigger.yaml`) when it blocks stg → prod. The header shows `QA 3 of 41 open · 2 sign-offs open`. `n` opens the page; `p` asks Claude to draft the pings (Slack drafts only, never sent).
+- **Pending QA ticks**, its own block under the board while the release waits for QA (hidden when all are ticked): one row per unticked commit on today's Notion release page, with author, team, PR number and title, age, and `away` when the author's Slack status says out of office. Source, in this order: the failed QA check job log of the E2E PR (`gh run view --log-failed`, no language model call) when it names the commits; otherwise one cached Haiku call (`notion-fetch` of today's release page, read only) every 5 min. The same block for the services repo's QA doc when it blocks stg → prod. The header shows `QA 3 of 41 open · 2 sign-offs open`. `n` opens the page; `p` asks Claude to draft the pings (Slack drafts only, never sent).
 - **Problem classes and priority** (from the runbook and 9 weeks of daily release reports):
   1. Customer impact from the release (an alarm that starts with a deploy). Red, blinking.
   2. Today's base release blocked before the cut-off: tag CI or layer upload failed, account quota (Lambda code storage, DynamoDB tables), E2E PR checks failing, QA ticks missing (with the unticked authors), default version ≠ today when a cron is due (`the 09:23 run will fail`), fleet rollout halted (`failed n`). Red.
@@ -454,7 +454,7 @@ Every column starts in the same cell on every row: a row without the SH bar has 
   4. Stragglers after the full release; stuck stg module operations. Yellow.
   5. Modules (owners handle them), information (IAM role count as a trend). Grey.
 - **Keys** (dispatch keys only when you are RM; each asks `y/N` on one line first):
-  - `c` canary: `gh workflow run ws-release-scheduler.yaml -R <org>/<services repo> -f stage=canary`
+  - `c` canary: `gh workflow run <release scheduler> -R <org>/<services repo> -f stage=canary`
   - `f` full: the same with `stage=full`; refuses before the end of the soak or after 17:00 UTC
   - `R` re-runs the failed jobs of the run on the cursor line (`gh run rerun <id> --failed`); asks twice when the same run failed twice already (a post-mortem asks for no blind re-runs)
   - `o` opens, `n` opens today's Notion release page, `a` asks Claude, `r` refreshes, `q` quits
@@ -474,10 +474,10 @@ Every column starts in the same cell on every row: a row without the SH bar has 
 2. **Incidents** (Team = the two platform teams, status triage/active/paused): P0 bold red blinking, P1 red blinking, P2 red, triage without severity where you are lead red, P3 orange. A firing Urgent alert without an incident: red, dim.
 3. **Missed pages** since the start of the shift (`expired`): yellow, until you open them.
 4. **SH requests:** Slack messages that tag the support-hero or release-manager user groups, from people and from bots, in any channel, plus the support channel; types: PR review, access grant, AWS action, question, ops alert. Open (no ✅ or `:my-job-here-is-done:` and no thread reply from the team) first, oldest first. PR review requests keep their place in the requests view of `zse pick` too.
-5. **Triage** (Linear PLATF and its subteams, and the "Platform SLA" view): counts per label (CI Flake, AWS Cost, Automated Alert, Limit Checker, Type: Request, Security Triage), then the tickets with breached SLA, then high risk, oldest first. SLA breached red, high risk orange.
+5. **Triage** (the team's Linear team and its subteams, and the team's SLA view): counts per label (CI Flake, AWS Cost, Automated Alert, Limit Checker, Type: Request, Security Triage), then the tickets with breached SLA, then high risk, oldest first. SLA breached red, high risk orange.
 6. **Post-incident and Reviewing:** grey.
 
-The tips files for support cover: page ack and incident creation, the incident first steps, CI flake (routing, newest first, Done only with a root cause), AWS cost (raise the limit or escalate), limit checker, automated alert (30-minute limit, Lambda logs first), Security Triage (fix under 30 min, else document), request (under 2 h: do it, else route), dev-main4 `UPDATE_ROLLBACK_FAILED`, misrouted tickets. Each tip links the role page, runbooks and past tickets.
+The tips files for support cover: page ack and incident creation, the incident first steps, CI flake (routing, newest first, Done only with a root cause), AWS cost (raise the limit or escalate), limit checker, automated alert (30-minute limit, Lambda logs first), Security Triage (fix under 30 min, else document), request (under 2 h: do it, else route), a dev stack in `UPDATE_ROLLBACK_FAILED`, misrouted tickets. Each tip links the role page, runbooks and past tickets.
 
 **Tab 3 · `handover`**
 - `~/.local/state/zse/shift/<session>.md`: notes for the week; Claude adds to it when you ask.
