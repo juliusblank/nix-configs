@@ -4069,7 +4069,7 @@ _zse_kill() {
   [[ -n $rm_wt ]] && _z_cleanup_worktree "$worktree" $review
   [[ -n $rm_conv ]] && _z_conv_remove "$conv"
   unset ZSE_REG_LOADED
-  rm -f "$ZSE_CACHE_DIR/$name.env" "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$ZSE_CACHE_DIR/$name.convid" "$(_z_reg_file "$name")" \
+  rm -f "$ZSE_CACHE_DIR/$name.welcomed" "$ZSE_CACHE_DIR/$name.claude-pane" "$ZSE_CACHE_DIR/$name.convid" "$(_z_reg_file "$name")" \
     "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$name.pr" "$ZSE_STALE_DIR/$name"
   _z_ok "killed '$name'."
 }
@@ -4471,7 +4471,6 @@ _zse_migrate() {
 
     unset ZSE_REG_LOADED
     mv "$(_z_reg_file "$n")" "$(_z_reg_file "$new")" || continue
-    [[ -e $ZSE_CACHE_DIR/$n.env ]] && mv "$ZSE_CACHE_DIR/$n.env" "$ZSE_CACHE_DIR/$new.env"
     [[ -e $ZSE_CACHE_DIR/$n.welcomed ]] && mv "$ZSE_CACHE_DIR/$n.welcomed" "$ZSE_CACHE_DIR/$new.welcomed"
     rm -f "$ZSE_CACHE_DIR/$n.claude-pane"
     local act_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity"

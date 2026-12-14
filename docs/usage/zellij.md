@@ -761,16 +761,15 @@ pane credentials:
   (no automatic `assume`, also not for the session's write profile).
 
 **Status line (#75).** The line under each Claude prompt shows the
-session's first profile: `☁ <name> · <role> · <account ID>`, for example
+session's first profile (from the registry, as the AWS MCP reads it): `☁ <name> · <role> · <account ID>`, for example
 `☁ acme-dev · core-admin-read · 111122223333` for
 `acme-dev.core-admin-read`, then `+N` when the session has more profiles.
 The region shows only when it differs from the home region (`AWS_REGION`,
 else the `[default]` region, else the region of the profile's
-`source_profile`). The time left shows when the zse side-car of the session
-has an expiry (orange under 15 min, red when expired). The values come from
+`source_profile`). The values come from
 `~/.aws/config`, cached per profile in `~/.cache/zse/aws-profile/`; no AWS
-call. After `zse aws` and before `/mcp` reconnects, the line shows the new
-profiles while the AWS MCP still uses the old ones. Tests:
+call. After `zse aws`, the line shows the new profiles at its next refresh;
+the AWS MCP uses them only after `/mcp` reconnects. Tests:
 `bash home/modules/zse_statusline_test.sh`.
 
 **Proposed profiles (#65).** A new session without `-a` gets proposed

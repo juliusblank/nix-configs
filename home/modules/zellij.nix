@@ -483,7 +483,7 @@ let
     shell pane.
     First invocation per Zellij session writes a sentinel at
     `~/.cache/zse/sessions/<name>.welcomed`; subsequent attaches skip the
-    banner. `zse kill` deletes the sentinel along with the AWS side-car.
+    banner. `zse kill` deletes the sentinel.
   */
   zseWelcome = pkgs.writeShellScriptBin "zse-welcome" ''
     #!/bin/sh
