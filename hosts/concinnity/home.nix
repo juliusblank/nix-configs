@@ -492,8 +492,21 @@ in
   #   and the OpenTofu registry (`tofu init`).
   home.activation.claudePlugins =
     let
+      /**
+        Claude Code status line (SPEC row 75): the AWS profile that zse gave the
+        session (name, role, account ID, region when not the home region, time
+        left). Read-only; logic and tests in home/modules/zse-statusline.sh and
+        zse_statusline_test.sh.
+      */
+      statusLine = pkgs.writeShellScript "zse-statusline" ''
+        exec ${pkgs.bash}/bin/bash ${../../home/modules/zse-statusline.sh} "$@"
+      '';
       pluginSettings = pkgs.writeText "claude-plugin-settings.json" (
         builtins.toJSON {
+          statusLine = {
+            type = "command";
+            command = "${statusLine}";
+          };
           extraKnownMarketplaces = {
             taktile-skills.source = {
               source = "github";
