@@ -66,7 +66,7 @@ Common scopes: `flake`, `serenity`, `concinnity`, `home`, `darwin`, `infra`, `sp
 
 - **Never run `just deploy`** without explicit instruction from the user
 - **Always run `just check` then `just build <host>`** before suggesting a deploy
-- **Never edit `flake.lock` manually** — use `nix flake update` or `nix flake lock --update-input <name>`
+- **Never edit `flake.lock` manually** — use `nix flake update` or `nix flake update <name>`
 - **Never change `system.stateVersion` or `home.stateVersion`** — these are set once and must not change
 - When in doubt about a destructive or hard-to-reverse change: ask first
 
@@ -80,6 +80,7 @@ Secrets are never stored in the repo. Sensitive values live across two vaults in
 | GitHub PAT | `github_nix-configs` | `GitHub PAT nix-configs` | `token` |
 | 1Password SA token (CI) | `infrastructure` | `github-actions-nix-configs` | `token` |
 | Nix cache signing key (CI) | `github_nix-configs` | `Nix Cache Signing Key` | `private_key`, `public_key` |
+| Restic backup password | `github_nix-configs` | `Restic Backup Password` | `password` |
 
 Inject secrets at the point of use with `op read`. Assign first, then export — `export X=$(…)`
 hides a failed `op read` behind `export`'s exit status:

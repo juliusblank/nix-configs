@@ -500,7 +500,7 @@ differences, not for close ones. A second folder (e.g. `20260815`) can be added 
 
 ## Backup handoff
 
-> For the backup work (roadmap #10, draft PR #126: restic, `home/modules/backup.nix`).
+> For the backup work (roadmap #10, PR #126 (merged): restic, `home/modules/backup.nix`).
 > This section has all the facts. Status: copy tested on concinnity (v1.2.9); copy and
 > restore with the app tested on serenity (v1.2.9, 27 tracks), no rescan.
 > **Applied:** both folders and `inhibitApps "APU Harmonic DJ"` are in the `dj` backup

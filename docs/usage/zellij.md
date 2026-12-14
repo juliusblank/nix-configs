@@ -1,8 +1,8 @@
 # Zellij — Claude Code session terminal management
 
 This is how the `nix-configs` repo organises Claude Code work in a single
-Ghostty window. One Zellij session per Claude workflow, five use-case layouts
-picked by use case.
+Ghostty window. One Zellij session per Claude workflow, seven use-case layouts
+(plus the `code-resume` variant) picked by use case.
 
 ## Use cases and layouts
 
@@ -63,12 +63,13 @@ session's conversation. Old conversations stay reachable via `/resume`.
 The `agents` tab in `project` runs `claude agents --cwd <repo>` — a
 management view, not an interactive REPL.
 
-Each claude pane also exports `ZSE_USE_CASE=<code|project|ticket|review|daily|explore>`
+Each claude pane also exports `ZSE_USE_CASE=<code|project|ticket|review|review-doc|daily|explore>`
 (`code-resume` exports `code`) for zse's own scripts. The `project`, `ticket`,
 `review` and `review-doc` panes also export `DELIVERY_SESSION=<use case>`, the
-variable the delivery plugins (`project`, `ticket`, `review`) key off: the
-`project` plugin has a `SessionStart` hook that injects the project-session
-ground rules (`project/rules.md` and a mode file) when
+variable the `tktl-eng-delivery` plugin keys off (it replaces the three
+earlier personal plugins `project`, `ticket` and `review`, which are off): its
+`SessionStart` hook injects the project-session ground rules (a rules file and
+a mode file) when
 `DELIVERY_SESSION=project` and the cwd is not a `.claude/worktrees/*`
 sub-session. The hook fires on startup,
 resume, clear and compact, so the rules survive compaction. The rules
@@ -119,7 +120,7 @@ For `review`, the claude pane auto-sends `/review-plus:review <PR URL>` on
 the first start (not on restore); the banner reports what's running and
 that this is a local wrapper (SPEC roadmap #48). The
 same holds for `explore` with `/explore status <slug>`. The tab is renamed to
-`◆ <ID> <hint>`, `✓ <repo> PR #<n> <hint>`, `▲ <slug>`, `✦ <slug>`, `¶ <title>` (the icons of
+`◆ <ID> <hint>`, `✓ <repo> PR #<n> <hint>`, `▲ <slug>`, `✦ <slug>`, `¶ <title>-<id8>` (the icons of
 `zse pick`). For `ticket` and
 `project`, the user invokes the kickoff command manually from the
 banner's hint. A `project` session started with `--join LINK` sends
@@ -233,7 +234,8 @@ registry (`url=`); on the first start the claude pane sends `/tktl-eng-delivery:
 review. `/tktl-eng-delivery:review-doc` (`tktl-eng-delivery`) ranks the findings by severity and
 then interviews you for each one: you write the comment, or start from a
 generated draft, or skip. Nothing is posted without your OK. The tab reads
-`[review-doc] <slug>`. No tig and no CI pane.
+`¶ <title>-<id8>` (Notion) or `¶ <repo>-<n>` (PR): the session name without
+`doc-`. No tig and no CI pane.
 
 ### daily
 
@@ -284,6 +286,7 @@ zse switch NAME                             switch to NAME (start it if stopped)
 zse migrate NAME... | --all [--force]       give old-style sessions the new names
 zse log [-f] [-n N]                         show the log (background searches, errors)
 zse manual-report [--all]                   PRs reviewed by URL and why the picker missed them
+zse aws [NAME [PROFILE...] | NAME none]     show or set a session's AWS profiles (AWS MCP)
 zse help
 ```
 
@@ -473,7 +476,8 @@ sessions: stop them with `zse stop --all` before you change it, and run
   - **Review requests (`Tab`):** a second view with your open review
     requests: PRs that request your review on GitHub (`gh`) and PRs that
     request the example-team (`team`; no drafts, no PRs by the PR bot or
-    example-automation, updated in the last 7 days), and PR links from Slack
+    example-automation, updated in the last 7 days, 30 days for
+    `ZSE_REQ_SQUAD` authors), and PR links from Slack
     (`dm`, `@` mentions, and SH requests in the support channel, `ZSE_REQ_SH_CHANNEL` (`sh`): only
     those sent during your support shifts, from incident.io, looked
     up at most once an hour; Claude runs fixed Slack searches over the last 7 days
@@ -583,27 +587,6 @@ sessions: stop them with `zse stop --all` before you change it, and run
   Claude is idle, and says why it skips the others. Needs the pane ID that
   `zse-claude` records at start: run it after `zse restart`. Once is
   enough: the transcript keeps the colour.
-
-### Colours
-
-Each type has a colour, in four shades: ticket yellow, project orange,
-review green, review-doc teal, explore purple, code (and code-resume)
-blue, daily grey. A session gets the lowest shade that no other registered
-session of its type has (registry key `shade`), so two ticket sessions
-look different. The shade shows in:
-
-- **Zellij:** the selected tab and the session name in the compact bar
-  (theme `zse-<type>-<n>`). Zellij 0.45 ignores `options --theme` at
-  creation, so `zse` starts each session with a generated config,
-  `~/.config/zellij/zse/<type>-<n>.kdl` (the normal config with that theme).
-  A running session gets it at the next `zse restart`.
-- **`zse pick` and `zse ls`:** the icon and the name, in 24-bit colour.
-- **Claude's prompt bar:** `/color` has eight colours and no shades:
-  ticket `yellow`, project `orange`, review `green`, review-doc `cyan`,
-  explore `purple`, code `blue`; daily keeps the default. `zse-claude`
-  sends `/color <c>` as the first prompt of a new conversation; a layout's
-  own first prompt (review, review-doc, explore) follows once the pane
-  shows "Session color set to". `--resume` keeps the colour.
 - **`zse kill [--yes-safe] [NAME]`** — end the session. It asks first,
   then removes:
   - the `.claude/worktrees/<name>` worktree of the start directory's repo
@@ -716,6 +699,27 @@ registered) for the positional NAME and for `stop` / `kill` / `restore` /
 Deprecated aliases (they print a hint; removal in a later release):
 `zsek` → `zse kill`, `zsek -k` → `zse stop`, `zss NAME` → `zse switch
 NAME`, `zsep [NAME]` → `zse -l code-resume [NAME]`.
+
+### Colours
+
+Each type has a colour, in four shades: ticket yellow, project orange,
+review green, review-doc teal, explore purple, code (and code-resume)
+blue, daily grey. A session gets the lowest shade that no other registered
+session of its type has (registry key `shade`), so two ticket sessions
+look different. The shade shows in:
+
+- **Zellij:** the selected tab and the session name in the compact bar
+  (theme `zse-<type>-<n>`). Zellij 0.45 ignores `options --theme` at
+  creation, so `zse` starts each session with a generated config,
+  `~/.config/zellij/zse/<type>-<n>.kdl` (the normal config with that theme).
+  A running session gets it at the next `zse restart`.
+- **`zse pick` and `zse ls`:** the icon and the name, in 24-bit colour.
+- **Claude's prompt bar:** `/color` has eight colours and no shades:
+  ticket `yellow`, project `orange`, review `green`, review-doc `cyan`,
+  explore `purple`, code `blue`; daily keeps the default. `zse-claude`
+  sends `/color <c>` as the first prompt of a new conversation; a layout's
+  own first prompt (review, review-doc, explore) follows once the pane
+  shows "Session color set to". `--resume` keeps the colour.
 
 ### Switching sessions quickly
 

@@ -22,6 +22,6 @@ name: CI
 
 - Job IDs and step IDs use `kebab-case`
 - Step `name` values are written as imperative sentences ("Build serenity", not "Building serenity")
-- Pin all third-party actions to an exact tag (`actions/checkout@v4`, not `@main` or `@latest`)
+- Pin all third-party actions to a major version tag (`actions/checkout@v7`, not `@main` or `@latest`), updated by Dependabot (`.github/dependabot.yml`)
 - Secrets are referenced via `${{ secrets.NAME }}` — never echoed or logged
 - OIDC-based AWS auth is preferred over long-lived key secrets

@@ -70,11 +70,12 @@ Infrastructure definitions live in `terraform/`. One file per concern:
 
 | File | What it manages |
 |---|---|
-| `github.tf` | GitHub repository settings and branch protection |
+| `github.tf` | GitHub repository settings and the `main` ruleset |
 | `github-labels.tf` | PR scope labels (kept in sync with `.github/labeler.yml`) |
 | `oidc.tf` | AWS OIDC provider, GitHub Actions IAM role, nix cache access policy, Actions secrets / variables |
-| `iam-ci.tf` | Scoped policies on the GitHub Actions role (state, backend, IAM, nix cache) |
-| `iam-user.tf` | `nix-configs-infra` IAM user + managed policy |
+| `iam-ci.tf` | Scoped policies on the GitHub Actions role (state, backend, IAM, backup bucket, nix cache) |
+| `iam-user.tf` | `nix-configs-infra` IAM user + managed policies (incl. backup bucket) |
+| `s3-backup.tf` | S3 bucket for the restic backups |
 | `s3-cache.tf` | S3 bucket for the nix binary cache |
 | `state-backend.tf` | S3 state bucket + DynamoDB lock table |
 | `variables.tf` | Input variable declarations |

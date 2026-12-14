@@ -168,7 +168,7 @@ git commit flake.lock -m "chore(deps): update flake inputs"
 
 ```bash
 just fmt                 # format all .nix files
-just check               # evaluate and type-check the flake
+just check               # shellcheck (just lint-sh), then evaluate and type-check the flake
 just build serenity      # build serenity without activating
 just build concinnity    # build concinnity without activating
 just diff serenity       # show store-path diff vs. active system

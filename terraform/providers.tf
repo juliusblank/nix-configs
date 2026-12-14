@@ -25,8 +25,9 @@ terraform {
 provider "aws" {
   region = var.aws_region
 
-  # AWS_PROFILE=nix-configs and AWS_CONFIG_FILE=.aws/config are set by the devShell.
-  # Credentials are injected via op read in justfile recipes — not stored in the config file.
+  # On serenity the devShell sets AWS_PROFILE=personal-nix-configs-infra and
+  # AWS_CONFIG_FILE=$HOME/.aws/config. Credentials come from the profile's
+  # credential_process (1Password); in CI from the OIDC role's env vars.
 }
 
 provider "github" {

@@ -137,7 +137,8 @@ git clone git@github.com:juliusblank/nix-configs.git ~/github/juliusblank/nix-co
 cd ~/github/juliusblank/nix-configs
 ```
 
-**Enter the repo devShell** (flake supplies `just`, OpenTofu, formatters, pre-commit):
+**Enter the repo devShell** (flake supplies `just`, OpenTofu and formatters; the shell hook writes a git
+pre-commit hook that runs nixfmt, statix and `tofu fmt` on staged files and checks that `flake.lock` is staged):
 
 - **direnv:** with [direnv](https://direnv.net/docs/installation.html) installed and hooked
   into zsh, run **`direnv allow`** once in this directory (`.envrc` is `use flake`).
@@ -251,9 +252,13 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── granted.nix    # Granted AWS credential manager
 │       ├── harmonic-dj.nix  # Harmonic DJ app derivation (serenity, evaluation)
 │       ├── zellij.nix     # Zellij layouts + config
-│       ├── zse.zsh        # zse session CLI (ls/stop/kill/restore/switch/migrate/log/manual-report)
+│       ├── zse.zsh        # zse session CLI (ls/pick/color/stop/kill/restore/restart/switch/migrate/log/manual-report/aws)
 │       ├── zse_test.zsh   # unit checks for the zse name helpers (zsh home/modules/zse_test.zsh)
 │       ├── zse-ci.sh / .jq  # review status pane (gh: CI, new since my last review)
+│       ├── zse_ci_test.sh # unit checks for zse-ci.jq
+│       ├── zse-statusline.sh  # Claude Code status line: the session's AWS profile
+│       ├── zse_statusline_test.sh  # unit checks for zse-statusline.sh
+│       ├── zse-work.example.zsh  # example work settings for zse (copy to ~/.config/zse/work.zsh)
 │       └── extra-allowed-signers.nix  # per-host SSH allowed_signers
 ├── hosts/
 │   ├── serenity/          # nix-darwin + home-manager
@@ -275,6 +280,8 @@ just backup-check        # verify backup integrity (10 % sample)
         ├── nix-system.md
         ├── infra.md       # OpenTofu day-to-day workflow
         ├── zellij.md      # Claude Code session layouts (zse, incl. explore)
+        ├── aws-mcp.md     # AWS MCP server for Claude Code (concinnity)
+        ├── archidekt-mcp.md  # Archidekt MCP server for Claude Desktop (serenity)
         ├── upstream-watch.md  # reminders for upstream fixes (issues + daily workflow)
         └── concinnity-after-deploy.md  # post-deploy checklist (work Mac)
 ```
