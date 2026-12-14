@@ -40,3 +40,7 @@ ZSE_REQ_LINEAR_SEARCH='is:pr org:example-org archived:false'
 # (an incident.io schedule ID).
 ZSE_REQ_SH_CHANNEL='#support'
 ZSE_REQ_SCHEDULE=01EXAMPLESCHEDULEID0000000
+
+# Claude status line: a red PROD badge for AWS accounts whose name (the part
+# of the profile before the first dot) matches this ERE. Empty: none.
+ZSE_AWS_PROD_RE='prod'
