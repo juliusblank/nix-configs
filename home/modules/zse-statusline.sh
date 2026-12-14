@@ -2,16 +2,23 @@
 # Claude Code status line (SPEC row 75): the AWS profile of the zse session.
 # Claude passes a JSON object on stdin; this line does not need it.
 # Read-only: no AWS call, no credentials. Values come from the AWS config file,
-# cached per profile, and from the zse side-car of the session.
+# cached per profile.
 #
-# Env: ZSE_AWS_PROFILES (space-separated, set by zse in every pane),
-#      AWS_CONFIG_FILE (default ~/.aws/config), ZSE_CACHE (default ~/.cache/zse),
-#      ZELLIJ_SESSION_NAME (for the side-car), ZSE_NOW (tests: epoch seconds).
+# Profiles: in a zse session from its registry (`aws_profile=`, comma-separated),
+# as aws-mcp reads them, so `zse aws NAME …` shows here at the next refresh;
+# else ZSE_AWS_PROFILES (space-separated, set by zse when the pane started).
+# Env: ZELLIJ_SESSION_NAME, XDG_STATE_HOME (default ~/.local/state),
+#      AWS_CONFIG_FILE (default ~/.aws/config), ZSE_CACHE (default ~/.cache/zse).
 
 set -uo pipefail
 cat >/dev/null 2>&1 || true
 
-read -ra profiles <<<"${ZSE_AWS_PROFILES:-}"
+list=${ZSE_AWS_PROFILES:-}
+reg=${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions/${ZELLIJ_SESSION_NAME:-}
+if [[ -n ${ZELLIJ_SESSION_NAME:-} && -r $reg ]] && grep -q '^aws_profile=' "$reg"; then
+  list=$(sed -n 's/^aws_profile=//p' "$reg" | head -n 1)
+fi
+read -ra profiles <<<"${list//,/ }"
 ((${#profiles[@]})) || exit 0
 profile=${profiles[0]}
 
@@ -73,35 +80,13 @@ name=${profile%%.*}
 role=''
 [[ $profile == *.* ]] && role=${profile#*.}
 
-dim=$'\e[2m' off=$'\e[0m' orange=$'\e[38;5;214m' red=$'\e[38;5;203m'
+dim=$'\e[2m' off=$'\e[0m'
 sep=" ${dim}·${off} "
 out="☁ $name"
 [[ -n $role ]] && out+="$sep$role"
 [[ -n $account ]] && out+="$sep$account"
 home=${AWS_REGION:-${AWS_DEFAULT_REGION:-$default_region}}
 [[ -n $region && $region != "$home" ]] && out+="$sep$region"
-
-# Time left, when zse recorded an expiry for this session.
-side=${ZSE_CACHE:-$HOME/.cache/zse}/sessions/${ZELLIJ_SESSION_NAME:-}.env
-if [[ -n ${ZELLIJ_SESSION_NAME:-} && -r $side ]]; then
-  exp=$(sed -n 's/^AWS_SESSION_EXPIRATION=//p' "$side" | head -n 1)
-  if [[ -n $exp ]]; then
-    exp_s=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$exp" +%s 2>/dev/null ||
-      date -u -d "$exp" +%s 2>/dev/null)
-    if [[ -n $exp_s ]]; then
-      left=$((exp_s - ${ZSE_NOW:-$(date +%s)}))
-      if ((left <= 0)); then
-        out+="$sep${red}expired${off}"
-      elif ((left < 900)); then
-        out+="$sep${orange}$((left / 60))m left${off}"
-      elif ((left < 3600)); then
-        out+="$sep$((left / 60))m left"
-      else
-        out+="$sep$((left / 3600))h left"
-      fi
-    fi
-  fi
-fi
 
 ((${#profiles[@]} > 1)) && out+=" ${dim}+$((${#profiles[@]} - 1))${off}"
 printf '%s\n' "$out"

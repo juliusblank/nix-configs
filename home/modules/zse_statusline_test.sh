@@ -88,21 +88,20 @@ check "other than source region" "$(run AWS_CONFIG_FILE="$tmp/config2" ZSE_AWS_P
 check "AWS_REGION wins" "$(run AWS_CONFIG_FILE="$tmp/config2" AWS_REGION=eu-central-1 ZSE_AWS_PROFILES=gamma.reader)" \
   "☁ gamma · reader"
 
-# Time left from the zse side-car.
-mkdir -p "$tmp/cache/sessions"
-echo 'AWS_SESSION_EXPIRATION=2026-01-01T12:00:00Z' >"$tmp/cache/sessions/s1.env"
-noon=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' 2026-01-01T12:00:00Z +%s 2>/dev/null ||
-  date -u -d 2026-01-01T12:00:00Z +%s)
-p=ZSE_AWS_PROFILES=plain
-check "hours left" "$(run $p ZELLIJ_SESSION_NAME=s1 ZSE_NOW=$((noon - 7300)))" "☁ plain · 2h left"
-check "minutes left" "$(run $p ZELLIJ_SESSION_NAME=s1 ZSE_NOW=$((noon - 1800)))" "☁ plain · 30m left"
-check "short left" "$(run $p ZELLIJ_SESSION_NAME=s1 ZSE_NOW=$((noon - 300)))" "☁ plain · 5m left"
-check "expired" "$(run $p ZELLIJ_SESSION_NAME=s1 ZSE_NOW=$((noon + 1)))" "☁ plain · expired"
-check "short is orange" "$(echo '{}' | env -i HOME="$tmp" PATH="$PATH" AWS_CONFIG_FILE="$tmp/config" \
-  ZSE_CACHE="$tmp/cache" $p ZELLIJ_SESSION_NAME=s1 ZSE_NOW=$((noon - 300)) \
-  bash "$here/zse-statusline.sh" | command grep -c $'\e\\[38;5;214m')" "1"
-echo 'AWS_SESSION_EXPIRATION=' >"$tmp/cache/sessions/s2.env"
-check "no expiry" "$(run $p ZELLIJ_SESSION_NAME=s2)" "☁ plain"
+# In a zse session the registry wins over ZSE_AWS_PROFILES (zse aws NAME …).
+mkdir -p "$tmp/state/zse/sessions"
+printf 'use_case=code\naws_profile=acme-us.core-engineer,plain\n' >"$tmp/state/zse/sessions/s1"
+printf 'use_case=code\naws_profile=\n' >"$tmp/state/zse/sessions/s2"
+printf 'use_case=code\n' >"$tmp/state/zse/sessions/s3"
+st=XDG_STATE_HOME=$tmp/state
+p=ZSE_AWS_PROFILES=acme-dev.core-admin-read
+check "registry wins" "$(run $st $p ZELLIJ_SESSION_NAME=s1)" \
+  "☁ acme-us · core-engineer · 444455556666 · us-east-1 +1"
+check "registry set to none" "$(run $st $p ZELLIJ_SESSION_NAME=s2)" ""
+check "no aws_profile line" "$(run $st $p ZELLIJ_SESSION_NAME=s3)" \
+  "☁ acme-dev · core-admin-read · 123412341234"
+check "no registry file" "$(run $st $p ZELLIJ_SESSION_NAME=nope)" \
+  "☁ acme-dev · core-admin-read · 123412341234"
 
 if ((fails)); then
   echo "$fails failed"
