@@ -8,14 +8,18 @@
 # as aws-mcp reads them, so `zse aws NAME …` shows here at the next refresh;
 # else ZSE_AWS_PROFILES (space-separated, set by zse when the pane started).
 #
-# A coloured badge shows the risk: teal for a read profile (role
-# ZSE_AWS_READ_SUFFIX, default core-admin-read), amber for a write profile,
-# red with PROD for an account whose name matches ZSE_AWS_PROD_RE (an ERE,
-# for example `prod|-prd$`; set it in the zse work file, empty: none). With
-# several profiles, the one with the highest risk is shown, then `+N`.
+# Look: the AWS logo on AWS orange, then a badge. The badge background is
+# the account group (dev green, testing light yellow, preprod gold, prod red
+# with PROD, platform purple with PLATFORM, unknown grey); the underline is
+# the role (read none, write single, admin double); a shield marks "careful"
+# accounts that are not for a default login. Groups: ZSE_AWS_GROUPS rules
+# from the work file, ZSE_AWS_PROD_RE, then general name rules (`-prod`,
+# `-preprod`, `-testing`, `-dev`). With several profiles, the riskiest shows,
+# then `+N`.
 # Env: ZELLIJ_SESSION_NAME, XDG_STATE_HOME (default ~/.local/state),
 #      AWS_CONFIG_FILE (default ~/.aws/config), ZSE_CACHE (default ~/.cache/zse),
-#      ZSE_AWS_READ_SUFFIX, ZSE_AWS_PROD_RE (env first, then the work file
+#      ZSE_AWS_READ_SUFFIX, ZSE_AWS_PROD_RE, ZSE_AWS_GROUPS, ZSE_AWS_CAREFUL,
+#      ZSE_AWS_CAREFUL_EXCEPT (env first, then the work file
 #      ZSE_WORK_CONFIG, default ~/.config/zse/work.zsh), NO_COLOR.
 
 set -uo pipefail
@@ -39,16 +43,66 @@ work_var() {
 }
 read_suffix=${ZSE_AWS_READ_SUFFIX:-$(work_var ZSE_AWS_READ_SUFFIX)}
 read_suffix=${read_suffix:-core-admin-read}
+# Account groups. Work-file rules first (`ERE=group`, separated by `;`, for
+# example `^(root|iam)$=platform; ^experiments-=dev`), then ZSE_AWS_PROD_RE
+# (prod), then the general name rules below. No match: unknown.
+groups_rules=${ZSE_AWS_GROUPS-$(work_var ZSE_AWS_GROUPS)}
 prod_re=${ZSE_AWS_PROD_RE-$(work_var ZSE_AWS_PROD_RE)}
+# "Careful" accounts (not for a default login): prod and platform, plus
+# ZSE_AWS_CAREFUL, minus ZSE_AWS_CAREFUL_EXCEPT (EREs on the account name).
+careful_re=${ZSE_AWS_CAREFUL-$(work_var ZSE_AWS_CAREFUL)}
+except_re=${ZSE_AWS_CAREFUL_EXCEPT-$(work_var ZSE_AWS_CAREFUL_EXCEPT)}
 
-# Risk of a profile: 0 read, 1 write, 2 prod read, 3 prod write.
+matches() { [[ -n $2 ]] && grep -Eq -- "$2" <<<"$1" 2>/dev/null; }
+
+# group ACCOUNT → dev | testing | preprod | prod | platform | unknown
+group() {
+  local a=$1 rule re g
+  local IFS=';'
+  for rule in $groups_rules; do
+    rule=${rule#"${rule%%[![:space:]]*}"}
+    rule=${rule%"${rule##*[![:space:]]}"}
+    [[ $rule == *=* ]] || continue
+    re=${rule%=*} g=${rule##*=}
+    if matches "$a" "$re"; then
+      echo "$g"
+      return
+    fi
+  done
+  if matches "$a" "$prod_re"; then echo prod; return; fi
+  case $a in
+    *-preprod | *-preprod-[0-9]* | *-stg | *-staging) echo preprod ;;
+    prod | *-prod | *-prod-[0-9]*) echo prod ;;
+    *-testing | *-testing-* | *-test | *-int | *-integration) echo testing ;;
+    dev | *-dev | *-dev-* | *-devcluster | *-devcluster-* | *-sandbox*) echo dev ;;
+    *) echo unknown ;;
+  esac
+}
+
+# role ROLE → read | write | admin
+role_kind() {
+  case $1 in
+    *."$read_suffix" | "$read_suffix" | *-read | *reader | *readonly | *read-only) echo read ;;
+    admin | *-admin | admin-*) echo admin ;;
+    *) echo write ;;
+  esac
+}
+
+careful() {
+  local a=$1 g=$2
+  matches "$a" "$except_re" && return 1
+  [[ $g == prod || $g == platform ]] && return 0
+  matches "$a" "$careful_re"
+}
+
+# Risk, to pick the profile to show: group first, then the role.
 risk() {
-  local p=$1 r=0
-  [[ $p == *."$read_suffix" ]] || r=1
-  if [[ -n $prod_re ]] && grep -Eq -- "$prod_re" <<<"${p%%.*}" 2>/dev/null; then
-    r=$((r + 2))
-  fi
-  echo "$r"
+  local a=${1%%.*} r='' g k
+  [[ $1 == *.* ]] && r=${1#*.}
+  g=$(group "$a") k=$(role_kind "$r")
+  local -A gr=([dev]=1 [testing]=2 [unknown]=2 [preprod]=3 [prod]=4 [platform]=4)
+  local -A kr=([read]=0 [write]=1 [admin]=2)
+  echo $((${gr[$g]:-2} * 10 + ${kr[$k]:-1}))
 }
 profile=${profiles[0]} level=$(risk "$profile")
 for p in "${profiles[@]:1}"; do
@@ -115,19 +169,37 @@ role=''
 [[ $profile == *.* ]] && role=${profile#*.}
 
 dim=$'\e[2m' off=$'\e[0m'
-case $level in
-  0) badge=$'\e[38;2;16;16;16;48;2;58;169;159m' ;;    # teal: read
-  1) badge=$'\e[1;38;2;16;16;16;48;2;242;180;65m' ;;  # amber: write
-  *) badge=$'\e[1;38;2;255;255;255;48;2;200;50;50m' ;; # red: prod
+grp=$(group "$name") kind=$(role_kind "$role")
+# Background and text colour per group (24-bit).
+case $grp in
+  dev) bg='127;169;138' fg='16;32;24' ;;
+  testing) bg='233;220;140' fg='32;28;8' ;;
+  preprod) bg='212;160;23' fg='24;18;0' ;;
+  prod) bg='200;50;50' fg='255;255;255' ;;
+  platform) bg='138;79;208' fg='255;255;255' ;;
+  *) bg='107;112;120' fg='255;255;255' ;;
 esac
+badge=$'\e[1;38;2;'$fg$';48;2;'$bg'm'
+# Role: read no underline, write single, admin double (4:2).
+case $kind in
+  write) badge+=$'\e[4m' ;;
+  admin) badge+=$'\e[4:2m' ;;
+esac
+# The AWS logo on AWS orange, text in squid ink.
+logo=$'\e[38;2;35;47;62;48;2;255;153;0m'
+icon=$'\xee\x9e\xad' shield=$'\xf3\xb0\xa6\x9d' # nf-dev-aws, nf-md-shield_lock
 if [[ -n ${NO_COLOR:-} ]]; then
-  dim='' off='' badge=''
+  dim='' off='' badge='' logo=''
 fi
-label=" "
-((level >= 2)) && label+="PROD · "
+label=''
+careful "$name" "$grp" && label+="$shield "
+case $grp in
+  prod) label+="PROD · " ;;
+  platform) label+="PLATFORM · " ;;
+esac
 label+=$name
 [[ -n $role ]] && label+=" · $role"
-out="$badge $label $off"
+out="$logo $icon $off$badge $label $off"
 [[ -n $account ]] && out+=" ${dim}$account${off}"
 home=${AWS_REGION:-${AWS_DEFAULT_REGION:-$default_region}}
 if [[ -n $region && $region != "$home" ]]; then

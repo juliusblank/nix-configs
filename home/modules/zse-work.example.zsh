@@ -42,9 +42,16 @@ ZSE_REQ_LINEAR_SEARCH='is:pr org:example-org archived:false'
 ZSE_REQ_SH_CHANNEL='#support'
 ZSE_REQ_SCHEDULE=01EXAMPLESCHEDULEID0000000
 
-# Claude status line: a red PROD badge for AWS accounts whose name (the part
-# of the profile before the first dot) matches this ERE. Empty: none.
-ZSE_AWS_PROD_RE='prod'
+# Claude status line: AWS account groups (the part of the profile before the
+# first dot). Rules first, `ERE=group` separated by `;`; groups: dev, testing,
+# preprod, prod, platform. Then ZSE_AWS_PROD_RE (prod), then the name
+# (`-prod`, `-preprod`, `-testing`, `-dev`). No match: unknown (grey).
+ZSE_AWS_GROUPS='^(root|iam|security-logs)$=platform; ^lab-=dev; ^stats$=prod'
+ZSE_AWS_PROD_RE=''
+# A shield for accounts that are not for a default login: prod and platform,
+# plus this ERE, minus the exception (an account where login is intended).
+ZSE_AWS_CAREFUL=''
+ZSE_AWS_CAREFUL_EXCEPT='^monitoring-'
 
 # Shift layout (roadmap #55). The Release Manager schedule (incident.io;
 # the support schedule is ZSE_REQ_SCHEDULE above). Without both IDs there
