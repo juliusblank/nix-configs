@@ -70,6 +70,10 @@ let
   */
   zseAgent = pkgs.writeScriptBin "zse-agent" ''
     #!${pkgs.zsh}/bin/zsh -f
+    # launchd starts the agent with no locale (C), and zsh then refuses the
+    # icon escapes in zse.zsh (`character not in range`), so zse is not
+    # defined and every tick exits 127.
+    export LC_ALL=en_US.UTF-8
     export ZSE_ZSH=${pkgs.zsh}/bin/zsh
     ${zsePrelude}
     zse agent "''${@:-tick}"
