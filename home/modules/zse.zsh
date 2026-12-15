@@ -15,6 +15,8 @@
 #   zse log [-f] [-n N]                         the zse log (ZSE_LOG)
 #   zse manual-report [--all]                   PRs reviewed by pasting their URL
 #   zse aws [NAME [PROFILE…]]                   show or set a session's AWS profiles
+#   zse stats [--days N] [--by use-case|session] [--json]   memory and CPU per session
+#   zse agent tick                              one run of the background agent (launchd)
 #
 # Zellij session serialization is off (config.kdl). The registry below is the
 # record of which sessions exist; each session is always (re)created from the
@@ -3501,6 +3503,12 @@ usage:
   zse log [-f] [-n N]                        show the log (background searches, errors)
   zse manual-report [--all]                  PRs reviewed by URL and why the picker missed them
   zse aws [NAME [PROFILE...]]                show or set a session's AWS profiles (AWS MCP)
+  zse stats [--days N] [--by use-case|session] [--json]
+                                             memory and CPU per use case or session
+                                             (default: 7 days, by use case), from
+                                             the agent's samples every 5 min
+  zse agent tick                             one run of the background agent (the
+                                             launchd agent zse-agent runs it)
   zse shift cover [request | list | accept ID | decline ID | cancel ID]
                                              incident.io cover requests for your
                                              shift roles (default: request; y/N first)
@@ -4694,6 +4702,309 @@ _zse_switch() {
   _z_attach "$name"
 }
 
+# ----- Background agent and resource stats (roadmap #78) -----
+#
+# `zse agent tick` is one run of the background work. The launchd agent
+# `zse-agent` (concinnity, home/modules/zellij.nix) runs it every
+# ZSE_AGENT_INTERVAL s (300). One run at a time: a lock dir in
+# ZSE_AGENT_DIR; a run longer than ZSE_AGENT_MAX s (60) is stopped and
+# logged. On battery below ZSE_AGENT_MIN_BATT % (20) a run does nothing.
+#
+# A run: (1) samples the resources and appends one JSON line to
+# ZSE_METRICS_DIR/res-<YYYY-MM>.jsonl (UTC month):
+#   {"at":<epoch s>,
+#    "sys":{"pressure":"normal|warn|critical","free_pct":48,"swap_mb":9764,
+#           "load1":4.08,"sessions_n":9,"claude_n":11},
+#    "sessions":[{"name":"…","use_case":"review","rss_mb":812,"cpu":3.1,
+#                 "claude_mb":420,"mcp_mb":250,"mcp_n":4,"procs":17}]}
+# A session is the process tree under its Zellij server (`zellij --server
+# <socket dir>/<name>`): the server, its panes, Claude and Claude's
+# children. `claude_mb` is the Claude processes, `mcp_mb` / `mcp_n` the
+# children of Claude that are not shells (MCP servers) and their trees.
+# Zellij clients are not in the tree and do not count. A session that is
+# not in the registry has the use case `other`. (2) Removes files older
+# than ZSE_METRICS_MONTHS months (6). (3) When `zse-hib` (#79) is a
+# command: the stale refresh (#49), then `zse-hib tick`; errors are logged,
+# never fatal. Commands: ZSE_PS, ZSE_SYSCTL, ZSE_MEMPRESSURE, ZSE_PMSET,
+# ZSE_HIB (tests stub them).
+typeset -g ZSE_AGENT_DIR="${ZSE_AGENT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/agent}"
+typeset -g ZSE_METRICS_DIR="${ZSE_METRICS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/metrics}"
+typeset -gi ZSE_AGENT_INTERVAL=${ZSE_AGENT_INTERVAL:-300} ZSE_AGENT_MAX=${ZSE_AGENT_MAX:-60}
+typeset -gi ZSE_AGENT_MIN_BATT=${ZSE_AGENT_MIN_BATT:-20} ZSE_METRICS_MONTHS=${ZSE_METRICS_MONTHS:-6}
+
+# zse agent tick — one run (see above). Returns 0 when another run holds
+# the lock.
+_zse_agent() {
+  case ${1:-} in
+    tick) _z_agent_tick ;;
+    *) print -u2 -r -- "usage: zse agent tick"; return 2 ;;
+  esac
+}
+
+# _z_agent_tick — the lock and the time limit around _z_agent_run. With
+# ZSE_SOURCE (the launchd agent and every shell have it), the run is a new
+# zsh under `timeout`, so that a stuck child (gh, claude -p) is stopped
+# too; without it, the run is in this shell, with no limit.
+_z_agent_tick() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHREALTIME
+  local lock="$ZSE_AGENT_DIR/lock"
+  local -i rc
+  local -F t0=$EPOCHREALTIME
+  mkdir -p "$ZSE_AGENT_DIR" 2>/dev/null || { _z_log error agent "cannot create $ZSE_AGENT_DIR"; return 1; }
+  # A lock older than 10 min is left over from a run that was killed.
+  rm -rf "$lock"(N/mm+10)
+  if ! mkdir "$lock" 2>/dev/null; then
+    _z_log info agent "tick skipped: another tick runs"
+    return 0
+  fi
+  {
+    if [[ -n ${ZSE_SOURCE:-} && -r $ZSE_SOURCE ]]; then
+      ${ZSE_TIMEOUT:-timeout} -k 5 $ZSE_AGENT_MAX ${ZSE_ZSH:-zsh} -fc 'source "$ZSE_SOURCE" && _z_agent_run'
+      rc=$?
+    else
+      _z_agent_run
+      rc=$?
+    fi
+    if ((rc == 124 || rc == 137)); then
+      _z_log error agent "tick stopped after ${ZSE_AGENT_MAX}s"
+    elif ((rc)); then
+      _z_log error agent "tick failed (exit $rc)"
+    else
+      _z_log debug agent "tick done in $(_z_dur $((EPOCHREALTIME - t0)))"
+    fi
+  } always {
+    rmdir "$lock" 2>/dev/null
+  }
+  return rc
+}
+
+# _z_agent_run — the work of one tick (no lock, no time limit).
+_z_agent_run() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  if _z_agent_low_batt; then
+    _z_log debug agent "on battery below ${ZSE_AGENT_MIN_BATT}%: skipped"
+    return 0
+  fi
+  local line file
+  if line=$(_z_agent_sample) && [[ -n $line ]]; then
+    file="$ZSE_METRICS_DIR/res-$(TZ=UTC strftime '%Y-%m' $EPOCHSECONDS).jsonl"
+    { mkdir -p "$ZSE_METRICS_DIR" && print -r -- "$line" >>"$file"; } 2>/dev/null \
+      || _z_log error agent "cannot write $file"
+  else
+    _z_log warn agent "no resource sample (ps failed)"
+  fi
+  _z_agent_prune
+  _z_agent_hib
+  return 0
+}
+
+# _z_agent_low_batt — true on battery power below ZSE_AGENT_MIN_BATT %.
+_z_agent_low_batt() {
+  emulate -L zsh
+  local out
+  out=$(${ZSE_PMSET:-pmset} -g batt 2>/dev/null) || return 1
+  [[ $out == *"'Battery Power'"* && $out =~ '([0-9]+)%' ]] || return 1
+  ((match[1] < ZSE_AGENT_MIN_BATT))
+}
+
+# _z_agent_sample — one JSON line with the system values and one entry per
+# running Zellij session (see the top of this section).
+_z_agent_sample() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  local out l name uc pressure=unknown
+  local -i free=-1 swap=0 claude_n=0 n=0
+  local load1=0
+  local -a f rows
+  out=$(LC_ALL=C ${ZSE_PS:-ps} -axww -o pid=,ppid=,rss=,%cpu=,args= 2>/dev/null) || return 1
+  [[ -n $out ]] || return 1
+  for l in ${(f)"$(print -r -- "$out" | LC_ALL=C awk '
+    function cat(p,   q, c) {
+      if (p in memo) return memo[p]
+      if (p in srv) return memo[p] = "z"
+      if (p in isc) return memo[p] = "c"
+      q = pp[p]
+      if (!(q in pp) || q == p) return memo[p] = "-"
+      memo[p] = "-"
+      c = cat(q)
+      if (c == "c") { if (base[p] ~ shell) c = "p"; else { c = "m"; top[p] = 1 } }
+      else if (c == "z") c = "p"
+      return memo[p] = c
+    }
+    function ses(p,   q) {
+      if (p in smemo) return smemo[p]
+      if (p in srv) return smemo[p] = srv[p]
+      q = pp[p]
+      if (!(q in pp) || q == p) return smemo[p] = ""
+      smemo[p] = ""
+      return smemo[p] = ses(q)
+    }
+    BEGIN { shell = "^-?(zsh|bash|sh|dash|fish|login)$" }
+    $1 ~ /^[0-9]+$/ {
+      pp[$1] = $2; rss[$1] = $3 + 0; cpu[$1] = $4 + 0
+      b = $5; sub(/.*\//, "", b); base[$1] = b
+      if (b == "zellij" && $6 == "--server" && $7 != "") { s = $7; sub(/.*\//, "", s); srv[$1] = s }
+      else if (b == "claude" || b == ".claude-unwrapped") isc[$1] = 1
+    }
+    END {
+      for (p in pp) {
+        if ((p in isc) && !(pp[p] in isc)) claude_n++
+        s = ses(p)
+        if (s == "") continue
+        c = cat(p)
+        seen[s] = 1; r[s] += rss[p]; u[s] += cpu[p]; np[s]++
+        if (c == "c") cr[s] += rss[p]
+        if (c == "m") { mr[s] += rss[p]; if (p in top) mn[s]++ }
+      }
+      printf "C\t%d\n", claude_n
+      for (s in seen)
+        printf "S\t%s\t%d\t%.1f\t%d\t%d\t%d\t%d\n", s, (r[s] + 512) / 1024, u[s], (cr[s] + 512) / 1024, (mr[s] + 512) / 1024, mn[s], np[s]
+    }')"}; do
+    f=("${(@ps:\t:)l}")
+    case $f[1] in
+      C) claude_n=$f[2] ;;
+      S)
+        name=$f[2]
+        _z_rg "$name" use_case 2>/dev/null; uc=${REPLY:-other}
+        rows+=("{\"name\":$(_z_json_str "$name"),\"use_case\":$(_z_json_str "$uc"),\"rss_mb\":$f[3],\"cpu\":$f[4],\"claude_mb\":$f[5],\"mcp_mb\":$f[6],\"mcp_n\":$f[7],\"procs\":$f[8]}")
+        ((n++))
+        ;;
+    esac
+  done
+  # vm.swapusage, vm.loadavg, kern.memorystatus_vm_pressure_level: one call.
+  f=(${(f)"$(${ZSE_SYSCTL:-sysctl} -n vm.swapusage vm.loadavg kern.memorystatus_vm_pressure_level 2>/dev/null)"})
+  [[ ${f[1]:-} =~ 'used = ([0-9]+)' ]] && swap=$match[1]
+  [[ ${f[2]:-} =~ '([0-9]+[.][0-9]+)' ]] && load1=$match[1]
+  case ${f[3]:-} in 1) pressure=normal ;; 2) pressure=warn ;; 4) pressure=critical ;; esac
+  [[ $(${ZSE_MEMPRESSURE:-memory_pressure} -Q 2>/dev/null) =~ 'free percentage: ([0-9]+)%' ]] && free=$match[1]
+  print -r -- "{\"at\":$EPOCHSECONDS,\"sys\":{\"pressure\":\"$pressure\",\"free_pct\":$( ((free >= 0)) && print $free || print null),\"swap_mb\":$swap,\"load1\":$load1,\"sessions_n\":$n,\"claude_n\":$claude_n},\"sessions\":[${(j:,:)rows}]}"
+}
+
+# _z_agent_prune — remove the metrics files of months older than
+# ZSE_METRICS_MONTHS.
+_z_agent_prune() {
+  emulate -L zsh
+  setopt extended_glob
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  local f ym
+  local -i cut
+  ym=$(TZ=UTC strftime '%Y %m' $EPOCHSECONDS)
+  cut=$((${ym% *} * 12 + 10#${ym#* } - 1 - ZSE_METRICS_MONTHS))
+  for f in "$ZSE_METRICS_DIR"/*-[0-9](#c4)-[0-9](#c2).jsonl(N); do
+    ym=${${f:t:r}#*-}
+    ((${ym%-*} * 12 + 10#${ym#*-} - 1 < cut)) && rm -f -- "$f"
+  done
+  return 0
+}
+
+# _z_agent_hib — the hook for automatic hibernation (#79): when `zse-hib`
+# is a command, the stale refresh, then `zse-hib tick`. Never fails.
+_z_agent_hib() {
+  emulate -L zsh
+  local hib=${ZSE_HIB:-zse-hib} out
+  local -i rc
+  whence -- "$hib" >/dev/null 2>&1 || return 0
+  _z_stale_refresh 2>/dev/null
+  out=$("$hib" tick 2>&1)
+  rc=$?
+  if ((rc)); then
+    _z_log error agent "zse-hib tick failed (exit $rc)" "$out"
+  elif [[ -n $out ]]; then
+    _z_log debug agent "zse-hib tick" "$out"
+  fi
+  return 0
+}
+
+# zse stats [--days N] [--by use-case|session] [--json] — memory and CPU of
+# the zse sessions from the agent's samples (#78 part 1): per use case or
+# per session, run time (samples × ZSE_AGENT_INTERVAL), average and peak
+# RSS, average CPU; a use case's RSS and CPU are the sums over its sessions
+# per sample. Below: all sessions and the system (memory pressure, free
+# memory, swap, load).
+_zse_stats() {
+  emulate -L zsh
+  setopt extended_glob
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  local by=use-case f ym out l
+  local -i days=7 json=0 since cut
+  local -a files
+  while (($#)); do
+    case $1 in
+      --days) [[ ${2:-} == <1-> ]] || { _z_err "--days takes a number of days"; return 2; }; days=$2; shift ;;
+      --by) [[ ${2:-} == (use-case|session) ]] || { _z_err "--by takes use-case or session"; return 2; }; by=$2; shift ;;
+      --json) json=1 ;;
+      *) print -u2 -r -- "usage: zse stats [--days N] [--by use-case|session] [--json]"; return 2 ;;
+    esac
+    shift
+  done
+  since=$((EPOCHSECONDS - days * 86400))
+  ym=$(TZ=UTC strftime '%Y %m' $since)
+  cut=$((${ym% *} * 12 + 10#${ym#* } - 1))
+  for f in "$ZSE_METRICS_DIR"/res-[0-9](#c4)-[0-9](#c2).jsonl(N); do
+    ym=${${f:t:r}#res-}
+    ((${ym%-*} * 12 + 10#${ym#*-} - 1 >= cut)) && files+=("$f")
+  done
+  if ((${#files} == 0)); then
+    _z_info "no stats yet: the zse agent writes them every $((ZSE_AGENT_INTERVAL / 60)) min ($ZSE_METRICS_DIR)"
+    return 0
+  fi
+  out=$(cat -- $files | ${ZSE_JQ:-jq} -n --argjson since $since --argjson iv $ZSE_AGENT_INTERVAL --argjson days $days --arg by $by '
+    def r1: (. * 10 | round) / 10;
+    def avg: if length == 0 then 0 else add / length end;
+    [inputs | select((.at // 0) >= $since)] as $t
+    | [$t | to_entries[] | .key as $i | (.value.sessions // [])[] | . + {tick: $i}] as $rows
+    | def agg($key): group_by(.[$key]) | map(
+        (group_by(.tick) | map({rss: (map(.rss_mb) | add), cpu: (map(.cpu) | add)})) as $per
+        | {key: .[0][$key], use_case: .[-1].use_case, sessions: (map(.name) | unique | length),
+           hours: (length * $iv / 3600 | r1),
+           rss_avg: ($per | map(.rss) | avg | round), rss_peak: ($per | map(.rss) | max),
+           cpu_avg: ($per | map(.cpu) | avg | r1), mcp_max: (map(.mcp_n) | max)})
+        | sort_by(-.rss_avg);
+    {days: $days, by: $by, samples: ($t | length), interval: $iv,
+     rows: ($rows | agg(if $by == "session" then "name" else "use_case" end)),
+     all: ($rows | {key: "all", sessions: (map(.name) | unique | length), hours: (length * $iv / 3600 | r1)}
+           + (group_by(.tick) | map({rss: (map(.rss_mb) | add), cpu: (map(.cpu) | add)})
+              | {rss_avg: (map(.rss) | avg | round), rss_peak: (map(.rss) | max // 0), cpu_avg: (map(.cpu) | avg | r1)})),
+     sys: {warn_pct: (if ($t | length) == 0 then 0 else ([$t[] | select(.sys.pressure == "warn")] | length) * 100 / ($t | length) | round end),
+           critical_pct: (if ($t | length) == 0 then 0 else ([$t[] | select(.sys.pressure == "critical")] | length) * 100 / ($t | length) | round end),
+           free_min: ([$t[].sys.free_pct | numbers] | min),
+           swap_peak: ([$t[].sys.swap_mb | numbers] | max),
+           load_avg: ([$t[].sys.load1 | numbers] | avg | r1)}}' 2>&1) || {
+    _z_err "cannot read the stats in $ZSE_METRICS_DIR"
+    _z_log error stats "jq failed" "$out"
+    return 1
+  }
+  if ((json)); then
+    print -r -- "$out"
+    return 0
+  fi
+  local -a lines
+  lines=(${(f)"$(print -r -- "$out" | ${ZSE_JQ:-jq} -r '
+    def mb: if . == null then "-" elif . >= 1024 then (. / 1024 * 10 | round) as $x | "\($x / 10 | floor).\($x % 10) GB" else "\(.) MB" end;
+    "\(.days)\t\(.samples)\t\(.interval / 60)",
+    (.rows[], .all | [.key, (.use_case // ""), .sessions, "\(.hours)h", (.rss_avg | mb), (.rss_peak | mb), "\(.cpu_avg)%", (.mcp_max // "")] | @tsv),
+    (.sys | "warn \(.warn_pct)% · critical \(.critical_pct)% of samples · free min \(.free_min // "-")% · swap peak \(.swap_peak | mb) · load \(.load_avg)")')"})
+  local -a h=("${(@ps:\t:)lines[1]}") c
+  print -r -- "zse stats · last $h[1] days · $h[2] samples every $h[3] min · by ${by/-/ }"
+  if [[ $by == session ]]; then
+    printf '%-40s %-10s %7s %8s %8s %6s %4s\n' SESSION 'USE CASE' 'RUN' 'AVG RSS' 'PEAK' 'CPU' MCP
+  else
+    printf '%-12s %8s %8s %8s %8s %6s\n' 'USE CASE' SESSIONS 'RUN' 'AVG RSS' 'PEAK' 'CPU'
+  fi
+  for l in "${(@)lines[2,-2]}"; do
+    c=("${(@ps:\t:)l}")
+    if [[ $by == session ]]; then
+      [[ $c[1] == all ]] && c[2]="$c[3] sessions" c[8]=""
+      printf '%-40s %-10s %7s %8s %8s %6s %4s\n' "${c[1][1,40]}" "$c[2]" "$c[4]" "$c[5]" "$c[6]" "$c[7]" "$c[8]"
+    else
+      printf '%-12s %8s %8s %8s %8s %6s\n' "${c[1][1,12]}" "$c[3]" "$c[4]" "$c[5]" "$c[6]" "$c[7]"
+    fi
+  done
+  print -r -- "system: memory pressure ${lines[-1]}"
+}
+
 zse() {
   case ${1:-} in
     ls) shift; _zse_ls "$@" ;;
@@ -4707,6 +5018,8 @@ zse() {
     log) shift; _zse_log "$@" ;;
     manual-report) shift; _z_manual_report "$@" ;;
     aws) shift; _zse_aws "$@" ;;
+    stats) shift; _zse_stats "$@" ;;
+    agent) shift; _zse_agent "$@" ;;
     color) shift; _zse_color "$@" ;;
     shift) shift; _zse_shift "$@" ;;
     -h | --help | help) _zse_help ;;
@@ -4776,6 +5089,8 @@ _zse() {
     'log:show the zse log'
     'manual-report:PRs reviewed by URL and why the picker missed them'
     'aws:show or set the AWS profiles of a session'
+    'stats:memory and CPU per use case or session'
+    'agent:background agent (zse agent tick)'
     'shift:shift cover requests and the incident tab (zse shift cover | incident)'
     'help:show usage'
   )
@@ -4821,6 +5136,14 @@ _zse() {
       ((CURRENT == 3)) && compadd -- cover incident
       ((CURRENT == 4)) && [[ ${words[3]} == cover ]] && compadd -- request list accept decline cancel
       ((CURRENT == 4)) && [[ ${words[3]} == incident ]] && compadd -- none auto
+      return
+      ;;
+    stats)
+      ((CURRENT >= 3)) && compadd -- --days --by --json use-case session
+      return
+      ;;
+    agent)
+      ((CURRENT == 3)) && compadd -- tick
       return
       ;;
     ls | pick | help) return ;;

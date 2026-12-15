@@ -589,6 +589,9 @@ zse migrate NAME... | --all [--force]       give old-style sessions the new name
 zse log [-f] [-n N]                         show the log (background searches, errors)
 zse manual-report [--all]                   PRs reviewed by URL and why the picker missed them
 zse aws [NAME [PROFILE...] | NAME none]     show or set a session's AWS profiles (AWS MCP)
+zse stats [--days N] [--by use-case|session] [--json]
+                                            memory and CPU per use case or session
+zse agent tick                              one run of the background agent
 zse help
 ```
 
@@ -957,6 +960,32 @@ sessions: stop them with `zse stop --all` before you change it, and run
   `ZSE_REQ_SQUAD_DAYS` for squad authors), a review request to another team
   only, no review request, or a failed search when a rule should have
   listed it).
+- **`zse stats [--days N] [--by use-case|session] [--json]`** — memory
+  and CPU of the zse sessions (roadmap #78, part 1), from the samples of
+  the background agent (below). Default: the last 7 days, by use case.
+  Columns: sessions, run time (samples × 5 min), average and peak RSS,
+  average CPU; `--by session` adds the most MCP servers at one time. A
+  use case's RSS and CPU are the sum over its sessions in each sample.
+  The last rows: all sessions, and the system (share of samples with
+  memory pressure `warn` / `critical`, lowest free memory, peak swap,
+  average load). `--json` gives the same for scripts. Tokens and cost
+  come in part 2.
+- **`zse agent tick`** — one run of the background agent. The launchd
+  agent `zse-agent` (label `com.juliusblank.zse-agent`, concinnity) runs
+  it every 5 min; you do not need to run it by hand. A run samples, for
+  each running Zellij session, the process tree under its Zellij server
+  (panes, Claude, Claude's MCP servers), summed as RSS (MiB) and CPU (%),
+  and the system memory pressure, free memory, swap and load. It appends
+  one JSON line to `~/.local/state/zse/metrics/res-<YYYY-MM>.jsonl` and
+  removes files older than 6 months. Then, when a `zse-hib` command
+  exists (automatic hibernation, roadmap #79), it runs the stale refresh
+  and `zse-hib tick`. One run at a time (a lock in
+  `~/.local/state/zse/agent/`); a run longer than 60 s
+  (`ZSE_AGENT_MAX`) is stopped; on battery below 20 %
+  (`ZSE_AGENT_MIN_BATT`) a run does nothing. Problems go to `zse log`
+  (area `agent`), launchd's own output to `~/Library/Logs/zse-agent.log`.
+  Check that it runs: `launchctl print gui/$(id -u)/com.juliusblank.zse-agent`
+  (`runs`, `last exit code`). No prompt or answer text is stored.
 - **`zse migrate NAME... | --all [--force]`** — give sessions from before the
   name schema their new names: `ABC-123` → `tkt-ABC-123-<hint>`,
   `review-<repo>-pr<n>` → `rev-<repo>-<n>-<hint>`, `review-doc-…` → `doc-…`,

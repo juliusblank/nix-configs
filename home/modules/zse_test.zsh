@@ -1287,6 +1287,127 @@ $ans" | _z_shift_roles_parse 2026-12-01T10:00:00Z)
   rm -rf $d
 }
 
+# Background agent and resource stats (#78): fake ps, sysctl,
+# memory_pressure and pmset; temp state dirs; no launchd, no real zse-hib.
+() {
+  local d=$(mktemp -d) out f
+  local ZSE_STATE_DIR=$d/sessions ZSE_METRICS_DIR=$d/metrics ZSE_AGENT_DIR=$d/agent ZSE_LOG=$d/zse.log
+  local ZSE_PS=_t_ps ZSE_SYSCTL=_t_sysctl ZSE_MEMPRESSURE=_t_mp ZSE_PMSET=_t_pmset ZSE_HIB=_t_hib ZSE_SOURCE=
+  local _t_batt="Now drawing from 'AC Power'"$'\n'" -InternalBattery-0 (id=1)	10%; charging"
+  local -i _t_hib_rc=0
+  unset ZSE_REG_LOADED
+  mkdir -p $ZSE_STATE_DIR
+  print use_case=review >$ZSE_STATE_DIR/rev-a
+  _t_ps() {
+    cat <<'PS'
+    1     0   1000   0.0 /sbin/launchd
+  100     1  20480   1.0 /etc/profiles/per-user/u/bin/zellij --server /Users/u/.cache/zj/contract_version_1/rev-a
+  101   100 409600   5.5 claude --remote-control rev-a --name rev-a --resume x
+  102   101 102400   0.5 node /nix/store/x-mcp/server.js --stdio
+  103   102  51200   0.0 npm exec some-mcp
+  107   101  10240   0.0 uvx other-mcp
+  104   101   2048   0.0 /bin/zsh -c ls
+  105   100   4096   0.1 -zsh
+  106   100   8192   0.0 /etc/profiles/per-user/u/bin/tig status
+  200     1  10240   0.2 /etc/profiles/per-user/u/bin/zellij --server /Users/u/.cache/zj/contract_version_1/loose
+  201   200 204800   2.0 /nix/store/abc/bin/.claude-unwrapped --resume y
+  300     1 300000   9.0 claude -n outside
+  301     1  50000   0.0 /etc/profiles/per-user/u/bin/zellij attach rev-a
+PS
+  }
+  _t_sysctl() { print -l 'total = 11264.00M  used = 9764.19M  free = 1499.81M  (encrypted)' '{ 4.08 5.65 6.26 }' 2; }
+  _t_mp() { print -l 'The system has 38654705664 (2359296 pages with a page size of 16384).' 'System-wide memory free percentage: 48%'; }
+  _t_pmset() { print -r -- "$_t_batt"; }
+  _t_hib() { print -r -- "hib $*" >>$d/calls; print "hib says hi"; return $_t_hib_rc; }
+  _z_stale_refresh() { print stale >>$d/calls; }
+
+  out=$(_z_agent_sample)
+  check "agent sample json"  "$(print -r -- $out | jq -r '.sys | [.pressure, .free_pct, .swap_mb, .load1, .sessions_n, .claude_n] | @tsv')" $'warn\t48\t9764\t4.08\t2\t3'
+  check "agent rev-a"        "$(print -r -- $out | jq -r '.sessions[] | select(.name == "rev-a") | [.use_case, .rss_mb, .cpu, .claude_mb, .mcp_mb, .mcp_n, .procs] | @tsv')" $'review\t594\t7.1\t400\t160\t2\t8'
+  check "agent unregistered" "$(print -r -- $out | jq -r '.sessions[] | select(.name == "loose") | [.use_case, .rss_mb, .claude_mb] | @tsv')" $'other\t210\t200'
+  check "agent no client"    "$(print -r -- $out | jq '[.sessions[] | .procs] | add')" 10
+
+  # A run: one line, the hook (stale refresh, then zse-hib tick).
+  _z_agent_run
+  f=($ZSE_METRICS_DIR/res-*.jsonl(N))
+  check "agent run file"     "${f:t}" "res-$(TZ=UTC strftime %Y-%m $EPOCHSECONDS).jsonl"
+  check "agent run line"     "$(wc -l <$f | tr -d ' ')" 1
+  check "agent hib hook"     "$(<$d/calls)" $'stale\nhib tick'
+  _t_hib_rc=3; rm -f $d/calls
+  _z_agent_run
+  check "agent hib fail ok"  "$(wc -l <$f | tr -d ' ')" 2
+  check "agent hib fail log" "$(grep -c 'ERROR agent .*zse-hib tick failed (exit 3)' $ZSE_LOG)" 1
+  check "agent hib output"   "$(grep -c '  | hib says hi' $ZSE_LOG)" 1
+  rm -f $d/calls
+  ZSE_HIB=_t_no_such_hib _z_agent_run
+  check "agent no hib"       "$([[ -e $d/calls ]] && print called || print none)" none
+
+  # On battery below 20 %: nothing; on battery above: a sample.
+  _t_batt="Now drawing from 'Battery Power'"$'\n'" -InternalBattery-0 (id=1)	12%; discharging"
+  _z_agent_run
+  check "agent low battery"  "$(wc -l <$f | tr -d ' ')" 3
+  _t_batt="Now drawing from 'Battery Power'"$'\n'" -InternalBattery-0 (id=1)	80%; discharging"
+  _z_agent_run
+  check "agent battery ok"   "$(wc -l <$f | tr -d ' ')" 4
+
+  # Retention: months older than ZSE_METRICS_MONTHS go.
+  : >$ZSE_METRICS_DIR/res-2001-01.jsonl
+  _z_agent_prune
+  check "agent prune old"    "$([[ -e $ZSE_METRICS_DIR/res-2001-01.jsonl ]] && print kept || print gone)" gone
+  check "agent prune keep"   "$([[ -e $f ]] && print kept || print gone)" kept
+
+  # Lock: a second tick while one runs does nothing.
+  mkdir -p $ZSE_AGENT_DIR/lock
+  _zse_agent tick
+  check "agent lock rc"      "$?" 0
+  check "agent lock skip"    "$(wc -l <$f | tr -d ' ')" 4
+  check "agent lock log"     "$(grep -c 'tick skipped: another tick runs' $ZSE_LOG)" 1
+  rmdir $ZSE_AGENT_DIR/lock
+  _zse_agent tick
+  check "agent tick"         "$(wc -l <$f | tr -d ' ')" 5
+  check "agent lock freed"   "$([[ -d $ZSE_AGENT_DIR/lock ]] && print held || print free)" free
+  check "agent usage"        "$(_zse_agent nope 2>&1; print $?)" $'usage: zse agent tick\n2'
+
+  # Time limit: a run in a new zsh (ZSE_SOURCE) that takes too long is stopped.
+  if whence -p timeout >/dev/null; then
+    print -r -- "source ${(q)ZSE_TEST_SRC}; _z_agent_run() { sleep 5; }" >$d/source.zsh
+    ZSE_SOURCE=$d/source.zsh ZSE_AGENT_MAX=1 ZSE_TIMEOUT=timeout _zse_agent tick
+    check "agent timeout rc"   "$?" 124
+    check "agent timeout log"  "$(grep -c 'ERROR agent .*tick stopped after 1s' $ZSE_LOG)" 1
+    check "agent timeout lock" "$([[ -d $ZSE_AGENT_DIR/lock ]] && print held || print free)" free
+  fi
+
+  # zse stats: by use case, by session, JSON; samples outside the window
+  # do not count.
+  local -i now=$EPOCHSECONDS
+  rm -f $ZSE_METRICS_DIR/*.jsonl
+  {
+    print -r -- "{\"at\":$((now - 9 * 86400)),\"sys\":{\"pressure\":\"critical\",\"free_pct\":2,\"swap_mb\":20000,\"load1\":30},\"sessions\":[{\"name\":\"rev-a\",\"use_case\":\"review\",\"rss_mb\":9000,\"cpu\":90,\"mcp_n\":9}]}"
+    print -r -- "{\"at\":$((now - 600)),\"sys\":{\"pressure\":\"normal\",\"free_pct\":40,\"swap_mb\":1000,\"load1\":2},\"sessions\":[{\"name\":\"rev-a\",\"use_case\":\"review\",\"rss_mb\":1000,\"cpu\":2,\"mcp_n\":2},{\"name\":\"rev-b\",\"use_case\":\"review\",\"rss_mb\":500,\"cpu\":1,\"mcp_n\":1},{\"name\":\"tkt-X-1\",\"use_case\":\"ticket\",\"rss_mb\":300,\"cpu\":4,\"mcp_n\":3}]}"
+    print -r -- "{\"at\":$((now - 300)),\"sys\":{\"pressure\":\"warn\",\"free_pct\":20,\"swap_mb\":3000,\"load1\":4},\"sessions\":[{\"name\":\"rev-a\",\"use_case\":\"review\",\"rss_mb\":2000,\"cpu\":4,\"mcp_n\":2}]}"
+  } >$ZSE_METRICS_DIR/res-$(TZ=UTC strftime %Y-%m $now).jsonl
+  out=$(_zse_stats --json)
+  check "stats samples"      "$(print -r -- $out | jq .samples)" 2
+  check "stats review"       "$(print -r -- $out | jq -r '.rows[0] | [.key, .sessions, .hours, .rss_avg, .rss_peak, .cpu_avg] | @tsv')" $'review\t2\t0.3\t1750\t2000\t3.5'
+  check "stats ticket"       "$(print -r -- $out | jq -r '.rows[1] | [.key, .rss_avg, .mcp_max] | @tsv')" $'ticket\t300\t3'
+  check "stats all"          "$(print -r -- $out | jq -r '.all | [.sessions, .rss_avg, .rss_peak] | @tsv')" $'3\t1900\t2000'
+  check "stats sys"          "$(print -r -- $out | jq -r '.sys | [.warn_pct, .critical_pct, .free_min, .swap_peak, .load_avg] | @tsv')" $'50\t0\t20\t3000\t3'
+  check "stats by session"   "$(_zse_stats --by session --json | jq -r '[.rows[].key] | join(",")')" rev-a,rev-b,tkt-X-1
+  check "stats days 10"      "$(_zse_stats --days 10 --json | jq '.samples')" 3
+  out=$(_zse_stats)
+  check "stats table head"   "${${(f)out}[1]}" "zse stats · last 7 days · 2 samples every 5 min · by use case"
+  check "stats table row"    "$(print -r -- ${${(f)out}[3]} | tr -s ' ')" "review 2 0.3h 1.7 GB 2.0 GB 3.5%"
+  check "stats table all"    "$(print -r -- ${${(f)out}[5]} | tr -s ' ')" "all 3 0.3h 1.9 GB 2.0 GB 5.5%"
+  check "stats table sys"    "${${(f)out}[-1]}" "system: memory pressure warn 50% · critical 0% of samples · free min 20% · swap peak 2.9 GB · load 3"
+  check "stats session row"  "$(_zse_stats --by session | sed -n 4p | tr -s ' ')" "rev-b review 0.1h 500 MB 500 MB 1% 1"
+  check "stats bad arg"      "$(_zse_stats --by model 2>&1 >/dev/null; print $?)" $'zse: --by takes use-case or session\n2'
+  rm -f $ZSE_METRICS_DIR/*.jsonl
+  check "stats none"         "$(NO_COLOR=1 _zse_stats)" "zse: no stats yet: the zse agent writes them every 5 min ($ZSE_METRICS_DIR)"
+  unfunction _t_ps _t_sysctl _t_mp _t_pmset _t_hib _z_stale_refresh
+  source "$ZSE_TEST_SRC"
+  rm -rf $d
+}
+
 rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
 print
