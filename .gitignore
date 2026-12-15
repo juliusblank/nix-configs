@@ -22,3 +22,6 @@ adr-explainer-video.skill
 
 # Linked worktrees (zse ticket / explore sessions, Claude Code --worktree)
 .claude/worktrees/
+
+# Claude Code scheduler lock (session cron jobs); local state, not config
+.claude/scheduled_tasks.lock
