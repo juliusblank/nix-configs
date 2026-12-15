@@ -914,13 +914,18 @@ pane credentials:
 
 **Status line (#75).** The line under each Claude prompt shows the
 session's profile (from the registry, as the AWS MCP reads it) as a
-coloured badge, then the account ID: `  <name> · <role> ` `<account ID>`,
-for example `  acme-dev · core-admin-read ` `111122223333` for
-`acme-dev.core-admin-read`. The badge colour shows the risk: teal for a read
-profile (`*.$ZSE_AWS_READ_SUFFIX`), amber for a write profile, red with
-`PROD` when the account name matches `ZSE_AWS_PROD_RE` (set it in the work
-file, for example `ZSE_AWS_PROD_RE='prod'`). With more profiles, the one with
-the highest risk shows, then `+N`.
+AWS logo on AWS orange, then a badge, then the account ID, for example
+`acme-dev · core-admin-read` `111122223333` for `acme-dev.core-admin-read`.
+- Badge background, by account group: dev green, testing light yellow,
+  preprod gold, prod red (`PROD`), platform purple (`PLATFORM`), unknown grey.
+  The group comes from `ZSE_AWS_GROUPS` in the work file (`ERE=group` pairs,
+  separated by `;`, for example `^(root|iam)$=platform; ^lab-=dev`), then
+  `ZSE_AWS_PROD_RE`, then the account name (`-prod`, `-preprod`, `-testing`,
+  `-dev`).
+- Underline, by role: read none, write single, admin double.
+- A shield marks accounts that are not for a default login: prod and
+  platform, plus `ZSE_AWS_CAREFUL`, minus `ZSE_AWS_CAREFUL_EXCEPT`.
+- With more profiles, the riskiest shows, then `+N`.
 The region shows only when it differs from the home region (`AWS_REGION`,
 else the `[default]` region, else the region of the profile's
 `source_profile`). The values come from
