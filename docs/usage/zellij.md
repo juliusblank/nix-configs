@@ -762,8 +762,8 @@ pane credentials:
 
 **Status line (#75).** The line under each Claude prompt shows the
 session's profile (from the registry, as the AWS MCP reads it) as a
-coloured badge, then the account ID: ` ☁ <name> · <role> ` `<account ID>`,
-for example ` ☁ acme-dev · core-admin-read ` `111122223333` for
+coloured badge, then the account ID: `  <name> · <role> ` `<account ID>`,
+for example `  acme-dev · core-admin-read ` `111122223333` for
 `acme-dev.core-admin-read`. The badge colour shows the risk: teal for a read
 profile (`*.$ZSE_AWS_READ_SUFFIX`), amber for a write profile, red with
 `PROD` when the account name matches `ZSE_AWS_PROD_RE` (set it in the work

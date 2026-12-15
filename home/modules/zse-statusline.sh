@@ -123,7 +123,7 @@ esac
 if [[ -n ${NO_COLOR:-} ]]; then
   dim='' off='' badge=''
 fi
-label="☁ "
+label=" "
 ((level >= 2)) && label+="PROD · "
 label+=$name
 [[ -n $role ]] && label+=" · $role"
