@@ -188,6 +188,7 @@ yet. Rebuilding a host needs them restored by hand.
 | concinnity | `~/.config/aws-mcp/credential-process` (optional, row 59) | a full `credential_process` line; it wins over `credential-item` | one line, `docs/usage/aws-mcp.md` |
 | concinnity | two repo clones: the `jbl-personal` marketplace (rows 28, 48) and the `todo` / `daily` repo | their own repos; paths in `hosts/concinnity/home.nix` | `git clone` them again |
 | serenity | `~/.config/nix-cache-keys/cache-priv-key.pem` (row 8) | the private cache signing key (secret) | copy it from 1Password (`Nix Cache Signing Key`) |
+| both | AltTab: the `⌘ Tab` shortcut, start at login, Accessibility and Screen Recording permissions | app preferences and macOS privacy settings (manual approval) | AltTab preferences → Controls: hold `⌘`, select `⇥`; General: start at login; allow both permissions when macOS asks |
 | both | 1Password items and the SSH / signing keys | secrets | 1Password sync |
 | both | app sign-ins and app state (Firefox containers, rekordbox, …) | per-app data | the app's own sync, or the backup (serenity) |
 
