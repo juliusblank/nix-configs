@@ -101,7 +101,9 @@ _z_err() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say err $fd "$*"; 
 # The shift layout (roadmap #55) reads its values from the same file:
 # ZSE_RM_SCHEDULE, ZSE_SHIFT_REPO here; the ZSE_REL_* values in
 # zse-release.sh; ZSE_INC_UPDATE_MIN (status update interval per
-# severity, `sev1=30 sev2=60 default=120`) in zse-inc.sh.
+# severity, `sev1=30 sev2=60 default=120`) in zse-inc.sh. The on-call
+# layout (roadmap #80): ZSE_ONCALL_SCHEDULE here; ZSE_ONCALL_TEAMS in
+# zse-radar.sh.
 typeset -g ZSE_WORK_CONFIG=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
 typeset -g ZSE_NAME_AFFIX=${ZSE_NAME_AFFIX:-} ZSE_BOT_LOGIN_RE=${ZSE_BOT_LOGIN_RE:-}
 typeset -g ZSE_BOT_NAME=${ZSE_BOT_NAME:-bot} ZSE_QUIET_LOGIN_RE=${ZSE_QUIET_LOGIN_RE:-}
@@ -1268,13 +1270,14 @@ _z_activity_word() {
 
 # ----- Display: icons and colours per use case -----
 
-# shift: the siren (Nerd Font md-alarm_light, U+F078F).
+# shift: the siren (Nerd Font md-alarm_light, U+F078F); oncall: the radar
+# (md-radar, U+F0437).
 typeset -gA ZSE_ICON=(ticket '◆' project '▲' review '✓' review-doc '¶' explore '✦' code '›' code-resume '›' daily '☀'
-  shift $'\U000f078f')
+  shift $'\U000f078f' oncall $'\U000f0437')
 # ANSI 256 colours: ticket yellow, project orange, review green, review-doc
-# teal, explore purple, code blue, daily grey, shift red.
+# teal, explore purple, code blue, daily grey, shift and oncall red.
 typeset -gA ZSE_COLOR=(ticket 178 project 208 review 70 review-doc 37 explore 134 code 69 code-resume 69 daily 245
-  shift 203)
+  shift 203 oncall 203)
 # Activity per running session (Nerd Font): icon, colour and the STATE
 # word in the picker. `?` (no `claude agents` data yet) counts as running.
 typeset -gA ZSE_ACT_ICON=(busy $'\U000f0493' waiting $'\U000f009e' idle $'\U000f04b2' exited $'\U000f0425' '?' '·')
@@ -1296,8 +1299,9 @@ typeset -gA ZSE_STATUS_COLOR=(
 # A stopped session: this icon in the activity column, the row dimmed.
 typeset -g ZSE_STOP_ICON=$'\U000f03c3' ZSE_STOP_COLOR=f85149
 
-# _z_color_type USE_CASE — the colour type: code-resume shares code.
-_z_color_type() { print -r -- "${${1:-code}/#code-resume/code}"; }
+# _z_color_type USE_CASE — the colour type: code-resume shares code,
+# oncall shares shift (the shifts group).
+_z_color_type() { print -r -- "${${${1:-code}/#code-resume/code}/#oncall/shift}"; }
 
 # _z_shade NAME USE_CASE — the session's shade (1–4): the registry's
 # `shade`, else the lowest one no other registered session of the colour
@@ -1917,8 +1921,9 @@ _z_pick_lines() {
     # SH review sessions: the red bar in the first cell, and the age of the
     # SH request. Other rows: a blank cell, so all columns line up.
     bar=" " agec=""
-    # The shift session: the red SH bar while one of its roles is yours.
-    if [[ $uc == shift ]] && _z_shift_mine; then
+    # The shift session: the red SH bar while one of its roles is yours;
+    # the on-call session: while you are on call.
+    if { [[ $uc == shift ]] && _z_shift_mine; } || { [[ $uc == oncall ]] && _z_oncall_mine; }; then
       _z_hex_fg_r ${ZSE_REQ_TIER_COLOR[sh]}; bar="${REPLY}▊${e}[39m"
     fi
     if [[ -n ${shat[$n]:-} ]]; then
@@ -2528,9 +2533,13 @@ typeset -g ZSE_RM_SCHEDULE=${ZSE_RM_SCHEDULE:-}
 typeset -g ZSE_SHIFT_REPO=${ZSE_SHIFT_REPO:-}
 # roles.json and the release pane's data (zse-release.sh uses the same dir).
 typeset -g ZSE_SHIFT_CACHE=${ZSE_SHIFT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}
+# The on-call schedule (incident.io; roadmap #80). Set in the work file;
+# empty: the radar counts you as on call.
+typeset -g ZSE_ONCALL_SCHEDULE=${ZSE_ONCALL_SCHEDULE:-}
 # The roles lookup (claude -p, Haiku, incident.io identity and schedule
 # tools only): Claude copies the current shifts; zse decides with jq.
-typeset -g ZSE_SHIFT_ROLES_PROMPT='Call the incident.io identity_show tool. Then call schedule_show twice, once with id SH_SCHEDULE and once with id RM_SCHEDULE, from FROM until UNTIL. Reply with one line of compact JSON and nothing else: {"me":"<user.id from identity_show>","schedules":{"SH_SCHEDULE":[<every item of current_shifts>],"RM_SCHEDULE":[<every item of current_shifts>]}}, each item as {"user_id":…,"user_name":…,"start_at":…,"end_at":…}. Copy the values exactly; do not filter or merge. If a tool fails, reply ERROR.'
+# IDS: the schedule IDs that are set, one schedule_show call each.
+typeset -g ZSE_SHIFT_ROLES_PROMPT='Call the incident.io identity_show tool. Then call schedule_show once for each of these schedule ids: IDS; each from FROM until UNTIL. Reply with one line of compact JSON and nothing else: {"me":"<user.id from identity_show>","schedules":{"<schedule id>":[<every item of current_shifts>]}}, with one key per schedule id, each item as {"user_id":…,"user_name":…,"start_at":…,"end_at":…}. Copy the values exactly; do not filter or merge. If a tool fails, reply ERROR.'
 
 # _z_shift_name [EPOCH] — the session name of the ISO week: shift-2026w49.
 _z_shift_name() {
@@ -2539,41 +2548,50 @@ _z_shift_name() {
 }
 
 # _z_shift_roles_parse NOW_ISO — the lookup's answer on stdin → roles.json:
-# {sh, rm, rm_name, sh_names, until}. sh / rm: whether you hold the role
-# now (null when the schedule has no current shift: unknown counts as
-# yours); rm_name, sh_names: who holds it; until: the earliest end of the
-# current shifts (when the roles change). Prints nothing on a bad answer.
+# {sh, rm, rm_name, sh_names, until, oncall, oncall_until}. sh / rm /
+# oncall: whether you hold the role now (null when the schedule has no
+# current shift: unknown counts as yours); rm_name, sh_names: who holds
+# it; until: the earliest end of the current shifts (when the roles
+# change); oncall_until: the end of your current on-call shift (null when
+# you are not on call). Prints nothing on a bad answer.
 _z_shift_roles_parse() {
-  ${ZSE_JQ:-jq} -Rc --arg now "$1" --arg sh "$ZSE_REQ_SCHEDULE" --arg rm "$ZSE_RM_SCHEDULE" '
+  ${ZSE_JQ:-jq} -Rc --arg now "$1" --arg sh "$ZSE_REQ_SCHEDULE" --arg rm "$ZSE_RM_SCHEDULE" \
+    --arg oc "$ZSE_ONCALL_SCHEDULE" '
     fromjson? | select(type == "object" and .me and .schedules)
     | .me as $me
     | def cur: map(select((.start_at // "")[0:19] <= $now[0:19] and (.end_at // "9999")[0:19] > $now[0:19]));
       def mine($c): if ($c | length) == 0 then null else ($c | any(.user_id == $me)) end;
+      def z: select(. != null) | .[0:19] + "Z";
     ((.schedules[$sh] // []) | cur) as $s
     | ((.schedules[$rm] // []) | cur) as $r
+    | (if $oc == "" then [] else (.schedules[$oc] // []) | cur end) as $o
     | {sh: mine($s), rm: mine($r),
        rm_name: ([$r[].user_name // empty] | unique | join(", ")),
        sh_names: ([$s[].user_name // empty] | unique),
-       until: ([$s[].end_at, $r[].end_at] | map(select(. != null) | .[0:19] + "Z") | min)}' | head -n 1
+       until: ([$s[].end_at, $r[].end_at, $o[].end_at] | map(z) | min),
+       oncall: mine($o),
+       oncall_until: ([$o[] | select(.user_id == $me) | .end_at] | map(z) | min)}' | head -n 1
 }
 
-# _z_shift_roles — your shift roles now in $ZSE_SHIFT_CACHE/roles.json
-# (_z_shift_roles_parse), looked up at most once an hour and once at a
-# time. Fails (and keeps the old file) when incident.io cannot be read or
-# a schedule ID (ZSE_REQ_SCHEDULE, ZSE_RM_SCHEDULE) is not set.
+# _z_shift_roles — your shift and on-call roles now in
+# $ZSE_SHIFT_CACHE/roles.json (_z_shift_roles_parse), looked up at most
+# once an hour and once at a time. Reads the schedules that are set
+# (ZSE_REQ_SCHEDULE, ZSE_RM_SCHEDULE, ZSE_ONCALL_SCHEDULE). Fails (and
+# keeps the old file) when incident.io cannot be read or no schedule ID is
+# set.
 _z_shift_roles() {
   emulate -L zsh
   setopt extended_glob
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   local f="$ZSE_SHIFT_CACHE/roles.json" lock="$ZSE_SHIFT_CACHE/roles.lock" out json p now
-  [[ -n $ZSE_REQ_SCHEDULE && -n $ZSE_RM_SCHEDULE ]] || return 1
+  local -a ids=($ZSE_REQ_SCHEDULE $ZSE_RM_SCHEDULE $ZSE_ONCALL_SCHEDULE)
+  ((${#ids})) || return 1
   [[ -n $f(#qN.mh-1) ]] && return 0
   mkdir -p "$ZSE_SHIFT_CACHE"
   [[ -n $lock(#qN/mm+5) ]] && rm -rf "$lock"
   mkdir "$lock" 2>/dev/null || return 0
   now=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $EPOCHSECONDS)
-  p=${ZSE_SHIFT_ROLES_PROMPT//SH_SCHEDULE/$ZSE_REQ_SCHEDULE}
-  p=${p//RM_SCHEDULE/$ZSE_RM_SCHEDULE}
+  p=${ZSE_SHIFT_ROLES_PROMPT//IDS/${(j:, :)${(@u)ids}}}
   p=${p//FROM/$now}
   p=${p//UNTIL/$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS + 3600)))}
   out=$(
@@ -2597,6 +2615,19 @@ _z_shift_mine() {
   [[ -r $f ]] || return 1
   r=$(<"$f")
   [[ $r == *'"sh":true'* || $r == *'"rm":true'* ]]
+}
+
+# _z_oncall_name [EPOCH] — the on-call session of the ISO week: oncall-2026w49.
+_z_oncall_name() {
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  strftime 'oncall-%Gw%V' ${1:-$EPOCHSECONDS}
+}
+
+# _z_oncall_mine — true when roles.json says that you are on call now.
+# No file, or unknown: false (the picker shows no bar).
+_z_oncall_mine() {
+  local f="$ZSE_SHIFT_CACHE/roles.json"
+  [[ -r $f && $(<"$f") == *'"oncall":true'* ]]
 }
 
 # _z_req_slack LOCKDIR — the Slack and Linear source: one search over the
@@ -3477,7 +3508,7 @@ usage:
                                              the open incident you lead)
 
   USE_CASE   code (default, or $ZSE_LAYOUT), project, ticket, review,
-             review-doc, daily, explore, code-resume, shift. A registered
+             review-doc, daily, explore, code-resume, shift, oncall. A registered
              session keeps its use case.
   NAME       default: the current directory name; for `ticket`, the ticket ID;
              for `project` / `explore`, the slug; for `review`, a GitHub PR
@@ -3505,6 +3536,7 @@ usage:
              project proj-<slug>           review-doc doc-<title>-<id8> / doc-<repo>-<n>
              explore exp-<slug>            code, daily: unchanged
              shift   shift-<year>w<week>   (ISO week; in $ZSE_SHIFT_REPO)
+             oncall  oncall-<year>w<week>  (ISO week; in $HOME)
              Worktree and branch keep the ticket ID / pr-<n> / slug.
 
   stop vs kill
@@ -3634,6 +3666,13 @@ _zse_start() {
     shift_cwd=${ZSE_SHIFT_REPO:-$HOME}
     [[ -d $shift_cwd ]] || shift_cwd=$HOME
     # The roles lookup (about a minute) runs while the session starts.
+    (_z_shift_roles >/dev/null 2>&1 &)
+  fi
+  # oncall (roadmap #80): one session per ISO week (`oncall-2026w49`), in
+  # $HOME; the same roles lookup (it reads ZSE_ONCALL_SCHEDULE too).
+  if [[ $uc == oncall ]]; then
+    [[ $name == oncall-<->w<-> ]] || name=$(_z_oncall_name)
+    shift_cwd=$HOME
     (_z_shift_roles >/dev/null 2>&1 &)
   fi
 
@@ -4787,7 +4826,7 @@ _zse() {
   esac
   ((CURRENT == 2)) && _describe -t verbs 'zse command' verbs
   _arguments \
-    '-l[layout / use case]:use case:(code project ticket review review-doc daily explore code-resume shift)' \
+    '-l[layout / use case]:use case:(code project ticket review review-doc daily explore code-resume shift oncall)' \
     '-a[AWS profiles, comma-separated]:profile:' \
     '-t[hint in the name]:hint:' \
     '--join[join a running project (Linear project link or slug)]:link:' \

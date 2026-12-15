@@ -2,7 +2,8 @@
 # tracked; ZSE_WORK_CONFIG changes the path) and put in your own values.
 # zse sources the file after its defaults, so every line here wins; the
 # review status pane (zse-ci) reads the four scalars at the top, the shift
-# panes (zse-release, zse-shift-cover, zse-inc) the values at the end.
+# panes (zse-release, zse-shift-cover, zse-inc) and the on-call radar
+# (zse-radar) the values at the end.
 # See "Work settings" in zse.zsh and docs/usage/zellij.md.
 
 # Drop this prefix / suffix from repo names and logins:
@@ -54,8 +55,9 @@ ZSE_AWS_CAREFUL=''
 ZSE_AWS_CAREFUL_EXCEPT='^monitoring-'
 
 # Shift layout (roadmap #55). The Release Manager schedule (incident.io;
-# the support schedule is ZSE_REQ_SCHEDULE above). Without both IDs there
-# is no roles lookup (both roles count as yours) and no cover requests.
+# the support schedule is ZSE_REQ_SCHEDULE above). The roles lookup reads
+# the schedules that are set; a role whose schedule is not set counts as
+# yours. Cover requests need both IDs.
 ZSE_RM_SCHEDULE=01EXAMPLERMSCHEDULE0000000
 # The shift session starts in the release repo (default: $HOME).
 ZSE_SHIFT_REPO=$HOME/github/example-org/example-services
@@ -106,3 +108,12 @@ ZSE_REL_FREEZE_FROM=2026-12-20 ZSE_REL_FREEZE_TO=2027-01-05
 # `default` for the others (default: default=60). The update timer turns
 # orange at 80 % and red at 100 % (with one macOS notification).
 ZSE_INC_UPDATE_MIN='sev1=30 sev2=60 sev3=120 default=120'
+
+# On-call layout (roadmap #80, `zse -l oncall`). The on-call schedule
+# (incident.io): the roles lookup writes `oncall` and `oncall_until` to
+# roles.json. Empty: on call counts as unknown, and the radar refreshes
+# every 60 s.
+ZSE_ONCALL_SCHEDULE=01EXAMPLEONCALLSCHEDULE000
+# The radar's incidents block: only these incident.io team IDs (space
+# separated). Empty: the open incidents of all teams.
+ZSE_ONCALL_TEAMS=''
