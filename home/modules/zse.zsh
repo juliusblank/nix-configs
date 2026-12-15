@@ -1907,7 +1907,8 @@ _z_pick_lines() {
         age='—'
       fi
     fi
-    g=${${uc:-code}/#code-resume/code}
+    # Same as _z_group (inline: no subshell per row); oncall joins shift.
+    g=${${${uc:-code}/#code-resume/code}/#oncall/shift}
     [[ -n $uc && -n ${ZSE_GROUP_LABEL[$g]:-} ]] || g=other
     # Only foreground / weight resets inside the row: a full reset would
     # end the background before the padding.

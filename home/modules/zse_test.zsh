@@ -233,6 +233,14 @@ check "pick row width"    "$(_z_width "$plain")"               80
 s1=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}; s1=${s1%% (running|idle|input needed|stopped) *}
 s2=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}; s2=${s2%% (running|idle|input needed|stopped) *}
 check "pick name column"  "$(_z_width "$s1")"                "$(_z_width "$s2")"
+# An oncall session sits in the shifts group, first, not in "other"
+zellij() { print -rl -- code-x oncall-2026w51; }
+_z_reg_write oncall-2026w51 oncall /tmp ""
+lines=("${(@f)$(FZF_COLUMNS=83 _z_pick_lines)}")
+names=(${lines[@]%%$'\t'*}); names=(${names:#})
+check "pick oncall first" "${names[1]}"                      oncall-2026w51
+check "pick oncall group" "${${${lines[2]#*$'\t'}//$'\e'\[[0-9;]#m/}%% ─*}" "${ZSE_ICON[shift]:+${ZSE_ICON[shift]} }shifts"
+rm -f "$(_z_reg_file oncall-2026w51)"; unset ZSE_REG_LOADED; unfunction zellij
 check "width nerd glyph"   "$(_z_width $'+2 \uf417 | +1 \uf41f')"  11
 check "width md glyph"     "$(_z_width $'\U000f04b2 x')"         3
 check "width emoji"        "$(_z_width $'\U0001f916 R')"         4
