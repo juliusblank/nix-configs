@@ -761,9 +761,14 @@ pane credentials:
   (no automatic `assume`, also not for the session's write profile).
 
 **Status line (#75).** The line under each Claude prompt shows the
-session's first profile (from the registry, as the AWS MCP reads it): `☁ <name> · <role> · <account ID>`, for example
-`☁ acme-dev · core-admin-read · 111122223333` for
-`acme-dev.core-admin-read`, then `+N` when the session has more profiles.
+session's profile (from the registry, as the AWS MCP reads it) as a
+coloured badge, then the account ID: `  <name> · <role> ` `<account ID>`,
+for example `  acme-dev · core-admin-read ` `111122223333` for
+`acme-dev.core-admin-read`. The badge colour shows the risk: teal for a read
+profile (`*.$ZSE_AWS_READ_SUFFIX`), amber for a write profile, red with
+`PROD` when the account name matches `ZSE_AWS_PROD_RE` (set it in the work
+file, for example `ZSE_AWS_PROD_RE='prod'`). With more profiles, the one with
+the highest risk shows, then `+N`.
 The region shows only when it differs from the home region (`AWS_REGION`,
 else the `[default]` region, else the region of the profile's
 `source_profile`). The values come from
