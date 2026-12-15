@@ -45,7 +45,7 @@ gives them the new names.
 | **review-doc** | `review-doc.kdl` | claude · shell · compact bar (no tig, no CI) | `zse-claude --own --first-prompt "/tktl-eng-delivery:review-doc <url>"` (`zse-meta url`; review on first start; own conversation) |
 | **daily** | `daily.kdl` | claude · tasks (40 %) · compact bar | `zse-claude --own`; tasks pane runs `scripts/tasks-pane` |
 | **explore** | `explore.kdl` | claude · (shell · exploration) · compact bar (no tig) | `zse-claude --own --first-prompt "/explore status <slug>" --worktree <slug>` |
-| **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), handover (claude · notes shell) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; handover: `ZSE_CONV_KEY=handover` |
+| **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), incident (claude · (zse-inc · timeline · shell)), handover (claude · notes shell) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; incident: `ZSE_CONV_KEY=inc-<id>` and `/shift:incident-lead <id>`; handover: `ZSE_CONV_KEY=handover` |
 
 Every interactive claude pane runs `zse-claude` (installed by the
 module), which adds `--remote-control "$ZELLIJ_SESSION_NAME"` (the session
@@ -299,10 +299,11 @@ both IDs there is no lookup (both roles count as yours), and
 |---|---|---|
 | `release` | Claude, the session's own conversation; `/shift:rm-brief` on the first start | `zse-release` (55 %) · tips · shell |
 | `support` | Claude with its own conversation (`ZSE_CONV_KEY=support`); `/shift:sh-brief` on the first start | `zse-sh` · tips · shell |
+| `incident` | Claude with its own conversation per incident (`ZSE_CONV_KEY=inc-<id>`); `/shift:incident-lead <id>` on the first start | `zse-inc` (45 %) · timeline · shell |
 | `handover` | Claude with its own conversation (`ZSE_CONV_KEY=handover`); type `/shift:shift-handover` at the end of the shift | the notes shell: creates `~/.local/state/zse/shift/<session>.md` |
 
-`zse-sh` is a placeholder in this version (it prints `zse-sh: coming in PR
-2`); roadmap #55 PR 2 replaces it. When roles.json says that a role is not
+`zse-sh` is a placeholder in this version (it prints `zse-sh: coming in
+step 3`); roadmap #55 step 3 replaces it. When roles.json says that a role is not
 yours, the pane of that tab starts with a dimmed `not your shift — <role>:
 <name>` line. The release dispatch keys `c f R` stay bound but are locked:
 the key line shows them dimmed with 🔒, and a press only shows `Not RM — RM
@@ -320,6 +321,50 @@ send and asks y/N first:
 | `zse-shift-cover list` | writes `~/.cache/zse/shift/covers.json` (`{at, items: [{id, schedule_id, role, start_at, end_at, requester, state, me_as, message}]}`, `state` as incident.io has it: `created`, `accepted`, `declined`, `cancelled`) |
 | `zse-shift-cover accept ID` / `decline ID` | responds to a request that asks you; an accept also looks up your roles again |
 | `zse-shift-cover cancel ID` | cancels your own pending request |
+
+**Incident tab** (`zse-inc`, `home/modules/zse-inc.sh`). For the incident
+lead; it works in any week's shift session, also outside your shift.
+
+- **Which incident:** `zse shift incident ID` (for example `INC-123`)
+  chooses it, `zse shift incident none` chooses none, `zse shift incident
+  auto` goes back to the default, `zse shift incident` shows the choice. In
+  the pane, `i` lists the open incidents you can see (yours as lead are
+  marked) and takes a number, `a` (auto) or `n` (none). The default is the
+  open incident where incident.io lists you as lead. With none, the pane
+  shows a dimmed `no incident you lead` (`no incident chosen` after
+  `none`). The choice is in `~/.cache/zse/shift/incident.choice`.
+- **`zse-inc`** (top right): severity, status, lead / comms / ops, linked
+  alerts, open actions, the read profile of an AWS account that the
+  incident names (a hint), and the **update timer**: the time since the last
+  status update against the interval of the severity
+  (`ZSE_INC_UPDATE_MIN`), orange from 80 %, red from 100 %, with one macOS
+  notification when it turns red. The tab name shows the incident, and
+  `⚠ update` when the timer is red. Data: one `claude -p --model haiku`
+  call with read-only incident.io tools (`incident_show`,
+  `incident_update_list`, `action_list`) at most every 60 s while the
+  incident is open; the open-incident list (`identity_show`,
+  `incident_list`) at most every 5 min while nothing is chosen, and on `i`.
+  Cache: `~/.cache/zse/shift/inc/`.
+- **Keys:** `u` asks Claude to draft a status update (to the clipboard;
+  nothing is posted), `t` adds a line to the timeline (you type it; it gets
+  the UTC time), `o` opens the incident, `a` asks Claude (you type the
+  question), `i` chooses the incident, `r` refreshes (on a resolved
+  incident: drops it), `q` quits. Without a Claude pane, the prompt goes to
+  the clipboard.
+- **Claude** (left): its own conversation per incident, first prompt
+  `/shift:incident-lead <id>` (the `shift` plugin of the personal
+  marketplace). It drafts only: updates, next steps, timeline lines. It
+  waits while there is no incident; when the incident changes, the old
+  Claude is stopped and the new incident's conversation starts.
+- **Timeline** (middle right): `~/.local/state/zse/shift/inc-<id>.md`
+  (`<id>` without `INC-`). Claude and `t` append to it.
+- **Shell** (bottom right): no AWS credentials; it prints the read profile
+  hint. Run `assume PROFILE` by hand; for Claude, `zse aws <session>
+  PROFILE` and `/mcp` reconnect.
+- **Resolve:** when incident.io says resolved, `zse-inc` stops its calls
+  and asks you to ask Claude for the post-mortem input: the skill writes
+  `inc-<id>-postmortem.md` next to the timeline (facts, times, actions, no
+  blame). `r` then drops the incident from the tab.
 
 **`zse-release`** (`home/modules/zse-release.sh` and `.jq`), from `gh` only:
 every 60 s on weekdays from the canary's hour to the cut-off, else every
@@ -392,6 +437,7 @@ the missing values.
 |---|---|---|
 | `ZSE_REQ_SCHEDULE`, `ZSE_RM_SCHEDULE` | empty | incident.io schedule IDs: support, Release Manager |
 | `ZSE_SHIFT_REPO` | empty (`$HOME`) | where the shift session starts |
+| `ZSE_INC_UPDATE_MIN` | `default=60` | incident status update interval in minutes per severity (`sev1=30 sev2=60 sev3=120 default=120`; key: the severity name in lower case without spaces) |
 | `ZSE_REL_WS_REPO`, `ZSE_REL_CP_REPO` | empty (required) | the released repo; the services repo (scheduler, E2E PR, fleet rollout) |
 | `ZSE_REL_INFRA_REPO`, `ZSE_REL_PIPE_REPO` | empty (off) | the infra repo; the repo with the pipeline pages data |
 | `ZSE_REL_PAGES_URL`, `ZSE_REL_NOTION_DB` | empty | fallback links of `o` and `n` |
@@ -408,8 +454,11 @@ Tests: `bash home/modules/zse_release_test.sh` (gh, zellij, open and
 zse-shift-cover are stubs; nothing is dispatched; a test work file and
 test tips), `bash
 home/modules/zse_shift_cover_test.sh` (claude is a stub; time parsing with
-`TZ=Europe/Paris`) and `zsh home/modules/zse_test.zsh` (the roles parsing,
-`zse shift cover`).
+`TZ=Europe/Paris`), `bash home/modules/zse_inc_test.sh` (claude, osascript,
+zellij and open are stubs; a fake clock; the timer colours, the
+notification, the timeline, the choice and the 60 s cache) and `zsh
+home/modules/zse_test.zsh` (the roles parsing, `zse shift cover`, `zse
+shift incident`).
 
 ## CLI — `zse`
 
@@ -882,8 +931,8 @@ the release repos, workflows and windows of the shift layout.
 zse sources them from an untracked work file, `~/.config/zse/work.zsh`
 (`ZSE_WORK_CONFIG` changes the path), after its own defaults. The review
 status pane (`zse-ci`) reads the bot and name values from the same file,
-the shift panes (`zse-release`, `zse-shift-cover`) their `ZSE_REL_*` and
-schedule values. Shift tips and log signatures are files in
+the shift panes (`zse-release`, `zse-shift-cover`, `zse-inc`) their
+`ZSE_REL_*`, schedule and `ZSE_INC_UPDATE_MIN` values. Shift tips and log signatures are files in
 `~/.config/zse/tips` (see *shift*).
 [`home/modules/zse-work.example.zsh`](../../home/modules/zse-work.example.zsh)
 lists every value with neutral examples; copy it and fill in yours.

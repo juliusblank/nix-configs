@@ -2,7 +2,7 @@
 # tracked; ZSE_WORK_CONFIG changes the path) and put in your own values.
 # zse sources the file after its defaults, so every line here wins; the
 # review status pane (zse-ci) reads the four scalars at the top, the shift
-# panes (zse-release, zse-shift-cover) the values at the end.
+# panes (zse-release, zse-shift-cover, zse-inc) the values at the end.
 # See "Work settings" in zse.zsh and docs/usage/zellij.md.
 
 # Drop this prefix / suffix from repo names and logins:
@@ -100,3 +100,9 @@ ZSE_REL_FREEZE_FROM=2026-12-20 ZSE_REL_FREEZE_TO=2027-01-05
 # Tips and log signatures are files, not values: ~/.config/zse/tips/release/
 # (<class>.md, signatures.tsv; ZSE_TIPS_ROOT changes the path). The repo's
 # home/modules/zse-tips/release/ has an example of each.
+
+# The incident tab (zse-inc): the status update interval in minutes per
+# severity. The key is the severity name in lower case without spaces;
+# `default` for the others (default: default=60). The update timer turns
+# orange at 80 % and red at 100 % (with one macOS notification).
+ZSE_INC_UPDATE_MIN='sev1=30 sev2=60 sev3=120 default=120'

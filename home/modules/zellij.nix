@@ -1130,11 +1130,27 @@ let
     (Haiku) with only the cover-request tools. `list` writes
     `~/.cache/zse/shift/covers.json`; the other subcommands print the exact
     action and ask y/N first. Used by zse-release, `zse shift cover` and
-    (PR 2) zse-sh. Logic in ./zse-shift-cover.sh.
+    (step 3) zse-sh. Logic in ./zse-shift-cover.sh.
   */
   zseShiftCover = pkgs.writeShellScriptBin "zse-shift-cover" ''
     export ZSE_SOURCE=${zseSource} JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout
     exec ${pkgs.bash}/bin/bash ${./zse-shift-cover.sh} "$@"
+  '';
+
+  /**
+    `zse-inc [choose [ID|none|auto] | claude | timeline | shell]` — the
+    `incident` tab of the `shift` layout (roadmap #55, step 2): the status
+    pane (severity, status, roles, alerts, open actions, the update timer;
+    one cached Haiku call with read-only incident.io tools every 60 s while
+    the incident is open), the incident's own Claude conversation
+    (`ZSE_CONV_KEY=inc-<id>`, first prompt `/shift:incident-lead <id>`), the
+    timeline file and a shell with the AWS read profile hint. `zse shift
+    incident` calls `choose`. Logic in ./zse-inc.sh.
+  */
+  zseInc = pkgs.writeShellScriptBin "zse-inc" ''
+    export JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout \
+      ZSE_CLAUDE="${zseEnv}/bin/zse-env ${zseClaude}/bin/zse-claude"
+    exec ${pkgs.bash}/bin/bash ${./zse-inc.sh} "$@"
   '';
 
   /**
@@ -1179,7 +1195,7 @@ let
 
   /**
     `zse-sh` — placeholder for the support pane of the `shift` layout until
-    roadmap #55 PR 2 replaces it with ./zse-sh.sh. Shows the dimmed
+    roadmap #55 step 3 replaces it with ./zse-sh.sh. Shows the dimmed
     `not your shift` line when roles.json says that you are not SH.
   */
   zseSh = pkgs.writeShellScriptBin "zse-sh" ''
@@ -1188,7 +1204,7 @@ let
           printf '[2;90mnot your shift — SH: %s[0m
     ' "$(${pkgs.jq}/bin/jq -r '.sh_names | join(", ")' "$roles")"
         fi
-        echo "zse-sh: coming in PR 2"
+        echo "zse-sh: coming in step 3"
         while read -rsn1 key && [[ $key != q ]]; do :; done
   '';
 
@@ -1249,7 +1265,8 @@ in
   #              the daily-tasks repo: fzf over open tasks, tick in place).
   #   shift    — one session per ISO week (`shift-2026w49`), tabs release
   #              (claude · zse-release · tips · shell), support (claude ·
-  #              zse-sh · tips · shell) and handover (claude · notes shell).
+  #              zse-sh · tips · shell), incident (claude per incident ·
+  #              zse-inc · timeline · shell) and handover (claude · notes shell).
   #   explore  — private explorations (docs/SPEC.md → Explorations). Session
   #              name `exp-<slug>`; worktree `.claude/worktrees/<slug>` on
   #              branch `explore/<slug>`. claude (`/explore status <slug>` on
@@ -1295,6 +1312,7 @@ in
       zseAgents
       zseRelease
       zseShiftCover
+      zseInc
       zseTips
       zseSh
       zseShiftNotes
@@ -1397,8 +1415,8 @@ in
       '';
 
       # Shift (roadmap #55): one session per week, tabs release, support,
-      # handover. Each tab: Claude left (45 %), the list, its tips and a
-      # shell right.
+      # incident, handover. Each tab: Claude left (45 %), the list, its tips
+      # (incident: the timeline) and a shell right.
       ".config/zellij/layouts/shift.kdl".text = ''
         layout {
             default_tab_template {
@@ -1432,6 +1450,27 @@ in
                             args "support"
                         }
                         pane name="shell"
+                    }
+                }
+            }
+            tab name="incident" {
+                pane split_direction="vertical" {
+                    pane name="claude" size="45%" {
+                        command "sh"
+                        args "-c" "export ZSE_USE_CASE=shift; exec ${zseInc}/bin/zse-inc claude"
+                    }
+                    pane split_direction="horizontal" {
+                        pane name="incident" size="45%" {
+                            command "${zseInc}/bin/zse-inc"
+                        }
+                        pane name="timeline" size="30%" {
+                            command "${zseInc}/bin/zse-inc"
+                            args "timeline"
+                        }
+                        pane name="shell" {
+                            command "${zseInc}/bin/zse-inc"
+                            args "shell"
+                        }
                     }
                 }
             }
