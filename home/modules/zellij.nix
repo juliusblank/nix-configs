@@ -1115,8 +1115,8 @@ let
   # The shift Claude panes: release (the session's main conversation),
   # support and handover (own conversations, ZSE_CONV_KEY). The brief
   # commands of the `shift` plugin run on the first start only; the
-  # handover command (/shift:shift-handover) is typed by hand at the end of
-  # the shift.
+  # handover command (/shift:shift-handover) runs from the zse-handover pane
+  # (`g` headless, `a` in this pane) or by hand at the end of the shift.
   shiftClaudePane = mkClaudePaneWith {
     useCase = "shift";
     attrs = ''size="45%"'';
@@ -1129,8 +1129,21 @@ let
   shiftHandoverClaudePane = mkClaudePaneWith {
     useCase = "shift";
     env = "ZSE_CONV_KEY=handover";
-    attrs = ''size="55%"'';
+    attrs = ''size="45%"'';
   } "--own";
+
+  /**
+    `zse-handover` — the handover pane of the `shift` layout: the week's
+    facts from the other panes' files (incident timelines, release runs and
+    problems, cover requests, SH requests, notes) and the handover draft
+    (`g`: `claude -p` with `/shift:shift-handover --print`, read-only
+    tools), `c` copy, `s` Slack draft after y/N (never a send). Dimmed with
+    `g` / `s` locked when you have neither role. Logic in ./zse-handover.sh.
+  */
+  zseHandover = pkgs.writeShellScriptBin "zse-handover" ''
+    export JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout
+    exec ${pkgs.bash}/bin/bash ${./zse-handover.sh} "$@"
+  '';
 
   /**
     `zse-release` — the release pane of the `shift` layout: release clock,
@@ -1294,7 +1307,7 @@ let
     dir="''${XDG_STATE_HOME:-$HOME/.local/state}/zse/shift"
     mkdir -p "$dir"
     [[ -e $dir/$name.md ]] || printf '# Shift notes %s\n\n' "$name" >"$dir/$name.md"
-    printf 'notes: %s\nClaude (left) adds to it when you ask; /shift:shift-handover drafts the handover post.\n' "$dir/$name.md"
+    printf 'notes: %s\nClaude (left) adds to it when you ask; g in the pane above drafts the handover post.\n' "$dir/$name.md"
     exec zsh
   '';
 
@@ -1386,7 +1399,8 @@ in
   #   shift    — one session per ISO week (`shift-2026w49`), tabs release
   #              (claude · zse-release · tips · shell), support (claude ·
   #              zse-sh · tips · shell), incident (claude per incident ·
-  #              zse-inc · timeline · shell) and handover (claude · notes shell).
+  #              zse-inc · timeline · shell) and handover (claude ·
+  #              zse-handover · notes shell).
   #   oncall   — one session per ISO week (`oncall-2026w49`) in $HOME, tabs
   #              radar (claude · zse-radar · shell) and incident (the shift
   #              layout's incident tab; the choice is shared).
@@ -1442,6 +1456,7 @@ in
       zseTips
       zseSh
       zseShiftNotes
+      zseHandover
       zseEnv
       zseMeta
       zseShell
@@ -1605,8 +1620,13 @@ in
             tab name="handover" {
                 pane split_direction="vertical" {
                     ${shiftHandoverClaudePane}
-                    pane name="notes" {
-                        command "${zseShiftNotes}/bin/zse-shift-notes"
+                    pane split_direction="horizontal" {
+                        pane name="handover" size="65%" {
+                            command "${zseHandover}/bin/zse-handover"
+                        }
+                        pane name="notes" {
+                            command "${zseShiftNotes}/bin/zse-shift-notes"
+                        }
                     }
                 }
             }
