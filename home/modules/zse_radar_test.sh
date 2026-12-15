@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Unit checks for zse-radar.sh (no network, no Zellij: claude is a stub that
 # records its arguments; nothing reaches incident.io).
-# Run: bash home/modules/zse_radar_test.sh   (bash 4.2 or later)
+# zse-notify is a stub too. Run: bash home/modules/zse_radar_test.sh
+# (bash 4.2 or later)
 
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,10 +35,12 @@ claude() {
   printf '%s\n' "$*" >>"$CLAUDE_LOG"
   printf '%s\n' "$OUT"
 }
+# zse-notify is a stub: one line per call, its arguments joined with `|`.
 NOTE_LOG=$tmp/notify.log
-osascript() { printf '%s\n' "$*" >>"$NOTE_LOG"; }
-alerter() { printf 'alerter %s\n' "$*" >>"$NOTE_LOG"; }
-command() { [[ $1 == -v && $2 == alerter ]] && return 1; builtin command "$@"; }
+zse_notify_stub() { local IFS='|'; printf '%s\n' "$*" >>"$NOTE_LOG"; }
+ZSE_NOTIFY=zse_notify_stub
+osascript() { echo "osascript must not run in tests" >&2; exit 2; }
+alerter() { echo "alerter must not run in tests" >&2; exit 2; }
 ZELLIJ_LOG=$tmp/zellij.log
 zellij() { printf '%s\n' "$*" >>"$ZELLIJ_LOG"; return 1; }
 open() { printf 'open %s\n' "$*" >>"$tmp/open.log"; }
@@ -144,9 +147,9 @@ check "render page blink" "$(render | grep 'API down · High' | grep -c $'\e\\[1
 check "render acked dim"  "$(render | grep 'Disk full' | grep -c $'\e\\[2m')" 1
 
 # ----- Alerts: once per page, sev1/2 incidents -----
-check "page alerted"      "$(grep -c 'API down · High · INC-12 · waiting' "$NOTE_LOG")" 2
-check "page sound"        "$(grep -c 'sound name' "$NOTE_LOG")" 1
-check "page persistent"   "$(grep -c 'display alert' "$NOTE_LOG")" 1
+check "page alerted"      "$(grep -c 'API down · High · INC-12 · waiting' "$NOTE_LOG")" 1
+check "page notify args"  "$(grep 'API down · High' "$NOTE_LOG")" "--sticky|--sound|--session|oncall-test|--title|zse on-call|--message|⚑ API down · High · INC-12 · waiting"
+check "incident banner"   "$(grep 'INC-12 sev1' "$NOTE_LOG" | cut -d'|' -f1-4)" "--session|oncall-test|--title|zse on-call: incident"
 check "acked no alert"    "$(grep -c 'Disk full' "$NOTE_LOG")" 0
 check "sev1 alerted"      "$(grep -c 'INC-12 sev1' "$NOTE_LOG")" 1
 check "sev2 alerted"      "$(grep -c 'INC-13 sev2' "$NOTE_LOG")" 1

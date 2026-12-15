@@ -244,6 +244,7 @@ just backup-check        # verify backup integrity (10 % sample)
 │   ├── ghostty.nix        # Ghostty terminal config (imported by darwin.nix)
 │   └── modules/
 │       ├── aerospace.nix  # AeroSpace tiling WM
+│       ├── alerter.nix    # alerter: persistent macOS notifications, upstream release binary (concinnity)
 │       ├── archidekt-mcp.nix  # Archidekt MCP server (command-tower-mcp) for Claude Desktop, login from 1Password (serenity)
 │       ├── aws.nix        # declarative ~/.aws/config (serenity)
 │       ├── aws-mcp.nix    # AWS MCP Server via mcp-proxy-for-aws, read profiles only (concinnity)
@@ -264,6 +265,8 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse_inc_test.sh  # unit checks for zse-inc (bash home/modules/zse_inc_test.sh)
 │       ├── zse-radar.sh   # oncall layout: radar tab (pages, incidents, firing alerts; zse -l oncall)
 │       ├── zse_radar_test.sh  # unit checks for zse-radar (bash home/modules/zse_radar_test.sh)
+│       ├── zse-notify.sh  # zse notifications: alerter in the background, click → zse switch; osascript fallback
+│       ├── zse_notify_test.sh  # unit checks for zse-notify (bash home/modules/zse_notify_test.sh)
 │       ├── zse-statusline.sh  # Claude Code status line: the session's AWS profile
 │       ├── zse_statusline_test.sh  # unit checks for zse-statusline.sh
 │       ├── zse-tips/      # shift layout: example tip and log signatures (yours: ~/.config/zse/tips)

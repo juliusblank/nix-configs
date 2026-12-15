@@ -1,8 +1,8 @@
 # zse-radar — the radar tab of the `oncall` layout (roadmap #80, step 1).
 #
 # Plain bash, run by the `zse-radar` wrapper in zellij.nix, which sets JQ,
-# TIMEOUT, ZSE_INC_SH (zse-inc.sh: its helpers are reused here) and
-# ZSE_SOURCE (zse, for the roles lookup).
+# TIMEOUT, ZSE_INC_SH (zse-inc.sh: its helpers are reused here), ZSE_SOURCE
+# (zse, for the roles lookup) and ZSE_NOTIFY (zse-notify).
 #
 # One list in three blocks, each sorted by urgency, then by age (oldest
 # first):
@@ -23,9 +23,11 @@
 # its age in red. Nothing here writes to incident.io: acknowledging stays
 # in the incident.io app.
 #
-# Alerts (at most once per item, <oncall cache>/notified): a new page gives
-# a macOS alert that stays until clicked, with a sound; a new incident of
-# the two highest severities a banner. Pages and incidents always alert.
+# Alerts (at most once per item, <oncall cache>/notified), through
+# zse-notify (ZSE_NOTIFY): a new page gives a macOS alert that stays until
+# clicked, with a sound; a new incident of the two highest severities a
+# banner. A click switches to this session. Pages and incidents always
+# alert.
 #
 # Keys: j/k (or arrows) move, o open, L make the incident on the cursor the
 # incident tab's incident and switch to that tab, a ask Claude about the
@@ -193,16 +195,12 @@ class_color() {
 
 # ----- Alerts -----
 
-# alert_page TEXT — a macOS alert that stays until clicked, with a sound:
-# `alerter` when it is installed (roadmap #79), else a banner with a sound
-# and an osascript alert dialog.
-alert_page() {
-  if command -v alerter >/dev/null 2>&1; then
-    (alerter -title "zse on-call" -message "$1" -sound default -timeout 0 >/dev/null 2>&1 &)
-    return 0
-  fi
-  osascript -e "display notification \"$1\" with title \"zse on-call\" sound name \"Sosumi\"" >/dev/null 2>&1
-  (osascript -e "display alert \"zse on-call\" message \"$1\" as critical" >/dev/null 2>&1 &)
+# notify [--sticky] [--sound] TITLE TEXT — zse-notify (it returns at once);
+# a click switches to this session.
+notify() {
+  local -a opts=()
+  while [[ $1 == --* ]]; do opts+=("$1"); shift; done
+  "${ZSE_NOTIFY:-zse-notify}" ${opts[@]+"${opts[@]}"} --session "$session" --title "$1" --message "$2" >/dev/null 2>&1
   return 0
 }
 
@@ -215,11 +213,10 @@ notify_rows() {
     [[ -n $key ]] || continue
     grep -qxF -- "$key" "$f" && continue
     printf '%s\n' "$key" >>"$f"
-    text=${text//\"/\'}
     if [[ $blk == pages ]]; then
-      alert_page "${text:0:120}"
+      notify --sticky --sound "zse on-call" "${text:0:120}"
     else
-      osascript -e "display notification \"${text:0:120}\" with title \"zse on-call: incident\"" >/dev/null 2>&1
+      notify "zse on-call: incident" "${text:0:120}"
     fi
   done
   return 0

@@ -502,11 +502,11 @@ age (oldest first):
   `~/.cache/zse/oncall/radar.json`. A failed call keeps the old data, and
   the status line shows its age in red (`refresh failed`). Nothing writes
   to incident.io: acknowledge in the incident.io app.
-- **Alerts** (at most once per item, `~/.cache/zse/oncall/notified`): a new
-  page gives a banner with a sound and an alert dialog that stays until
-  clicked (`alerter` instead when it is installed, roadmap #79); a new
-  incident of the two highest severities a banner. Pages and incidents
-  always alert.
+- **Alerts** (at most once per item, `~/.cache/zse/oncall/notified`),
+  through [`zse-notify`](#notifications--zse-notify): a new page gives an
+  alert with a sound that stays until clicked; a new incident of the two
+  highest severities a banner. A click switches to the on-call session.
+  Pages and incidents always alert.
 - **Tab name:** `radar ⚑ page 3m` (an open page and its wait), `radar 🔥
   INC-12` (an incident you are in, else one of the two highest
   severities), `radar ◆ 2 cooking`, or `radar`.
@@ -527,11 +527,49 @@ and request alerts while on call (step 3).
 | `ZSE_ONCALL_SCHEDULE` | empty (on call unknown) | incident.io on-call schedule ID |
 | `ZSE_ONCALL_TEAMS` | empty (all teams) | incident.io team IDs (space separated) for the incidents block |
 
-Tests: `bash home/modules/zse_radar_test.sh` (claude, osascript, zellij
+Tests: `bash home/modules/zse_radar_test.sh` (claude, zse-notify, zellij
 and open are stubs; a fake clock; a test work file; block order and
 colours, grouping, the cache interval on and off call, a failed call, one
 alert per page, the tab name, `L`) and `zsh home/modules/zse_test.zsh`
 (the on-call roles parsing).
+
+## Notifications — `zse-notify`
+
+All zse notifications go through one helper (roadmap #79, #80):
+
+```
+zse-notify [--sticky] [--sound] [--session NAME] --title TITLE --message MSG
+```
+
+- `--sticky`: an alert that stays until you click it. Without it: a banner
+  that goes away after `ZSE_NOTIFY_BANNER_S` seconds (10).
+- `--sound`: the default notification sound.
+- `--session NAME`: a click on the notification runs `zse switch NAME` (in
+  the Zellij session of the caller).
+- The notification and the wait for the click run in the background:
+  `zse-notify` returns at once.
+- It uses `alerter` (concinnity only: `home/modules/alerter.nix`, the
+  upstream release binary). A sticky alert closes after
+  `ZSE_NOTIFY_STICKY_S` seconds (3600), because alerter 26.5 leaks memory
+  while it waits.
+- Without alerter, or when alerter fails: an `osascript` banner (no click
+  action) and a line in the zse log (`zse log`).
+
+**First alert (after the deploy):** alerter posts as **Terminal**. macOS
+asks once whether Terminal may send notifications: click **Allow**. If you
+missed the prompt: System Settings → Notifications → Terminal → turn on
+*Allow notifications*. For alerts that stay on screen, set the style of
+Terminal to **Persistent** (on older macOS: *Alerts*); with *Temporary*
+(*Banners*) a sticky alert goes to Notification Center after a few
+seconds. Test it with
+`zse-notify --sticky --sound --title test --message hello`.
+
+**Update alerter:** bump `version` and `hash` in `home/modules/alerter.nix`.
+An `upstream-watch` issue reminds you every 30 days to check the releases
+([upstream-watch.md](upstream-watch.md)).
+
+Tests: `bash home/modules/zse_notify_test.sh` (alerter, osascript and zse
+are stubs; a temp HOME and state dir; no real notification).
 
 ## CLI — `zse`
 
