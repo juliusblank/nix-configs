@@ -262,6 +262,8 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse_shift_cover_test.sh  # unit checks for zse-shift-cover (bash home/modules/zse_shift_cover_test.sh)
 │       ├── zse-inc.sh     # shift layout: incident tab (status, update timer, timeline; zse shift incident)
 │       ├── zse_inc_test.sh  # unit checks for zse-inc (bash home/modules/zse_inc_test.sh)
+│       ├── zse-radar.sh   # oncall layout: radar tab (pages, incidents, firing alerts; zse -l oncall)
+│       ├── zse_radar_test.sh  # unit checks for zse-radar (bash home/modules/zse_radar_test.sh)
 │       ├── zse-statusline.sh  # Claude Code status line: the session's AWS profile
 │       ├── zse_statusline_test.sh  # unit checks for zse-statusline.sh
 │       ├── zse-tips/      # shift layout: example tip and log signatures (yours: ~/.config/zse/tips)

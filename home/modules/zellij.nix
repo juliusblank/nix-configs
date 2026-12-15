@@ -254,6 +254,7 @@ let
     explore = "purple";
     code = "blue";
     shift = "red";
+    oncall = "red";
   };
 
   /**
@@ -1154,6 +1155,29 @@ let
   '';
 
   /**
+    `zse-radar` — the `radar` tab of the `oncall` layout (roadmap #80,
+    step 1): pages to you, open incidents and firing alerts in one list,
+    from one cached Haiku call with read-only incident.io tools (every 60 s
+    on call, 5 min otherwise). Reuses the helpers of ./zse-inc.sh. Logic in
+    ./zse-radar.sh.
+  */
+  zseRadar = pkgs.writeShellScriptBin "zse-radar" ''
+    export JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout \
+      ZSE_INC_SH=${./zse-inc.sh} ZSE_SOURCE=${zseSource}
+    exec ${pkgs.bash}/bin/bash ${./zse-radar.sh} "$@"
+  '';
+
+  # The on-call Claude pane (roadmap #80): the session's conversation; its
+  # first prompt (first start only) is a one-screen brief of the radar data.
+  oncallClaudePane =
+    mkClaudePaneWith
+      {
+        useCase = "oncall";
+        attrs = ''size="40%"'';
+      }
+      ''--own --first-prompt \"Read only: change nothing in incident.io or Slack and post nothing. Give me a one-screen on-call brief from the radar data in ~/.cache/zse/oncall/radar.json (written by the zse-radar pane on the right, about a minute after the start): pages to me, incidents I am in, other open incidents by severity, firing alerts without an incident. End with what needs me now.\"'';
+
+  /**
     `zse-tips TAB` — the tips pane under a shift list. Shows
     `<TAB>/<class>.md` (rendered by `bat`) for the problem that the list
     pane wrote to `~/.cache/zse/shift/<session>.<TAB>.tip` (class TAB text):
@@ -1267,6 +1291,9 @@ in
   #              (claude · zse-release · tips · shell), support (claude ·
   #              zse-sh · tips · shell), incident (claude per incident ·
   #              zse-inc · timeline · shell) and handover (claude · notes shell).
+  #   oncall   — one session per ISO week (`oncall-2026w49`) in $HOME, tabs
+  #              radar (claude · zse-radar · shell) and incident (the shift
+  #              layout's incident tab; the choice is shared).
   #   explore  — private explorations (docs/SPEC.md → Explorations). Session
   #              name `exp-<slug>`; worktree `.claude/worktrees/<slug>` on
   #              branch `explore/<slug>`. claude (`/explore status <slug>` on
@@ -1313,6 +1340,7 @@ in
       zseRelease
       zseShiftCover
       zseInc
+      zseRadar
       zseTips
       zseSh
       zseShiftNotes
@@ -1479,6 +1507,50 @@ in
                     ${shiftHandoverClaudePane}
                     pane name="notes" {
                         command "${zseShiftNotes}/bin/zse-shift-notes"
+                    }
+                }
+            }
+        }
+      '';
+
+      # On call (roadmap #80): one session per week, tabs radar and
+      # incident. radar: Claude left (40 %), zse-radar (70 %) and a shell
+      # right. incident: the shift layout's incident tab (zse-inc).
+      ".config/zellij/layouts/oncall.kdl".text = ''
+        layout {
+            default_tab_template {
+                children
+                ${barPane}
+            }
+            tab name="radar" focus=true {
+                pane split_direction="vertical" {
+                    ${oncallClaudePane}
+                    pane split_direction="horizontal" {
+                        pane name="radar" size="70%" {
+                            command "${zseRadar}/bin/zse-radar"
+                        }
+                        pane name="shell"
+                    }
+                }
+            }
+            tab name="incident" {
+                pane split_direction="vertical" {
+                    pane name="claude" size="45%" {
+                        command "sh"
+                        args "-c" "export ZSE_USE_CASE=oncall; exec ${zseInc}/bin/zse-inc claude"
+                    }
+                    pane split_direction="horizontal" {
+                        pane name="incident" size="45%" {
+                            command "${zseInc}/bin/zse-inc"
+                        }
+                        pane name="timeline" size="30%" {
+                            command "${zseInc}/bin/zse-inc"
+                            args "timeline"
+                        }
+                        pane name="shell" {
+                            command "${zseInc}/bin/zse-inc"
+                            args "shell"
+                        }
                     }
                 }
             }

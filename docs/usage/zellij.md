@@ -16,6 +16,7 @@ Session names follow `<type>-<repo>-<id>-<hint>` (ASCII, at most 40 chars):
 | project | `proj-<slug>` | — (repo root) | — |
 | explore | `exp-<slug>` | `.claude/worktrees/<slug>` | `explore/<slug>` |
 | shift | `shift-<ISO year>w<ISO week>` | — (`$ZSE_SHIFT_REPO`) | — |
+| oncall | `oncall-<ISO year>w<ISO week>` | — (`$HOME`) | — |
 | code, daily | `<dir name>` | — | — |
 
 `<repo>` is a short name: a map in `home/modules/zellij.nix` (`zseRepoShort`,
@@ -46,6 +47,7 @@ gives them the new names.
 | **daily** | `daily.kdl` | claude · tasks (40 %) · compact bar | `zse-claude --own`; tasks pane runs `scripts/tasks-pane` |
 | **explore** | `explore.kdl` | claude · (shell · exploration) · compact bar (no tig) | `zse-claude --own --first-prompt "/explore status <slug>" --worktree <slug>` |
 | **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), incident (claude · (zse-inc · timeline · shell)), handover (claude · notes shell) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; incident: `ZSE_CONV_KEY=inc-<id>` and `/shift:incident-lead <id>`; handover: `ZSE_CONV_KEY=handover` |
+| **oncall** | `oncall.kdl` | tabs: radar (claude 40 % · (zse-radar 70 % · shell)), incident (as in shift) | radar: `zse-claude --own --first-prompt "<read-only radar brief>"`; incident: as in shift |
 
 Every interactive claude pane runs `zse-claude` (installed by the
 module), which adds `--remote-control "$ZELLIJ_SESSION_NAME"` (the session
@@ -289,9 +291,10 @@ both incident.io schedule IDs from the work file, and writes
 `~/.cache/zse/shift/roles.json`:
 `{sh, rm, rm_name, sh_names, until}`. `sh` / `rm` are `null` when a schedule
 has no current shift; unknown counts as yours. The lookup runs when the
-session starts and from the release pane, at most once an hour. Without
-both IDs there is no lookup (both roles count as yours), and
-`zse-shift-cover request` / `list` print one line that says so.
+session starts and from the release pane, at most once an hour. It reads
+the schedules that are set (also the on-call schedule, see *oncall*);
+without any ID there is no lookup (all roles count as yours). Without both
+shift IDs, `zse-shift-cover request` / `list` print one line that says so.
 
 **Tabs.**
 
@@ -459,6 +462,76 @@ zellij and open are stubs; a fake clock; the timer colours, the
 notification, the timeline, the choice and the 60 s cache) and `zsh
 home/modules/zse_test.zsh` (the roles parsing, `zse shift cover`, `zse
 shift incident`).
+
+### oncall
+
+For the on-call week (`docs/SPEC.md` → *zse: on-call layout*, roadmap #80;
+step 1: the radar with pages, incidents and firing alerts). `zse -l oncall`
+starts or switches to the session of the current ISO week,
+`oncall-2026w49`, in `$HOME`. The picker shows it in the *shifts* group
+with the radar icon, and with the red bar while you are on call.
+
+**On call.** The roles lookup of *shift* also reads the on-call schedule
+(`ZSE_ONCALL_SCHEDULE`) and writes `oncall` (`true`, `false`, `null` =
+unknown) and `oncall_until` (the end of your current on-call shift) to
+`~/.cache/zse/shift/roles.json`. It runs when the session starts and from
+the radar, at most once an hour. Not on call: the radar still works, it
+refreshes every 5 min instead of 60 s, and the tab name says `radar (not on
+call)`.
+
+**Tabs.**
+
+| Tab | Left | Right |
+|---|---|---|
+| `radar` | Claude, the session's own conversation (40 %); on the first start a read-only one-screen brief of the radar data | `zse-radar` (70 %) · shell |
+| `incident` | the incident tab of *shift* (`zse-inc`, timeline, `/shift:incident-lead`); the choice (`~/.cache/zse/shift/incident.choice`) is shared with the shift session | |
+
+**`zse-radar`** (`home/modules/zse-radar.sh`; it reuses the helpers of
+`zse-inc.sh`). One list in three blocks, each sorted by urgency, then by
+age (oldest first):
+
+| Block | Content |
+|---|---|
+| PAGES | escalations to you of the last 12 h: not acknowledged first (bold red, blinking, with the wait time), acknowledged ones dimmed |
+| INCIDENTS | open incidents (`ZSE_ONCALL_TEAMS`: only these teams) by severity (highest red, next orange, next yellow), with lead and age; an incident you are in (any role) first, bold red, with your role |
+| FIRING | firing alerts grouped by source and title (`×n`), with priority and start; without an incident: `◆ … cooking` (amber); with one: grey `→ INC-…` |
+
+- **Data:** one `claude -p --model haiku` call with only `identity_show`,
+  `escalation_list`, `incident_list` and `alert_list`, every 60 s on call
+  (or unknown), every 5 min otherwise, cached in
+  `~/.cache/zse/oncall/radar.json`. A failed call keeps the old data, and
+  the status line shows its age in red (`refresh failed`). Nothing writes
+  to incident.io: acknowledge in the incident.io app.
+- **Alerts** (at most once per item, `~/.cache/zse/oncall/notified`): a new
+  page gives a banner with a sound and an alert dialog that stays until
+  clicked (`alerter` instead when it is installed, roadmap #79); a new
+  incident of the two highest severities a banner. Pages and incidents
+  always alert.
+- **Tab name:** `radar ⚑ page 3m` (an open page and its wait), `radar 🔥
+  INC-12` (an incident you are in, else one of the two highest
+  severities), `radar ◆ 2 cooking`, or `radar`.
+- **Keys:** `j`/`k` (or arrows) move, `o` opens the row, `L` makes the
+  incident of the row (an incident, or a page's incident) the incident
+  tab's incident and switches to that tab, `a` asks the radar's Claude
+  about the row (no pane: the prompt goes to the clipboard), `r` refreshes,
+  `q` quits.
+
+Later steps: the change feed with the "changed just before" mark and the
+health line (step 2); the automatic incident choice and muting of review
+and request alerts while on call (step 3).
+
+**Work values of the on-call layout:**
+
+| Variable | Default | What |
+|---|---|---|
+| `ZSE_ONCALL_SCHEDULE` | empty (on call unknown) | incident.io on-call schedule ID |
+| `ZSE_ONCALL_TEAMS` | empty (all teams) | incident.io team IDs (space separated) for the incidents block |
+
+Tests: `bash home/modules/zse_radar_test.sh` (claude, osascript, zellij
+and open are stubs; a fake clock; a test work file; block order and
+colours, grouping, the cache interval on and off call, a failed call, one
+alert per page, the tab name, `L`) and `zsh home/modules/zse_test.zsh`
+(the on-call roles parsing).
 
 ## CLI — `zse`
 
@@ -932,7 +1005,8 @@ zse sources them from an untracked work file, `~/.config/zse/work.zsh`
 (`ZSE_WORK_CONFIG` changes the path), after its own defaults. The review
 status pane (`zse-ci`) reads the bot and name values from the same file,
 the shift panes (`zse-release`, `zse-shift-cover`, `zse-inc`) their
-`ZSE_REL_*`, schedule and `ZSE_INC_UPDATE_MIN` values. Shift tips and log signatures are files in
+`ZSE_REL_*`, schedule and `ZSE_INC_UPDATE_MIN` values, the on-call radar
+(`zse-radar`) `ZSE_ONCALL_TEAMS`. Shift tips and log signatures are files in
 `~/.config/zse/tips` (see *shift*).
 [`home/modules/zse-work.example.zsh`](../../home/modules/zse-work.example.zsh)
 lists every value with neutral examples; copy it and fill in yours.
@@ -944,7 +1018,9 @@ Without the file, zse works with these limits:
 - bot PRs show the bot's login, not the person it is for;
 - repos get a colour from the pool and the short-name rule, no fixed entry.
 - the shift layout has no roles lookup and no cover requests (both roles
-  count as yours), and its release pane only says which values are missing.
+  count as yours), and its release pane only says which values are missing;
+- the on-call radar does not know whether you are on call (unknown counts
+  as on call).
 
 ## AWS handling
 
