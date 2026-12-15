@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 76 | 📋 Planned | CI roles: main and pull requests | The one OIDC role trusts every ref of the repo (`repo:<owner>/<repo>:*`) and can write IAM, so a workflow on any branch can change IAM. Split it in two: a main role for the apply and the cache push on `main`, and a PR role for `tofu plan` and the cache push on PRs, with no IAM write. Spec in *CI roles (roadmap #76)* below. |
 | 75 | ✅ Done | Claude Code status line with the AWS profile of the session (concinnity) | The status line under each Claude prompt shows the AWS profile of the zse session: from the registry (`aws_profile`), as the AWS MCP reads it, else `ZSE_AWS_PROFILES` (set in every pane at start; the status-line command gets the environment of the Claude process). Fields, for `acme-dev.core-admin-read`: name `acme-dev` and role `core-admin-read` (split at the first dot), the account ID (from the profile's `role_arn` in `~/.aws/config`), the region (the profile's `region`; shown only when it differs from the home region: `AWS_REGION`, else the `[default]` region, else the region of the profile's `source_profile`). The name and role sit in a coloured badge that shows the risk: teal for a read profile (role `ZSE_AWS_READ_SUFFIX`, `core-admin-read`), amber and bold for a write profile, red with `PROD` for an account whose name matches `ZSE_AWS_PROD_RE` (an ERE, set in the zse work file; the public repo names no account). The account ID and the region follow, dimmed. Example: `  acme-dev · core-admin-read ` `<account id>`. Several profiles: the one with the highest risk (prod write, prod read, write, read), then `+N`. `NO_COLOR` gives plain text. No profile: no AWS part. Read-only: no AWS call, no credentials; the values come from `~/.aws/config`, cached per profile in `~/.cache/zse/aws-profile/` and read again when the config file changes. Script `home/modules/zse-statusline.sh`, set as `statusLine` in the settings that `hosts/concinnity/home.nix` merges into `~/.claude/settings.json`; tests in `home/modules/zse_statusline_test.sh` with a fake `~/.aws/config` (no real account IDs in the public repo). See `docs/usage/zellij.md` (AWS handling). After `zse aws`, the line shows the new profile at its next refresh; the AWS MCP uses it only after `/mcp` reconnects. (2026-12-14: the time-left field is gone; it read the side-car that #63 removed, so it never showed.) |
 | 74 | 🚧 In progress | Claude Desktop with the Archidekt MCP server (serenity) | For Magic deck building in Claude Desktop: the `claude` cask, the community server `command-tower-mcp` (Archidekt decks: create, list, read, update; Scryfall card search) packaged with Nix from a pinned commit, Archidekt credentials from 1Password at start, and the entry merged into `claude_desktop_config.json` at activation. Implemented (`home/modules/archidekt-mcp.nix`, `docs/usage/archidekt-mcp.md`); open: 1Password item, deploy, `list_decks` test. Spec in *Archidekt MCP for Claude Desktop* below. |
 | 73 | ✅ Done | zse: requests view from the weekly picker-rule check (concinnity) | From the first weekly report (#61, 4 PRs reviewed by URL). (1) **Squad window:** a platform-team request (`team`) from an author in `ZSE_REQ_SQUAD` (default: the `ZSE_REQ_BOT_OWNERS` people) counts when it was updated in the last 30 days (`ZSE_REQ_SQUAD_DAYS`), not only 7; one infra PR waited 20 days with no activity. The team search reaches back 30 days (limit 200) and jq keeps older rows only for squad authors: 78 → 81 rows on 2026-12-11. (2) **`mine`:** a new source for the PR bot's PRs assigned to me (the work file sets `ZSE_REQ_QUERY[mine]`, for example `author:app/example-bot assignee:@me`, and adds `mine` to `ZSE_REQ_SOURCES`; updated in 7 days, drafts too, `draft ·` before the title), the robot icon in the GitHub colour, weight 4 (direct tier, like GitHub): 7 rows on 2026-12-11. (3) **Report:** `zse manual-report` names the window when a team request had no update inside it (`not updated for N days: older than the W-day window`), and a bot PR assigned to me as a `mine` miss. `ZSE_REQ_SQUAD` empty: the `ZSE_REQ_BOT_OWNERS` people, read when used (after the work file). No change for two PR-bot PRs for two people outside the squad: one-offs. |
@@ -610,6 +611,60 @@ applies without a question.
 - **S3 binary cache** for nix store paths (signed, used by serenity + CI; concinnity sets no substituters) — active; serenity configured with **`nix.settings`** substituters and trusted public key; CI pushes closures on every PR CI run (same-repo) and on every merge to main, so paths introduced by a PR are warm before the merge build
 
 
+### CI roles (roadmap #76)
+
+**Today.** One OIDC role, `nix-configs-github-actions`, with the trust condition
+`repo:<owner>/<repo>:*`. Any workflow run of this repo can assume it: `main`, every branch,
+every same-repo PR. Fork PRs cannot (GitHub gives them no OIDC token). The role has the state
+policies, bucket management for the cache, backup and state buckets, object access to the
+cache bucket, and IAM write on `*` (`CreateRole`, `PutRolePolicy`, `CreateUser`,
+`AttachUserPolicy`, … in `terraform/iam-ci.tf`). Three jobs use it:
+
+| Workflow | Event | Use |
+|---|---|---|
+| `infra.yml` `plan` | PR that changes `terraform/**` | `tofu plan`, posted as a PR comment |
+| `infra.yml` `apply` | push to `main` | `tofu apply` (automatic, no manual gate) |
+| `ci.yml` `check-flake` | same-repo PR, push to `main` | cache push (`nix copy` to S3) |
+
+So a workflow file edited on a branch can assume a role that writes IAM, before any review.
+
+**Target.** Two roles, each with the least access for its events:
+
+| Role | Trust (`token.actions.githubusercontent.com:sub`) | Policies |
+|---|---|---|
+| `nix-configs-github-actions` (main) | `repo:<owner>/<repo>:ref:refs/heads/main` | all policies of today (unchanged) |
+| `nix-configs-github-actions-pr` (new) | `repo:<owner>/<repo>:pull_request` | read only for `tofu plan`; object read/write on the cache bucket |
+
+- **PR role policies:**
+  - state: `s3:GetObject` on the state key, `s3:ListBucket` on the state bucket. No lock:
+    the PR plan runs with `-lock=false`, so it needs no DynamoDB write.
+  - refresh: `iam:Get*` and `iam:List*`; `s3:Get*` and `s3:List*` on the three buckets
+    (bucket level only, no objects of the backup or state bucket);
+    `dynamodb:Describe*` and `dynamodb:ListTagsOfResource` on the lock table.
+  - cache: `s3:GetObject`, `s3:PutObject`, `s3:ListBucket` on the cache bucket (as the
+    `nix-cache-access` policy today).
+- **Secrets:** `AWS_ROLE_ARN` stays the main role. A new Actions secret `AWS_PR_ROLE_ARN`
+  (from `terraform/oidc.tf`, as the first one) holds the PR role.
+- **Workflows:** `infra.yml` `plan` uses `AWS_PR_ROLE_ARN` and `tofu plan -lock=false`;
+  `apply` keeps `AWS_ROLE_ARN`. `ci.yml` picks the role by event:
+  `AWS_PR_ROLE_ARN` on `pull_request`, `AWS_ROLE_ARN` on push to `main`.
+- **Order of the rollout (one PR):** the PR's own plan runs with the old role and its wide
+  trust, so it still works. On merge, the apply runs on `main`, which the old and the new
+  trust both accept; it creates the PR role and its secret and narrows the main role. The
+  workflow change lands in the same merge, so the next PR already uses the PR role. Check
+  after the merge: one PR run (plan and cache push) and one `main` run (apply and cache push).
+- **If the apply fails half-way:** the main role keeps working on `main` in every state
+  (its trust only gets narrower), so a re-run of the apply on `main` finishes it.
+
+**Limits (stay after #76):**
+- A same-repo branch can still write to the cache bucket through the PR role. A bad path
+  in the cache needs a valid signature, and the signing key is not in AWS, so this risk is low.
+- Repository secrets (`OP_SERVICE_ACCOUNT_TOKEN`, and through it the GitHub PAT and the cache
+  signing key) are open to every same-repo workflow run, also on a branch. #76 does not change
+  that. Only the owner pushes branches to this repo, so both limits are accepted. A later
+  option: move the apply secrets into a GitHub environment that only `main` can use.
+- The apply on `main` stays automatic (roadmap #6).
+
 ### Nix cache activation
 
 Complete. The S3 cache bucket is public-read. The signing key pair was generated via
@@ -685,7 +740,9 @@ The `.op-env` file at the repo root documents all required secrets as `op://` re
 - On **serenity** only, `shell.nix` sets `AWS_CONFIG_FILE`, `AWS_PROFILE=personal-nix-configs-infra`,
   and `AWS_DEFAULT_REGION` for working in this repo; **concinnity** uses its manually
   managed `~/.aws/config` without those devShell defaults (`custom.aws` is not enabled there)
-- OIDC role for GitHub Actions (`nix-configs-github-actions`) is scoped to this repo only
+- OIDC role for GitHub Actions (`nix-configs-github-actions`): its trust accepts every ref of
+  this repo (`repo:<owner>/<repo>:*`), not only `main`; roadmap #76 splits it in two (see
+  *CI roles (roadmap #76)*)
 
 ### IAM Identity Center & multi-account setup (in progress)
 
