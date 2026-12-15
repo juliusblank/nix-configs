@@ -142,6 +142,10 @@
       # full names, and Homebrew 6+ refuses casks from untrusted non-official taps.
       "nikitabobko/tap/aerospace"
       "claude" # Claude Desktop; MCP servers: custom.archidektMcp in home.nix
+      # Window switcher: one thumbnail per window; takes over Cmd-Tab (set in
+      # its preferences). A cask keeps a fixed /Applications path, so the
+      # Accessibility and Screen Recording permissions survive updates.
+      "alt-tab"
       "ghostty"
       "orbstack"
       "telegram"

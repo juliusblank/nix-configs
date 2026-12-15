@@ -109,6 +109,10 @@
       # Default browser that routes links (home/modules/finicky.nix, #59). macOS
       # asks once to make it the default: a manual step.
       "finicky"
+      # Window switcher: one thumbnail per window; takes over Cmd-Tab (set in
+      # its preferences). A cask keeps a fixed /Applications path, so the
+      # Accessibility and Screen Recording permissions survive updates.
+      "alt-tab"
       "ghostty"
     ];
   };
