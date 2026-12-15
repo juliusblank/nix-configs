@@ -417,6 +417,9 @@ in
     finicky.enable = true;
     # Persistent macOS alerts for zse-notify (pages, hibernation news; #79).
     alerter.enable = true;
+    # zse background agent (#78): `zse agent tick` every 5 min, for `zse stats`
+    # and the hibernation hook (#79).
+    zse.agent.enable = true;
 
     # Granted config (Firefox browser, usage tips, etc.) — grassume uses granted.
     granted = {

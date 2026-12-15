@@ -1,4 +1,9 @@
-{ pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 
 let
   /**
@@ -54,6 +59,20 @@ let
     #!${pkgs.zsh}/bin/zsh -f
     ${zsePrelude}
     _zse_pick "$@"
+  '';
+
+  /**
+    `zse-agent` — one run of the zse background agent (`zse agent tick`,
+    roadmap #78): resource samples for `zse stats`, then the hook for
+    automatic hibernation (`zse-hib tick`, #79). The launchd agent below
+    runs it every 5 min. `ZSE_ZSH` is the zsh that runs the tick under
+    `timeout`.
+  */
+  zseAgent = pkgs.writeScriptBin "zse-agent" ''
+    #!${pkgs.zsh}/bin/zsh -f
+    export ZSE_ZSH=${pkgs.zsh}/bin/zsh
+    ${zsePrelude}
+    zse agent "''${@:-tick}"
   '';
 
   # ----- Colours (roadmap #42 phase 3) -----
@@ -1275,6 +1294,45 @@ let
 
 in
 {
+  imports = [
+    {
+      options.custom.zse.agent.enable = lib.mkEnableOption ''
+        the zse background agent: a launchd agent that runs `zse agent tick`
+        every 5 min (resource stats for `zse stats`, roadmap #78; the
+        hibernation hook of #79). macOS only
+      '';
+    }
+  ];
+
+  # The zse background agent (roadmap #78), on hosts that enable it. PATH:
+  # launchd's default has no Nix profiles, and the tick calls zellij, gh
+  # and claude (the stale refresh before `zse-hib`).
+  launchd.agents.zse-agent = lib.mkIf config.custom.zse.agent.enable {
+    enable = true;
+    config = {
+      Label = "com.juliusblank.zse-agent";
+      ProgramArguments = [
+        "${zseAgent}/bin/zse-agent"
+        "tick"
+      ];
+      StartInterval = 300;
+      RunAtLoad = true;
+      ProcessType = "Background";
+      LowPriorityIO = true;
+      EnvironmentVariables.PATH = lib.concatStringsSep ":" [
+        "${config.home.profileDirectory}/bin"
+        "/run/current-system/sw/bin"
+        "/nix/var/nix/profiles/default/bin"
+        "/usr/bin"
+        "/bin"
+        "/usr/sbin"
+        "/sbin"
+      ];
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/zse-agent.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/zse-agent.log";
+    };
+  };
+
   # Zellij terminal multiplexer — one session per project / Claude workflow.
   #
   # Use-case layouts (see docs/usage/zellij.md for the long form):
@@ -1355,6 +1413,7 @@ in
       zseInc
       zseRadar
       zseNotify
+      zseAgent
       zseTips
       zseSh
       zseShiftNotes

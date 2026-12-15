@@ -253,7 +253,7 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── granted.nix    # Granted AWS credential manager
 │       ├── harmonic-dj.nix  # Harmonic DJ app derivation (serenity, evaluation)
 │       ├── zellij.nix     # Zellij layouts + config
-│       ├── zse.zsh        # zse session CLI (ls/pick/color/stop/kill/restore/restart/switch/migrate/log/manual-report/aws)
+│       ├── zse.zsh        # zse session CLI (ls/pick/color/stop/kill/restore/restart/switch/migrate/log/manual-report/aws/stats/agent)
 │       ├── zse_test.zsh   # unit checks for the zse name helpers (zsh home/modules/zse_test.zsh)
 │       ├── zse-ci.sh / .jq  # review status pane (gh: CI, new since my last review)
 │       ├── zse_ci_test.sh # unit checks for zse-ci.jq
