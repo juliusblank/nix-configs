@@ -102,7 +102,7 @@ _z_err() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say err $fd "$*"; 
 #   ZSE_QUIET_LOGIN_RE  automation logins whose PR comments are not news
 # The shift layout (roadmap #55) reads its values from the same file:
 # ZSE_RM_SCHEDULE, ZSE_SHIFT_REPO here; the ZSE_REL_* values in
-# zse-release.sh; ZSE_INC_UPDATE_MIN (status update interval per
+# zse-release.sh, the ZSE_SH_* values in zse-sh.sh; ZSE_INC_UPDATE_MIN (status update interval per
 # severity, `sev1=30 sev2=60 default=120`) in zse-inc.sh;
 # ZSE_SHIFT_HANDOVER_CHANNEL in zse-handover.sh. The on-call
 # layout (roadmap #80): ZSE_ONCALL_SCHEDULE here; ZSE_ONCALL_TEAMS in

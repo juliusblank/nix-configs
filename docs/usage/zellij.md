@@ -305,12 +305,11 @@ shift IDs, `zse-shift-cover request` / `list` print one line that says so.
 | `incident` | Claude with its own conversation per incident (`ZSE_CONV_KEY=inc-<id>`); `/shift:incident-lead <id>` on the first start | `zse-inc` (45 %) · timeline · shell |
 | `handover` | Claude with its own conversation (`ZSE_CONV_KEY=handover`); `a` in `zse-handover` types `/shift:shift-handover` here | `zse-handover` (65 %) · the notes shell: creates `~/.local/state/zse/shift/<session>.md` |
 
-`zse-sh` is a placeholder in this version (it prints `zse-sh: coming in
-step 3`); roadmap #55 step 3 replaces it. When roles.json says that a role is not
-yours, the pane of that tab starts with a dimmed `not your shift — <role>:
-<name>` line. The release dispatch keys `c f R` stay bound but are locked:
-the key line shows them dimmed with 🔒, and a press only shows `Not RM — RM
-now: <name>`.
+When roles.json says that a role is not yours, the pane of that tab starts
+with a dimmed `not your shift — <role>: <name>` line. The release dispatch
+keys `c f R` (and `a` in `zse-sh`) stay bound but are locked: the key line
+shows them dimmed with 🔒, and a press only shows `Not RM — RM now: <name>`
+(`Not SH — SH now: <names>`).
 
 **Handover.** `zse-handover` collects the facts of the week from the
 files of the other panes, with no network call, into
@@ -455,6 +454,55 @@ the missing values.
 - **Status line:** the age of the gh and pages data (grey after 10 min);
   the board of a pages file older than 10 min is grey too.
 
+**`zse-sh`** (`home/modules/zse-sh.sh` and `.jq`), the support pane: one
+list, sorted by priority, then age. The data comes from read-only
+`claude -p --model haiku` calls, each with only its tools, cached in
+`~/.cache/zse/shift/sh/` (`<source>.json`, `<source>.error` after a failed
+call; the old answer stays). incident.io every 60 s while you are SH (else
+every 5 min), Slack and Linear every 5 min. Nothing is posted,
+acknowledged or changed.
+
+| Source | Tools | Rows |
+|---|---|---|
+| incident.io | `identity_show`, `escalation_list`, `incident_list`, `alert_list` | pages to you (`triggered`/`pending`), missed pages (`expired`, since Monday), open incidents of `ZSE_SH_INC_TEAMS`, firing Urgent alerts without an incident |
+| Slack | `slack_search_public_and_private`, `slack_read_thread` | SH requests: the `ZSE_SH_SLACK_QUERIES` searches and `in:<ZSE_REQ_SH_CHANNEL>` since the day before Monday |
+| Linear | `list_issues` | open tickets of `ZSE_SH_LINEAR_TEAM` (with sub-teams) and of the SLA view `ZSE_SH_LINEAR_VIEW` |
+| requests view | none (its cache) | the picker's SH rows (PR review requests in the support channel during your shift) |
+
+Rows and colours, top first:
+
+1. pages: Urgent (`ZSE_SH_URGENT_RE`) bold red blinking; In-hours yellow
+   blinking with the time left before it expires (`ZSE_SH_INHOURS_MIN`);
+2. incidents (triage, active, paused): P0 bold red blinking, P1 red
+   blinking, P2 red, triage without severity where you lead red, P3
+   orange; a firing Urgent alert without an incident red, dim;
+3. cover requests that ask you (red; `y`/`d`);
+4. missed pages since Monday (yellow) until you open them with `o`;
+5. open SH requests, oldest first: types `pr-review`, `access`, `aws`,
+   `question`, `ops-alert` (a bot), from the text; yellow after 4 h, red
+   after a day. A request is done with a `ZSE_SH_DONE_EMOJI` reaction or
+   a thread reply from `ZSE_SH_TEAM_SLACK_IDS` (empty: anyone but the
+   poster); done ones stay one day, grey, at the end;
+6. triage: SLA breached (red), then high risk (orange); the count line
+   above the list has the open tickets per `ZSE_SH_TRIAGE_LABELS` label;
+7. grey: post-incident incidents, tickets in a review state, your own
+   cover requests, a source whose last call failed.
+
+The top row that is not grey is the tab name (`support ⚠ …`). A macOS
+notification goes out once per item (`~/.cache/zse/shift/notified`) and
+only while you are SH: pages, P0/P1 incidents, cover requests that ask
+you, and SH requests younger than 2 h. The tips pane (`zse-tips
+support`) shows `support/<class>.md`: `page`, `incident`, `alert`,
+`missed-page`, `request`, `cover-request`, `cover-own`, `triage-<label>`
+(`CI Flake` → `triage-ci-flake`); the repo keeps only
+`home/modules/zse-tips/support/example.md`.
+
+Keys: `j`/`k` or arrows move; `o` opens the row's link; `L` on an incident
+row runs `zse shift incident <ID>` and switches to the `incident` tab (on
+a failure: one line, no switch); `a` types a prompt about the row into the
+support Claude pane (drafts only; locked when you are not SH); `v`, `y`,
+`d`, `x` as in `zse-release`; `r` refreshes; `q` quits.
+
 **Work values of the shift layout** (in the work file; neutral examples in
 `home/modules/zse-work.example.zsh`):
 
@@ -475,12 +523,23 @@ the missing values.
 | `ZSE_REL_SVC_TZ`, `_SVC_HOURS`, `_SVC_FRI` | `UTC`, `09:00-17:00`, `09:00-17:00` | services deploy window: time zone, Mon–Thu, Friday (`closed`: none) |
 | `ZSE_REL_INFRA_TZ`, `_INFRA_HOURS`, `_INFRA_FRI` | the same | infra deploy window |
 | `ZSE_REL_FREEZE_FROM`, `ZSE_REL_FREEZE_TO` | empty (none) | infra freeze, inclusive dates |
+| `ZSE_REQ_SH_CHANNEL` | empty | the support channel (also the requests view) |
+| `ZSE_SH_SLACK_QUERIES` | empty | Slack searches for the SH requests (the user groups), one per item |
+| `ZSE_SH_TEAM_SLACK_IDS`, `ZSE_SH_DONE_EMOJI` | empty, `white_check_mark` | a thread reply from these users or these reactions close a request |
+| `ZSE_SH_INC_TEAMS` | empty (all) | incident.io team IDs for the incident rows |
+| `ZSE_SH_ALERT_PRIORITY` | empty (off) | the alert priority ID of an Urgent alert |
+| `ZSE_SH_URGENT_RE`, `ZSE_SH_INHOURS_MIN` | `urgent`, `5` | Urgent page urgency names; minutes before an In-hours page expires |
+| `ZSE_SH_LINEAR_TEAM`, `ZSE_SH_LINEAR_VIEW` | empty (off), empty | the triage team; its SLA view |
+| `ZSE_SH_TRIAGE_LABELS` | empty (all labels) | the labels of the triage count line |
+| `ZSE_SH_POLL`, `ZSE_SH_POLL_INC` | `300`, `60` | refresh seconds: Slack and Linear; incident.io while you are SH |
 
 Tests: `bash home/modules/zse_release_test.sh` (gh, zellij, open and
 zse-shift-cover are stubs; nothing is dispatched; a test work file and
 test tips), `bash
 home/modules/zse_shift_cover_test.sh` (claude is a stub; time parsing with
-`TZ=Europe/Paris`), `bash home/modules/zse_inc_test.sh` (claude, osascript,
+`TZ=Europe/Paris`), `bash home/modules/zse_sh_test.sh` (claude, zellij,
+open and osascript are stubs; a fake clock, a test work file and test
+tips), `bash home/modules/zse_inc_test.sh` (claude, osascript,
 zellij and open are stubs; a fake clock; the timer colours, the
 notification, the timeline, the choice and the 60 s cache), `bash
 home/modules/zse_handover_test.sh` (claude and the clipboard are stubs;
@@ -1196,8 +1255,8 @@ the release repos, workflows and windows of the shift layout.
 zse sources them from an untracked work file, `~/.config/zse/work.zsh`
 (`ZSE_WORK_CONFIG` changes the path), after its own defaults. The review
 status pane (`zse-ci`) reads the bot and name values from the same file,
-the shift panes (`zse-release`, `zse-shift-cover`, `zse-inc`) their
-`ZSE_REL_*`, schedule and `ZSE_INC_UPDATE_MIN` values, the on-call radar
+the shift panes (`zse-release`, `zse-shift-cover`, `zse-sh`, `zse-inc`) their
+`ZSE_REL_*`, `ZSE_SH_*`, schedule and `ZSE_INC_UPDATE_MIN` values, the on-call radar
 (`zse-radar`) `ZSE_ONCALL_TEAMS`. The hibernation values
 (`ZSE_HIBERNATE`, `ZSE_HIB_*`) are read by zse and passed to `zse-hib`. Shift tips and log signatures are files in
 `~/.config/zse/tips` (see *shift*).

@@ -2,7 +2,7 @@
 # tracked; ZSE_WORK_CONFIG changes the path) and put in your own values.
 # zse sources the file after its defaults, so every line here wins; the
 # review status pane (zse-ci) reads the four scalars at the top, the shift
-# panes (zse-release, zse-shift-cover, zse-inc) and the on-call radar
+# panes (zse-release, zse-shift-cover, zse-sh, zse-inc) and the on-call radar
 # (zse-radar) the values at the end.
 # See "Work settings" in zse.zsh and docs/usage/zellij.md.
 
@@ -105,6 +105,32 @@ ZSE_SHIFT_HANDOVER_CHANNEL='#example-team'
 # Tips and log signatures are files, not values: ~/.config/zse/tips/release/
 # (<class>.md, signatures.tsv; ZSE_TIPS_ROOT changes the path). The repo's
 # home/modules/zse-tips/release/ has an example of each.
+
+# The support pane (zse-sh). All optional: without them it shows your
+# pages and all open incidents. Slack searches for the requests to the
+# support-hero and release-manager user groups (Slack search syntax), one
+# per item; the support channel (ZSE_REQ_SH_CHANNEL above) is searched too.
+ZSE_SH_SLACK_QUERIES=('@example-support' '@example-release')
+# A thread reply from one of these Slack user IDs closes a request (empty:
+# a reply from anyone but the poster), and so do these reactions.
+ZSE_SH_TEAM_SLACK_IDS=(U0EXAMPLE1 U0EXAMPLE2)
+ZSE_SH_DONE_EMOJI=(white_check_mark example-done)
+# incident.io: the teams whose incidents count (IDs, with sub-teams; empty:
+# all), the alert priority ID of an Urgent alert (empty: no alert rows),
+# the urgency names that count as Urgent (ERE; default `urgent`) and the
+# minutes before an In-hours page expires (default 5).
+ZSE_SH_INC_TEAMS=(EXAMPLE-TEAM-ID)
+ZSE_SH_ALERT_PRIORITY=EXAMPLE-PRIORITY-ID
+ZSE_SH_URGENT_RE=urgent ZSE_SH_INHOURS_MIN=5
+# Linear: the triage team (with sub-teams; empty: no triage rows), its SLA
+# view (optional) and the labels that the count line shows.
+ZSE_SH_LINEAR_TEAM=Example ZSE_SH_LINEAR_VIEW='Example SLA'
+ZSE_SH_TRIAGE_LABELS=('CI Flake' 'AWS Cost' 'Automated Alert' 'Limit Checker' 'Type: Request' 'Security Triage')
+# Refresh, seconds: Slack and Linear (default 300); incident.io while you
+# are SH (default 60; else 300).
+ZSE_SH_POLL=300 ZSE_SH_POLL_INC=60
+# Support tips: ~/.config/zse/tips/support/<class>.md; the repo's
+# home/modules/zse-tips/support/example.md lists the classes.
 
 # The incident tab (zse-inc): the status update interval in minutes per
 # severity. The key is the severity name in lower case without spaces;
