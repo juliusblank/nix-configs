@@ -75,7 +75,7 @@ readlink ~/.zshrc
 head -n 5 ~/.zshrc
 ```
 
-You should see HM’s header (e.g. a “managed by Home Manager” comment). If **`~/.zshrc`** is a plain file you edited by hand, **back it up**, remove it, and run **`home-manager switch`** again so HM can install the symlink. **Remove** duplicate **`assume`** / **`complete`** blocks from any old backup so they are not sourced twice.
+You should see HM’s header (e.g. a “managed by Home Manager” comment). If **`~/.zshrc`** is a plain file you edited by hand, **back it up**, remove it, and run **`just deploy concinnity`** again (home-manager runs as a nix-darwin module) so HM can install the symlink. **Remove** duplicate **`assume`** / **`complete`** blocks from any old backup so they are not sourced twice.
 
 **`home/darwin.nix`** prunes a broken Homebrew **`_brew`** completion from **`fpath`** before **`compinit`** (avoids **`compinit:527: … _brew`**); if it still appears, run **`brew update`** / reinstall **`brew`** completions or **`brew completions link`**.
 
@@ -86,7 +86,7 @@ You should see HM’s header (e.g. a “managed by Home Manager” comment). If 
 
 ## 6. Optional polish
 
-- Replace the **placeholder** Neovim **`extraLuaConfig`** with a real config when ready.
+- Replace the **placeholder** Neovim **`initLua`** with a real config when ready.
 - **OrbStack:** **`home/darwin.nix`** includes **`~/.orbstack/ssh/config`**. If IRU does not install OrbStack on concinnity, either install it or narrow that include to hosts that have OrbStack.
 
 ## 7. Ongoing

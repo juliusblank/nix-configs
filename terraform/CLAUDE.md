@@ -1,7 +1,15 @@
 # terraform/ — OpenTofu (HCL) conventions
 
-This directory contains all OpenTofu infrastructure definitions: GitHub repo settings,
-the `main` ruleset, AWS OIDC federation, and the S3 nix binary cache bucket.
+This directory contains all OpenTofu infrastructure definitions:
+
+- `state-backend.tf` — S3 state bucket and DynamoDB lock table
+- `s3-backup.tf` — S3 bucket for the restic backups
+- `s3-cache.tf` — S3 bucket for the nix binary cache
+- `iam-user.tf` — `nix-configs-infra` IAM user and its managed policies
+- `iam-ci.tf` — scoped policies on the GitHub Actions role (state, backend, IAM, backup, cache)
+- `oidc.tf` — AWS OIDC provider, GitHub Actions role, Actions secrets and variables
+- `github.tf` — GitHub repo settings and the `main` ruleset
+- `github-labels.tf` — PR scope labels
 
 ## Formatting
 
@@ -211,24 +219,24 @@ resource "aws_iam_user_policy_attachment" "example" {
 
 Customer-managed policies allow up to 6144 characters per version.
 
-### AWS profile isolation
+### AWS profile
 
-The devShell sets `AWS_CONFIG_FILE` to `.aws/config` (a repo-local file) and
-`AWS_PROFILE=nix-configs`. This keeps the project's AWS configuration isolated from
-whatever profiles the host has in `~/.aws/config`.
+On serenity (not in CI), the devShell sets `AWS_CONFIG_FILE=$HOME/.aws/config`,
+`AWS_PROFILE=personal-nix-configs-infra` and `AWS_DEFAULT_REGION`. On other hosts it sets
+no AWS variables.
 
-The `nix-configs` profile only sets the region — credentials (`AWS_ACCESS_KEY_ID`,
-`AWS_SECRET_ACCESS_KEY`) are injected once at devShell entry via `op read` in `shell.nix`'s
-`shellHook`. Do not add credential fields to `.aws/config` and do not re-inject them in
-individual justfile recipes.
+Credentials come from the profile's `credential_process` (1Password). The `shellHook` does
+not inject AWS keys. Do not add static credential fields to the AWS config.
+In CI, `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from the OIDC role take precedence.
 
-If you add a new justfile recipe that calls AWS or tofu, no special handling is needed —
-`AWS_PROFILE` and `AWS_CONFIG_FILE` are already correct from the devShell environment.
+Recipes that call AWS or tofu need no special handling: the AWS CLI and tofu resolve the
+profile themselves. Exception: restic cannot resolve `credential_process`, so the backup
+recipes export the keys first with `aws configure export-credentials --profile … --format env`.
 
 ## File organisation
 
 - One `.tf` file per concern (e.g. `oidc.tf`, `s3-cache.tf`, `github.tf`)
 - Variable declarations in `variables.tf`, outputs in `outputs.tf`
 - Provider and backend config in `providers.tf`
-- Never commit `.tfplan` files or override files (`*.override.tf`)
+- Never commit the `tfplan` file (written by `just tf-plan`) or override files (`*.override.tf`)
 - Secrets injected via `op read` in the justfile — never hardcoded in `.tf` files

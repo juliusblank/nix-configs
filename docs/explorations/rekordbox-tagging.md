@@ -6,7 +6,7 @@
 | **Status** | active |
 | **Started / last update** | 2026-11-14 / 2026-11-17 |
 | **Budget** | 4 evenings, then end-of-budget review; €0 (rekordbox Creative plan, upgrade only if really necessary) |
-| **Roadmap** | — |
+| **Roadmap** | #66 |
 
 ## Brief
 

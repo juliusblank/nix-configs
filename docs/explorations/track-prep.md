@@ -6,7 +6,7 @@
 | **Status** | active |
 | **Started / last update** | 2026-11-14 / 2026-11-17 |
 | **Budget** | 3 evenings, then end-of-budget review; €0 (Mixed In Key 11 licence and rekordbox Creative exist) |
-| **Roadmap** | — |
+| **Roadmap** | #67 |
 
 ## Brief
 
