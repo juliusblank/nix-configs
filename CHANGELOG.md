@@ -1,6 +1,76 @@
 # Changelog
 
 Generated from conventional commit messages via [git-cliff](https://github.com/orhun/git-cliff).
+## v2026.12.1 — 2026-12-15
+
+### Bug Fixes
+- **home:** zse pick column alignment and a visible current row (#56) (#270)
+- **home:** zse names a Claudius PR's requester from its footer (#275)
+- **home:** zse marks a Claude that hangs after exit as exited, not waiting (#304)
+- **concinnity:** sandbox write grant for ~/.local/state/review-plus (#308)
+- **justfile:** gc collects the store as root, outside zellij (#309)
+- **concinnity:** AWS MCP proxy without --read-only, so run_script is available (#314)
+- **flake:** upgrade nix-homebrew and remove the cask pins (#205)
+- **flake:** update nix-homebrew to Homebrew 7.0.15 (#316)
+- **flake:** update homebrew-cask for Telegram 13.5.0 (#322)
+- **home:** status line reads the session's AWS profiles from the registry (#317)
+
+### CI/CD
+- build on the macos-26 runner image (#325)
+
+### Chores
+- **changelog:** update CHANGELOG.md for v2026.11.9 (#263)
+- **flake:** add shellcheck to the devShell and to just check (#268)
+- **deps:** update flake inputs for serenity and concinnity; drop the vscode overlay (#204)
+
+### Documentation
+- **spec:** zse shift layout for Release Manager and Support Hero (#55) (#265)
+- **spec:** zse sessions view columns, short status and attention shading (#56) (#266)
+- **spec:** AWS MCP with read-only profiles from the context, AWS links in Firefox (#59) (#276)
+- **spec:** AWS credentials only in shell panes; assume switches in place (#63) (#291)
+- **spec:** zse recommends AWS read profiles for a new session (#65); no automatic assume (#63) (#293)
+- **spec:** roadmap newest first with a status column; link the spec from the README (#296)
+- **spec:** consistency fixes from the SPEC review (#297)
+- remove internal data from the public repo (#315)
+- **spec:** sync the SPEC and roadmap with the code (#318)
+- **spec:** plan two CI roles, one for main and one for PRs (#76) (#321)
+- sync README, usage docs and agent rules with the code (#319)
+
+### Features
+- **home:** zse sessions view layout with action icons and activity icons (#54) (#264)
+- **home:** zse sessions view columns, short status and attention shading (#56) (#267)
+- **home:** AeroSpace puts Dia on workspace 2 in accordion (replaces Arc) (#271)
+- **home:** zse-ci counts a local review-plus review as a review (#272)
+- **home:** zse requests view like the sessions view, NEW column, review wait (#58) (#274)
+- **home:** zse CLI colours, spinner, restart panel and a start timeout (#57) (#273)
+- **home:** zse request errors with a reason, and a zse log (#60) (#280)
+- **home:** zse review by pasted PR URL, weekly check of the picker rules (#61) (#281)
+- **home:** zse STATUS says what is new; bot comments are not news (#277)
+- **concinnity:** AWS MCP through mcp-proxy-for-aws with read profiles only (#59) (#278)
+- **concinnity:** Claude Code sandbox strict mode and grants (#282)
+- **concinnity:** drawio-export wrapper, excluded from the Claude Code sandbox (#284)
+- **concinnity:** headless Chrome and node 22 for Claude Code diagrams (#285)
+- **home:** Ghostty background opacity 0.85 (was 0.9) (#283)
+- **home:** zse AWS profile lists for the AWS MCP (#59) (#287)
+- **concinnity:** Finicky routes AWS links to Firefox containers (#59) (#288)
+- **concinnity:** register the AWS MCP server at activation; credential item from a local file (#59) (#290)
+- **concinnity:** start the AWS MCP proxy only in sessions with AWS profiles (#64) (#292)
+- **concinnity:** AWS credentials only in shell panes; assume switches in place (#63) (#294)
+- **home:** zse proposes AWS read profiles for a new session (#65) (#295)
+- **serenity:** split the dj backup group into dj (Library + DJ apps) and music (all of ~/Music) (#302)
+- **justfile:** backup-restore recipe; SPEC restore steps use it (#299)
+- **home:** zse picker opens at 80% x 80%, centred (#305)
+- **home:** zse weekly review-improver check (#68) (#306)
+- **home:** zse work values in an untracked work file (#69) (#303)
+- **home:** zse ls as a panel like zse restart (#72) (#307)
+- **home:** zse --join starts a project session that joins a running project (#71) (#300)
+- **home:** zse requests: squad window, bot PRs for you, clearer report (#310)
+- **serenity:** Claude Desktop with the Archidekt MCP server (roadmap #74) (#312)
+- **concinnity:** Claude Code status line with the session's AWS profile (#75) (#313)
+- **home:** status line shows the AWS profile as a coloured risk badge (#75) (#326)
+
+### Refactoring
+- **home:** zse project layout tab 'project' (was 'master') (#301)
 ## v2026.11.9 — 2026-11-30
 
 ### Bug Fixes
