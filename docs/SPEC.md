@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 80 | 📋 Planned | zse: `oncall` layout, a radar for the on-call engineer (concinnity) | One `oncall` session per week, quiet by default: a radar tab with pages and escalations to you, firing alerts, open incidents of all teams and what changed in the last 2 h; the incident tab of #55 with the incident chosen automatically when you are paged into one or lead it; review and request alerts muted while you are on call. Spec in *zse: on-call layout* below. |
 | 79 | 📋 Planned | zse: automatic hibernation of sessions (concinnity) | A launchd agent stops sessions that do not need a running Claude: an approved review after 1 h, a review that waits for the author after 4 h, a finished ticket or project at once, an unused session after 8 h. A merged or closed PR gets a close offer in the picker after 2 h. News on a stopped session gives a persistent macOS alert and a count in the picker tab; the session does not restart. Dry run first. Needs #78 for the baseline. Spec in *zse: automatic hibernation* below. |
 | 78 | 📋 Planned | zse: `zse stats`, resource and token usage per session and use case (concinnity) | Every 5 min, memory and CPU per zse session (whole process tree) and system memory pressure; tokens and estimated cost per session and use case from the Claude transcripts; review and ticket times, cache hit rate, MCP servers per session. `zse stats` in the terminal, a local HTML dashboard, a weekly line in the picker. Local only. Spec in *zse: usage and resource stats* below. |
 | 76 | 📋 Planned | CI roles: main and pull requests | The one OIDC role trusts every ref of the repo (`repo:<owner>/<repo>:*`) and can write IAM, so a workflow on any branch can change IAM. Split it in two: a main role for the apply and the cache push on `main`, and a PR role for `tofu plan` and the cache push on PRs, with no IAM write. Spec in *CI roles (roadmap #76)* below. |
@@ -705,6 +706,42 @@ A session that waits for input (`input needed`) counts as idle after `ZSE_HIB_ID
 **Tests:** zsh checks with stubbed `gh`, `claude agents`, `zellij` and the clock: each rule and its threshold, `0` turns a rule off, the never-stopped list, dry and on modes, the stopped-review watch (new commits, new request, merged), one alert per event, the close row and its confirmation; no real sessions. `just check`, `just build concinnity`; manual: one week dry, compare with `zse log`, then `on`.
 
 **Docs:** `docs/usage/zellij.md` (hibernation, the work-file values, the close row). Two PRs: (1) the rules, stop and dry mode; (2) the watch, the alerts and the close row.
+
+### zse: on-call layout (roadmap #80)
+
+**Goal:** while I am on call, one place that shows what is hot (pages, firing alerts, incidents) and what is cooking (alerts without an incident, recent changes), with nothing else in the way. During an incident, the incident gets the focus. The release and support views of #55 are not part of it.
+
+**Use case `oncall`:** `zse -l oncall` starts or switches to `oncall-<ISO year>w<ISO week>`, in the *shifts* group with its own icon. It starts in `$HOME`. The roles lookup of #55 also reads the on-call schedule (`ZSE_ONCALL_SCHEDULE`, an incident.io schedule ID in the work file) and writes `oncall` and `oncall_until` to `roles.json`. Not on call: the radar still works, but no alerts are muted and the tab name says `radar (not on call)`.
+
+**Tab 1 · `radar`:** Claude (left, 40 %; its own conversation; first prompt: a one-screen brief of the radar data, read only) · `zse-radar` (right, 70 %) · shell (right, 30 %). `zse-radar` shows one list in four blocks, each sorted by urgency, then by age:
+
+| Block | Content | Source |
+|---|---|---|
+| Pages | escalations to me: not acknowledged first, with the wait time; acknowledged ones dimmed | incident.io `escalation_list` |
+| Incidents | open incidents of all teams by severity, with lead and age; an incident I am in (any role) first and red | `incident_list`, `incident_show` |
+| Firing | firing alerts grouped by source and title, with priority and start time; an alert without an incident is "cooking" (amber) | `alert_list` |
+| Changes | changes of the last `ZSE_ONCALL_CHANGES_H` hours (2): deploys, infra applies, feature flags | incident.io `change_event_list`; GitHub runs of the workflows in `ZSE_ONCALL_DEPLOY_WORKFLOWS` (`owner/repo:workflow` pairs, work file) |
+
+- A change that started within 30 min before a firing alert of the same service gets a `◆` mark on both rows ("changed just before").
+- Optional health line at the top: the metrics in `ZSE_ONCALL_METRICS` (names and thresholds, work file) through incident.io `metric_query`; a value over its threshold is red. Empty: no line.
+- Refresh: one `claude -p --model haiku` call with the read-only incident.io tools, every 60 s while on call (5 min otherwise), cached in `~/.cache/zse/oncall/`; the GitHub runs with one `gh` call. A failed call keeps the old data and shows its age in red.
+- Keys: `o` opens the row, `L` makes an incident the incident tab's incident and switches to it, `a` asks Claude about the row, `r` refresh, `q` quit. No key writes to incident.io: acknowledging stays in the incident.io app.
+- Alerts: a new page gives a persistent macOS alert with a sound (the `alerter` of #79), at most one per page; a new incident of sev1 or sev2 a normal one.
+- The tab name shows the most urgent thing: `radar ⚑ page 3m`, `radar 🔥 INC-12`, `radar ◆ 2 cooking`, or `radar` when calm.
+
+**Tab 2 · `incident`:** the incident tab of #55 (`zse-inc`, timeline, `/shift:incident-lead`). The choice is shared with the shift session (`~/.cache/zse/shift/incident.choice`). In the on-call session the choice is automatic: when I am paged into an incident, or I am its lead, comms or ops, that incident becomes the tab's incident (unless I chose one by hand), and the radar tab name shows it.
+
+**Less noise while on call:** while `roles.json` says `oncall`, the picker's review and request alerts are muted (they still show in the picker), and the #79 hibernation alerts wait until the shift ends. Pages and incidents always alert.
+
+**Prod access:** the shell pane prints the read profile of the affected account as a hint (from the incident's accounts, as `zse-inc` does) and never assumes it; the AWS badge of #75 marks it.
+
+**Work values:** `ZSE_ONCALL_SCHEDULE`, `ZSE_ONCALL_CHANGES_H`, `ZSE_ONCALL_DEPLOY_WORKFLOWS`, `ZSE_ONCALL_METRICS`, `ZSE_ONCALL_TEAMS` (filter for incidents; empty: all). Neutral examples in `zse-work.example.zsh`.
+
+**Not in scope:** acknowledging or escalating pages, posting to incident.io or Slack, dashboards other than the health line.
+
+**Tests:** `zse_radar_test.sh` with a stubbed `claude` and `gh`, temp dirs, a fake clock and a temp work file: block order and colours, the "changed just before" mark, one alert per page, the tab name, `L`, the automatic incident choice, muting on and off. `just check`, `just build concinnity`.
+
+**Steps (PRs):** 1. use case, roles lookup, radar with pages, incidents and firing alerts; 2. change feed and the "changed just before" mark, health line; 3. automatic incident choice and muting.
 
 ## Infrastructure
 
