@@ -4,13 +4,15 @@
   # AeroSpace tiling WM config — installed as Homebrew cask in each host's
   # configuration.nix; this module manages ~/.aerospace.toml and the login agent.
   #
-  # Layout: 6 workspaces (1=term+code, 2=web (accordion), 3=comms, 4=docs+tickets, 5=music, 6=flex).
+  # Layout: 7 workspaces (1=term+code, 2=web (accordion), 3=comms, 4=docs+tickets, 5=music, 6=flex,
+  # 7=on-call radar).
   # Mod key: alt. Default layout: tiles (alt-/ tiles, alt-, accordion).
   # Cycling: macOS native (cmd+tab, cmd+`).
   #
   # Monitor pinning when docked (workspace-to-monitor-force-assignment):
-  #   main (4K external):  workspaces 1, 2, 4 — primary work surface
-  #   secondary (laptop):  workspaces 3, 5, 6 — comms, music, flex
+  #   one external:   workspaces 1, 2, 4, 7 on it; 3, 5, 6 on the laptop
+  #   two externals (left external · laptop · right external):
+  #     left: 1 (code) · laptop: 3, 5, 6 · right: 2, 4, 7
   # When undocked, all workspaces collapse to the laptop screen.
   home.file."${config.home.homeDirectory}/.aerospace.toml".text = ''
     after-login-command = []
@@ -31,15 +33,20 @@
     # entry in the array in order; the first match wins. If none match (e.g.
     # undocked), the workspace falls back to the active monitor.
     #
-    # External monitors host workspaces 1/2/4 (primary work surface):
+    # External monitors host workspaces 1/2/4/7 (primary work surface):
     #   - DELL U2724DE: office
-    #   - DELL P2419HC: travel/secondary dock
+    #   - DELL P2419HC: travel/secondary dock; a pair of them at the dock with
+    #     three screens. AeroSpace names two monitors of the same model
+    #     `DELL P2419HC (1)` / `(2)`, left to right: the left one gets code,
+    #     the right one web, docs and the on-call radar. The patterns are
+    #     regexes, so the parentheses are escaped.
     #   - PHL 42M2N8900: home 42" 4K
     # Laptop hosts workspaces 3/5/6 (comms, music, flex).
     [workspace-to-monitor-force-assignment]
-    1 = ['DELL U2724DE', 'DELL P2419HC', 'PHL 42M2N8900', 'main']
-    2 = ['DELL U2724DE', 'DELL P2419HC', 'PHL 42M2N8900', 'main']
-    4 = ['DELL U2724DE', 'DELL P2419HC', 'PHL 42M2N8900', 'main']
+    1 = ['DELL U2724DE', 'PHL 42M2N8900', 'DELL P2419HC \(1\)', 'DELL P2419HC', 'main']
+    2 = ['DELL U2724DE', 'PHL 42M2N8900', 'DELL P2419HC \(2\)', 'DELL P2419HC', 'main']
+    4 = ['DELL U2724DE', 'PHL 42M2N8900', 'DELL P2419HC \(2\)', 'DELL P2419HC', 'main']
+    7 = ['DELL U2724DE', 'PHL 42M2N8900', 'DELL P2419HC \(2\)', 'DELL P2419HC', 'main']
     3 = ['Built-in Retina Display', 'secondary']
     5 = ['Built-in Retina Display', 'secondary']
     6 = ['Built-in Retina Display', 'secondary']
@@ -159,6 +166,7 @@
     alt-4 = 'workspace 4'
     alt-5 = 'workspace 5'
     alt-6 = 'workspace 6'
+    alt-7 = 'workspace 7'
 
     # Move focused window to workspace
     alt-shift-1 = 'move-node-to-workspace 1'
@@ -167,6 +175,7 @@
     alt-shift-4 = 'move-node-to-workspace 4'
     alt-shift-5 = 'move-node-to-workspace 5'
     alt-shift-6 = 'move-node-to-workspace 6'
+    alt-shift-7 = 'move-node-to-workspace 7'
 
     # Workspace cycling (back-and-forth)
     alt-tab = 'workspace-back-and-forth'
