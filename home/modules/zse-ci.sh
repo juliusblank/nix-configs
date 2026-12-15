@@ -98,6 +98,8 @@ write_state() {
     # review, and since when the author waits for me.
     printf 'commits=%s\ncomments=%s\nreviews=%s\n' "${n_commits:-0}" "${n_comments:-0}" "${n_reviews:-0}"
     [[ -n ${wait_since:-} ]] && printf 'wait_since=%s\n' "$wait_since"
+    # When I last reviewed or commented (the hibernation rules, #79).
+    [[ -n ${base_at:-} ]] && printf 'base_at=%s\n' "$base_at"
     printf 'at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
   } >"$state_file.tmp" && mv "$state_file.tmp" "$state_file"
   set_badge "$1"
@@ -178,6 +180,7 @@ render() {
   rstate=$(q .review_state)
   n_commits=$(q .counts.commits) n_comments=$(q .counts.comments) n_reviews=$(q .counts.reviews)
   wait_since=$(q '.wait_since // ""')
+  base_at=$(q '.base_at // ""')
   my_review=$(q .my_review)
   case $rstate in
     merged | closed)

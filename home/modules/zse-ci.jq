@@ -123,6 +123,9 @@ def outcome:
       running: [$ci[] | select(.o == "pending") | .name]
     },
     base: (if $base == null then null else ($base + {at: ($base.at[0:16] | sub("T"; " "))}) end),
+    # The time of my last review or comment as GitHub gives it (ISO UTC), for
+    # the hibernation rules of #79 (approved / changes requested since).
+    base_at: (if $base == null then null else $base.at end),
     new_commits: [$new_commits[] | {oid: .oid[0:7], line: .messageHeadline[0:80]}],
     new_others: [$new_others[] | . + {at: (.at[0:16] | sub("T"; " "))}],
     # Counts for the picker's NEW column.

@@ -1408,6 +1408,101 @@ PS
   rm -rf $d
 }
 
+# Automatic hibernation (#79): the facts for zse-hib, the picker's view
+# (⏾, ⏾?, news, the close row), a start clears the hibernation keys, the
+# agent hook's TTL, the stale refresh's done time, the stats line. Stubbed
+# zellij, claude and gh; temp dirs; a fixed clock.
+() {
+  local d=$(mktemp -d) out plain
+  local ZSE_STATE_DIR=$d/sessions ZSE_HIB_DIR=$d/hib ZSE_METRICS_DIR=$d/metrics ZSE_STALE_DIR=$d/stale
+  local XDG_CACHE_HOME=$d/cache CLAUDE_CONFIG_DIR=$d/claude ZSE_CACHE_DIR=$d/zcache ZSE_LOG=$d/zse.log
+  local ZSE_REQ_DIR=$d/req ZSE_NOW=1765800000 ZSE_HIBERNATE=dry
+  local -a ZSE_HIB_KEEP=('keep-*')
+  unset ZSE_REG_LOADED
+  mkdir -p $ZSE_STATE_DIR $ZSE_HIB_DIR $XDG_CACHE_HOME/zse/activity $ZSE_REQ_DIR
+  _z_reg_write rev-h review /tmp "" https://github.com/o/r/pull/3
+  _z_reg_set rev-h last_started 2025-12-15T10:00:00Z
+  _z_reg_set rev-h title "Fix the cache"
+  _z_reg_write code-h code /tmp ""
+  _z_reg_write keep-h code /tmp ""
+  _z_reg_write shift-2025w51 shift /tmp ""
+  _z_reg_write rev-stop review /tmp "" https://github.com/o/r/pull/4
+  _z_reg_set rev-stop hib_reason approved
+  _z_reg_set rev-stop hib_at "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 7200)))"
+  _z_reg_write tkt-h ticket /nonexistent ""
+  print -l state=approved label=approved base_at=2025-12-15T11:00:00Z >$XDG_CACHE_HOME/zse/activity/rev-h.pr
+  print -l state=approved label=approved >$XDG_CACHE_HOME/zse/activity/rev-stop.pr
+  _z_stale_set tkt-h gh merged gh_at 1 gh_done_at 1765700000
+  zellij() {
+    case "$*" in
+      list-sessions*) print -l rev-h code-h keep-h shift-2025w51 ;;
+      "--session rev-h action list-clients") print 'CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND'; print '1         terminal_1     N/A' ;;
+      "--session code-h action list-clients" | "--session keep-h action list-clients") print 'CLIENT_ID ZELLIJ_PANE_ID RUNNING_COMMAND' ;;
+      *list-clients*) return 1 ;;
+    esac
+  }
+  claude() { print '[{"name":"rev-h","kind":"interactive","status":"idle"},{"name":"code-h","kind":"interactive","status":"busy"}]'; }
+  out=$(_z_hib_facts)
+  check "hib facts json"     "$(print -r -- $out | jq -r '[.now, .mode, .cfg.idle_min, .cfg.close_min] | @tsv' 2>&1)" $'1765800000\tdry\t480\t120'
+  check "hib facts dirs"     "$(print -r -- $out | jq -r '.dirs.hib')" "$ZSE_HIB_DIR"
+  check "hib facts rev-h"    "$(print -r -- $out | jq -r '.sessions[] | select(.name == "rev-h") | [.uc, .live, .clients, .act, .started, .rv.state, .rv.base_at, .url, .title] | @tsv')" \
+    $'review\ttrue\t1\tidle\t1765792800\tapproved\t1765796400\thttps://github.com/o/r/pull/3\tFix the cache'
+  check "hib facts busy"     "$(print -r -- $out | jq -r '.sessions[] | select(.name == "code-h") | [.clients, .act, .rv] | @tsv')" $'0\tbusy\t'
+  check "hib facts keep"     "$(print -r -- $out | jq -r '.sessions[] | select(.name == "keep-h") | .keep')" "ZSE_HIB_KEEP (keep-*)"
+  check "hib facts shift"    "$(print -r -- $out | jq -r '.sessions[] | select(.name == "shift-2025w51") | [.keep, .clients] | @tsv')" $'shift session of this week\t-1'
+  check "hib facts stopped"  "$(print -r -- $out | jq -r '.sessions[] | select(.name == "tkt-h") | [.live, .clients, .gh, .gh_done_at] | @tsv')" $'false\t0\tmerged\t1765700000'
+  check "hib facts reason"   "$(print -r -- $out | jq -r '.sessions[] | select(.name == "rev-stop") | .hib_reason')" approved
+  # The picker: ⏾ for the stopped session, ⏾? for the dry-run stop, the
+  # close row on top, the news count in the header.
+  print -l $'would\trev-h\tapproved' $'close\ttkt-h\tmerged' $'close\tgone-h\tclosed' $'news\tcode-h\tx' >$ZSE_HIB_DIR/view.tsv
+  zellij() { [[ $1 == list-sessions ]] && print -l rev-h code-h keep-h shift-2025w51; return 0; }
+  out=$(FZF_COLUMNS=140 _z_pick_lines --cached)
+  local -a ol=("${(@f)out}")
+  plain=${ol[2]//$'\e'\[[0-9;]#m/}
+  check "hib close row"      "$plain" $'zse:close\t ✗ close: 1 session done (1 merged) · Enter lists what goes'
+  plain=${(M)${(@)ol//$'\e'\[[0-9;]#m/}:#rev-h$'\t'*}
+  check "hib would badge"    "$([[ $plain == *'⏾? approved'* ]] && print yes)" yes
+  plain=${(M)${(@)ol//$'\e'\[[0-9;]#m/}:#rev-stop$'\t'*}
+  check "hib stopped badge"  "$([[ $plain == *'⏾ approved 2h'* ]] && print yes)" yes
+  check "hib header count"   "$(_z_pick_header | cut -c1-12)" "⏾1 news · En"
+  check "hib preview close"  "$(_z_pick_preview zse:close | tail -n 1)" "  tkt-h (merged)"
+  check "hib preview stop"   "$(_z_pick_preview rev-stop | grep -c '^hibernated: approved, 2h ago')" 1
+  check "hib preview would"  "$(_z_pick_preview rev-h | grep -c '^hibernation (dry run): would stop it: approved')" 1
+  out=$(ZSE_HIBERNATE=off _z_pick_lines --cached)
+  check "hib off: no row"    "$(print -r -- $out | grep -c 'zse:close')" 0
+  check "hib off: no count"  "$(ZSE_HIBERNATE=off _z_pick_header | cut -c1-5)" "Enter"
+  # The close dialog: what goes, one question for all (answer n here).
+  out=$(ZSE_TTY=/dev/null _z_hib_close_open 2>&1)
+  check "hib close lists"    "$(print -r -- $out | grep -c '^  tkt-h (merged): session')" 1
+  # A start clears the hibernation keys.
+  _z_reg_write rev-stop review /tmp ""
+  check "hib start clears"   "$(grep -c '^hib_' $ZSE_STATE_DIR/rev-stop)" 0
+  # The agent hook: the stale refresh with the short TTL unless off.
+  _z_stale_refresh() { print -r -- "ttl $ZSE_STALE_TTL_GH" >>$d/calls; }
+  _t_hib() { :; }
+  ZSE_HIB=_t_hib _z_agent_hib
+  ZSE_HIBERNATE=off ZSE_HIB=_t_hib _z_agent_hib
+  check "hib agent ttl"      "$(<$d/calls)" $'ttl 300\nttl 3600'
+  unfunction _z_stale_refresh _t_hib
+  source "$ZSE_TEST_SRC"
+  # The stale refresh keeps when the PR was merged or closed.
+  ZSE_REG_LOADED= ZSE_STALE_TTL_GH=0
+  gh_done() { print -r -- '{"data":{"p0":{"state":"MERGED","isDraft":false,"closedAt":"2025-12-15T09:00:00Z"}}}'; }
+  rm -rf $ZSE_STALE_DIR; ZSE_GH=gh_done _z_stale_refresh
+  check "hib gh_done_at"     "$(_z_stale_get rev-h gh) $(_z_stale_get rev-h gh_done_at)" "merged 1765789200"
+  # zse stats: the hibernation line.
+  mkdir -p $ZSE_METRICS_DIR
+  print -r -- "{\"at\":$EPOCHSECONDS,\"sys\":{},\"sessions\":[]}" >$ZSE_METRICS_DIR/res-$(TZ=UTC strftime %Y-%m $EPOCHSECONDS).jsonl
+  print -l "{\"at\":$EPOCHSECONDS,\"event\":\"stop\",\"rss_mb\":900}" "{\"at\":$EPOCHSECONDS,\"event\":\"stop\",\"rss_mb\":300}" \
+    "{\"at\":$EPOCHSECONDS,\"event\":\"wake\"}" "{\"at\":$EPOCHSECONDS,\"event\":\"would\",\"rss_mb\":5}" \
+    >$ZSE_METRICS_DIR/hib-$(TZ=UTC strftime %Y-%m $EPOCHSECONDS).jsonl
+  check "hib stats line"     "$(_zse_stats | tail -n 1)" "hibernation: 2 stops (1.2 GB freed) · 1 wake · 1 dry-run stop"
+  check "hib stats json"     "$(_zse_stats --json | jq -c .hib)" '{"stops":2,"wakes":1,"would":1,"freed_mb":1200}'
+  unfunction zellij claude gh_done
+  zellij() { :; }
+  rm -rf $d
+}
+
 rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
 print

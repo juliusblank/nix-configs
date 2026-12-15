@@ -1186,6 +1186,22 @@ let
   '';
 
   /**
+    `zse-hib tick | plan` — automatic hibernation of zse sessions (roadmap
+    #79): the zse agent runs `zse-hib tick` every 5 min (installed only when
+    the agent is enabled). It stops sessions that do not need a running
+    Claude (`ZSE_HIBERNATE`: dry by default, on, off), watches stopped
+    reviews and tickets for news (alerts through zse-notify), and lists
+    merged or closed sessions for the picker's close row. `plan` prints what
+    a tick would decide now. Logic in ./zse-hib.sh; the facts come from
+    `_z_hib_facts` in ./zse.zsh.
+  */
+  zseHib = pkgs.writeShellScriptBin "zse-hib" ''
+    export JQ=${pkgs.jq}/bin/jq ZSE_CI_JQ=${./zse-ci.jq} ZSE_SOURCE=${zseSource} \
+      ZSE_NOTIFY=${zseNotify}/bin/zse-notify
+    exec ${pkgs.bash}/bin/bash ${./zse-hib.sh} "$@"
+  '';
+
+  /**
     `zse-radar` — the `radar` tab of the `oncall` layout (roadmap #80,
     step 1): pages to you, open incidents and firing alerts in one list,
     from one cached Haiku call with read-only incident.io tools (every 60 s
@@ -1306,7 +1322,9 @@ in
 
   # The zse background agent (roadmap #78), on hosts that enable it. PATH:
   # launchd's default has no Nix profiles, and the tick calls zellij, gh
-  # and claude (the stale refresh before `zse-hib`).
+  # and claude (the stale refresh before `zse-hib`). ZELLIJ_SOCKET_DIR: the
+  # same as in a shell (home.sessionVariables below), so that the agent
+  # sees the sessions (`zse-hib` lists and stops them).
   launchd.agents.zse-agent = lib.mkIf config.custom.zse.agent.enable {
     enable = true;
     config = {
@@ -1319,15 +1337,18 @@ in
       RunAtLoad = true;
       ProcessType = "Background";
       LowPriorityIO = true;
-      EnvironmentVariables.PATH = lib.concatStringsSep ":" [
-        "${config.home.profileDirectory}/bin"
-        "/run/current-system/sw/bin"
-        "/nix/var/nix/profiles/default/bin"
-        "/usr/bin"
-        "/bin"
-        "/usr/sbin"
-        "/sbin"
-      ];
+      EnvironmentVariables = {
+        PATH = lib.concatStringsSep ":" [
+          "${config.home.profileDirectory}/bin"
+          "/run/current-system/sw/bin"
+          "/nix/var/nix/profiles/default/bin"
+          "/usr/bin"
+          "/bin"
+          "/usr/sbin"
+          "/sbin"
+        ];
+        ZELLIJ_SOCKET_DIR = "${config.home.homeDirectory}/.cache/zj";
+      };
       StandardOutPath = "${config.home.homeDirectory}/Library/Logs/zse-agent.log";
       StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/zse-agent.log";
     };
@@ -1421,7 +1442,9 @@ in
       zseMeta
       zseShell
       zsePick
-    ];
+    ]
+    # Automatic hibernation (#79) runs only from the agent's tick.
+    ++ lib.optional config.custom.zse.agent.enable zseHib;
 
     file = {
       # ----- Config -----
