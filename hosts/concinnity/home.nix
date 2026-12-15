@@ -442,7 +442,8 @@ in
   # activation: disable one here, not in Claude Code.
   #
   # After the merge, `claude-plugin-sync` brings the installed plugins in line with
-  # the declared ones: it adds missing marketplaces, updates all marketplaces, then
+  # the declared ones: it adds missing marketplaces, updates (in parallel) the
+  # marketplaces that declared plugins come from, then
   # installs (or updates) every plugin declared `true` and uninstalls every
   # installed plugin declared `false`. Versions follow each marketplace's default
   # branch (no flake pin: taktile-skills is private, CI could not fetch it). It needs
@@ -584,7 +585,7 @@ in
 
       /**
         Syncs the installed Claude Code plugins with a declared settings file:
-        adds missing marketplaces, updates all, installs / updates enabled plugins,
+        adds missing marketplaces, updates the ones in use, installs / updates enabled plugins,
         uninstalls disabled ones. Never fails; prints a warning per failed step.
       */
       pluginSync = pkgs.writeShellScript "claude-plugin-sync" ''
@@ -598,9 +599,9 @@ in
         state="$HOME/.claude/plugins"
         # `claude plugin` can exit 0 after a partial failure ("✘ Updated 4
         # marketplaces, but not all"): treat a ✘ line as a failure too, and show
-        # the last lines of the output with the warning.
+        # the last lines of the output with the warning. `T` sets the timeout (s).
         cli() {
-          out=$(${pkgs.coreutils}/bin/timeout 180 ${pkgs.claude-code}/bin/claude plugin "$@" </dev/null 2>&1)
+          out=$(${pkgs.coreutils}/bin/timeout "''${T:-180}" ${pkgs.claude-code}/bin/claude plugin "$@" </dev/null 2>&1)
           rc=$?
           case $out in *✘*) rc=1 ;; esac
           [ "$rc" -eq 0 ] || printf '%s\n' "$out" | tail -n 2 | sed 's/^/  /' >&2
@@ -615,7 +616,14 @@ in
             known=$("$jq" -r --arg n "$name" 'has($n)' "$state/known_marketplaces.json" 2>/dev/null || echo false)
             [ "$known" = true ] || cli marketplace add "$src" || warn "marketplace add $name ($src) failed"
           done
-        cli marketplace update || warn "marketplace update failed"
+        # Update only the marketplaces that declared plugins come from, each by
+        # name and in parallel. The unnamed `marketplace update` also refreshes
+        # the built-in directory, which can hang until the timeout stops it.
+        for m in $("$jq" -r '.enabledPlugins | to_entries[] | select(.value) | .key | select(contains("@"))
+            | split("@")[1] | select(. != "synced")' "$declared" | sort -u); do
+          (T=90 cli marketplace update "$m" || warn "marketplace update $m failed") &
+        done
+        wait
 
         # Plugins: true → install or update, false → uninstall if installed.
         "$jq" -r '.enabledPlugins | to_entries[] | "\(.key) \(.value)"' "$declared" |
