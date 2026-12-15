@@ -1155,6 +1155,18 @@ let
   '';
 
   /**
+    `zse-notify [--sticky] [--sound] [--session NAME] --title T --message M`
+    — one macOS notification for zse (roadmap #79, #80): `alerter` when it
+    is installed (concinnity, ./alerter.nix), in the background; a click
+    runs `zse switch NAME`. Else an osascript banner and a zse log line.
+    Logic in ./zse-notify.sh.
+  */
+  zseNotify = pkgs.writeShellScriptBin "zse-notify" ''
+    export ZSE_SOURCE=${zseSource}
+    exec ${pkgs.bash}/bin/bash ${./zse-notify.sh} "$@"
+  '';
+
+  /**
     `zse-radar` — the `radar` tab of the `oncall` layout (roadmap #80,
     step 1): pages to you, open incidents and firing alerts in one list,
     from one cached Haiku call with read-only incident.io tools (every 60 s
@@ -1163,7 +1175,8 @@ let
   */
   zseRadar = pkgs.writeShellScriptBin "zse-radar" ''
     export JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout \
-      ZSE_INC_SH=${./zse-inc.sh} ZSE_SOURCE=${zseSource}
+      ZSE_INC_SH=${./zse-inc.sh} ZSE_SOURCE=${zseSource} \
+      ZSE_NOTIFY=${zseNotify}/bin/zse-notify
     exec ${pkgs.bash}/bin/bash ${./zse-radar.sh} "$@"
   '';
 
@@ -1341,6 +1354,7 @@ in
       zseShiftCover
       zseInc
       zseRadar
+      zseNotify
       zseTips
       zseSh
       zseShiftNotes
