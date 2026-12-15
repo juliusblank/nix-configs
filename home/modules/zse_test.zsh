@@ -1190,6 +1190,9 @@ _fake_cover() { print -r -- "$*"; }
 check "shift cover"       "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover)" request
 check "shift cover args"  "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover accept CR1)" "accept CR1"
 check "shift usage"       "$(zse shift 2>/dev/null; print $?)" 2
+_fake_inc() { print -r -- "$*"; }
+check "shift incident"    "$(ZSE_INC=_fake_inc zse shift incident EXAMPLE-INC-1)" "choose EXAMPLE-INC-1"
+check "shift incident show" "$(ZSE_INC=_fake_inc zse shift incident)" "choose"
 check "shift work values" "$ZSE_RM_SCHEDULE $ZSE_SHIFT_REPO" "SCHEDULE2 /nonexistent/example-services"
 () {
   local sh=$ZSE_REQ_SCHEDULE rm=$ZSE_RM_SCHEDULE out

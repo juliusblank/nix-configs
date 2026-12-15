@@ -100,7 +100,8 @@ _z_err() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say err $fd "$*"; 
 #   ZSE_QUIET_LOGIN_RE  automation logins whose PR comments are not news
 # The shift layout (roadmap #55) reads its values from the same file:
 # ZSE_RM_SCHEDULE, ZSE_SHIFT_REPO here; the ZSE_REL_* values in
-# zse-release.sh.
+# zse-release.sh; ZSE_INC_UPDATE_MIN (status update interval per
+# severity, `sev1=30 sev2=60 default=120`) in zse-inc.sh.
 typeset -g ZSE_WORK_CONFIG=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
 typeset -g ZSE_NAME_AFFIX=${ZSE_NAME_AFFIX:-} ZSE_BOT_LOGIN_RE=${ZSE_BOT_LOGIN_RE:-}
 typeset -g ZSE_BOT_NAME=${ZSE_BOT_NAME:-bot} ZSE_QUIET_LOGIN_RE=${ZSE_QUIET_LOGIN_RE:-}
@@ -3471,6 +3472,9 @@ usage:
   zse shift cover [request | list | accept ID | decline ID | cancel ID]
                                              incident.io cover requests for your
                                              shift roles (default: request; y/N first)
+  zse shift incident [ID | none | auto]      the incident of the shift session's
+                                             incident tab (no ID: show it; auto:
+                                             the open incident you lead)
 
   USE_CASE   code (default, or $ZSE_LAYOUT), project, ticket, review,
              review-doc, daily, explore, code-resume, shift. A registered
@@ -4697,13 +4701,18 @@ zsep() {
 # zse shift cover [request | list | accept ID | decline ID | cancel ID] —
 # incident.io cover requests for your shift roles (zse-shift-cover; default
 # request). Every action asks y/N first.
+# zse shift incident [ID | none | auto] — the incident of the incident tab
+# (zse-inc choose; no ID shows it).
 _zse_shift() {
-  if [[ ${1:-} != cover ]]; then
-    print -u2 -r "usage: zse shift cover [request | list | accept ID | decline ID | cancel ID]"
-    return 2
-  fi
-  shift
-  ${ZSE_SHIFT_COVER:-zse-shift-cover} "${@:-request}"
+  case ${1:-} in
+    cover) shift; ${ZSE_SHIFT_COVER:-zse-shift-cover} "${@:-request}" ;;
+    incident) shift; ${ZSE_INC:-zse-inc} choose "$@" ;;
+    *)
+      print -u2 -r "usage: zse shift cover [request | list | accept ID | decline ID | cancel ID]
+       zse shift incident [ID | none | auto]"
+      return 2
+      ;;
+  esac
 }
 
 _zse_names() {
@@ -4727,7 +4736,7 @@ _zse() {
     'log:show the zse log'
     'manual-report:PRs reviewed by URL and why the picker missed them'
     'aws:show or set the AWS profiles of a session'
-    'shift:shift cover requests (zse shift cover)'
+    'shift:shift cover requests and the incident tab (zse shift cover | incident)'
     'help:show usage'
   )
   case ${words[2]:-} in
@@ -4769,8 +4778,9 @@ _zse() {
       return
       ;;
     shift)
-      ((CURRENT == 3)) && compadd -- cover
-      ((CURRENT == 4)) && compadd -- request list accept decline cancel
+      ((CURRENT == 3)) && compadd -- cover incident
+      ((CURRENT == 4)) && [[ ${words[3]} == cover ]] && compadd -- request list accept decline cancel
+      ((CURRENT == 4)) && [[ ${words[3]} == incident ]] && compadd -- none auto
       return
       ;;
     ls | pick | help) return ;;
