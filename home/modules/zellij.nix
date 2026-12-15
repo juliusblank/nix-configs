@@ -1110,13 +1110,15 @@ let
 
   /**
     `zse-release` — the release pane of the `shift` layout: release clock,
-    pipeline board (deployment-pipeline pages data and gh), pending QA,
+    pipeline board (the pipeline repo's pages data and gh), pending QA,
     problem list by priority, dispatch keys after a y/N (only as RM). Every
-    60 s within 06:00–17:00 UTC Mon–Fri, else every 5 min. Logic in
-    ./zse-release.sh and ./zse-release.jq; tips in ./zse-tips/release.
+    60 s on weekdays from the canary hour to the cut-off, else every 5 min.
+    Repos, workflows and times come from the work file (ZSE_REL_*). Logic
+    in ./zse-release.sh and ./zse-release.jq; tips in
+    ~/.config/zse/tips/release (ZSE_TIPS_ROOT), else ./zse-tips/release.
   */
   zseRelease = pkgs.writeShellScriptBin "zse-release" ''
-    export ZSE_RELEASE_JQ=${./zse-release.jq} ZSE_SOURCE=${zseSource} ZSE_TIPS_ROOT=${./zse-tips} \
+    export ZSE_RELEASE_JQ=${./zse-release.jq} ZSE_SOURCE=${zseSource} ZSE_TIPS_REPO=${./zse-tips} \
       ZSE_SHIFT_COVER=${zseShiftCover}/bin/zse-shift-cover \
       JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout UNZIP=${pkgs.unzip}/bin/unzip
     exec ${pkgs.bash}/bin/bash ${./zse-release.sh} "$@"
@@ -1137,16 +1139,18 @@ let
 
   /**
     `zse-tips TAB` — the tips pane under a shift list. Shows
-    `zse-tips/<TAB>/<class>.md` (rendered by `bat`) for the problem that the
-    list pane wrote to `~/.cache/zse/shift/<session>.<TAB>.tip` (class TAB
-    text). Checks every 2 s; `q` quits.
+    `<TAB>/<class>.md` (rendered by `bat`) for the problem that the list
+    pane wrote to `~/.cache/zse/shift/<session>.<TAB>.tip` (class TAB text):
+    from your tips (ZSE_TIPS_ROOT, default ~/.config/zse/tips), else from
+    the repo's examples (./zse-tips). Checks every 2 s; `q` quits.
   */
   zseTips = pkgs.writeShellScriptBin "zse-tips" ''
         set -uo pipefail
         tab=''${1:-release}
         cache=''${ZSE_SHIFT_CACHE:-''${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}
         sel="$cache/''${ZELLIJ_SESSION_NAME:-shift}.$tab.tip"
-        root=${./zse-tips}
+        mine=''${ZSE_TIPS_ROOT:-''${XDG_CONFIG_HOME:-$HOME/.config}/zse/tips}
+        repo=${./zse-tips}
         last="-"
         while :; do
           cur=$(cat "$sel" 2>/dev/null)
@@ -1155,6 +1159,8 @@ let
             cls=''${cur%%$'	'*} text=''${cur#*$'	'}
             clear
             rows=$(($(tput lines 2>/dev/null || echo 40) - 1))
+            root=$mine
+            [[ -r $root/$tab/$cls.md ]] || root=$repo
             if [[ -z $cls ]]; then
               printf '[2mtips · no problem selected[0m
     '

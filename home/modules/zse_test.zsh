@@ -24,6 +24,7 @@ ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false 
 ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
 ZSE_REQ_BOT_OWNERS=(max-owner kim-lee-example)
 ZSE_REQ_SCHEDULE=SCHEDULE1 ZSE_REQ_SH_CHANNEL='#support'
+ZSE_RM_SCHEDULE=SCHEDULE2 ZSE_SHIFT_REPO=/nonexistent/example-services
 WORK
 ZSE_TEST_SRC="${0:A:h}/zse.zsh"
 source "$ZSE_TEST_SRC"
@@ -1189,6 +1190,7 @@ _fake_cover() { print -r -- "$*"; }
 check "shift cover"       "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover)" request
 check "shift cover args"  "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover accept CR1)" "accept CR1"
 check "shift usage"       "$(zse shift 2>/dev/null; print $?)" 2
+check "shift work values" "$ZSE_RM_SCHEDULE $ZSE_SHIFT_REPO" "SCHEDULE2 /nonexistent/example-services"
 () {
   local sh=$ZSE_REQ_SCHEDULE rm=$ZSE_RM_SCHEDULE out
   local ans='{"me":"U1","schedules":{"'$sh'":[{"user_id":"U1","user_name":"Me","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T08:00:00Z"},{"user_id":"U2","user_name":"Ann","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T08:00:00Z"}],"'$rm'":[{"user_id":"U3","user_name":"Bob","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T09:00:00Z"},{"user_id":"U1","user_name":"Me","start_at":"2026-12-07T09:00:00Z","end_at":"2026-12-14T09:00:00Z"}]}}'
@@ -1207,6 +1209,9 @@ $ans" | _z_shift_roles_parse 2026-12-01T10:00:00Z)
   claude() { print -r -- called >>"$ZSE_SHIFT_CACHE/calls"; }
   ZSE_TIMEOUT=_no_timeout _z_shift_roles
   check "roles cached 1h"   "$([[ -e $ZSE_SHIFT_CACHE/calls ]] && print called)" ""
+  rm -f "$ZSE_SHIFT_CACHE/roles.json"
+  ZSE_RM_SCHEDULE= ZSE_TIMEOUT=_no_timeout _z_shift_roles
+  check "roles no schedule" "$?/$([[ -e $ZSE_SHIFT_CACHE/calls ]] && print called)" "1/"
   print -r -- '{"sh":false,"rm":true}' >"$ZSE_SHIFT_CACHE/roles.json"
   check "shift mine rm"     "$(_z_shift_mine && print 1)" 1
   print -r -- '{"sh":false,"rm":false}' >"$ZSE_SHIFT_CACHE/roles.json"

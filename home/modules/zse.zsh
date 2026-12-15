@@ -98,6 +98,9 @@ _z_err() { local fd=2; [[ $1 == -1 ]] && { fd=1; shift; }; _z_say err $fd "$*"; 
 #                       `requested by @login` (a regex; empty: no bot)
 #   ZSE_BOT_NAME        the bot's name in the picker (default `bot`)
 #   ZSE_QUIET_LOGIN_RE  automation logins whose PR comments are not news
+# The shift layout (roadmap #55) reads its values from the same file:
+# ZSE_RM_SCHEDULE, ZSE_SHIFT_REPO here; the ZSE_REL_* values in
+# zse-release.sh.
 typeset -g ZSE_WORK_CONFIG=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
 typeset -g ZSE_NAME_AFFIX=${ZSE_NAME_AFFIX:-} ZSE_BOT_LOGIN_RE=${ZSE_BOT_LOGIN_RE:-}
 typeset -g ZSE_BOT_NAME=${ZSE_BOT_NAME:-bot} ZSE_QUIET_LOGIN_RE=${ZSE_QUIET_LOGIN_RE:-}
@@ -2515,11 +2518,13 @@ _z_req_shifts() {
 
 # ----- Shift (roadmap #55) -----
 
-# Release Manager (incident.io); Platform Support is ZSE_REQ_SCHEDULE.
-typeset -g ZSE_RM_SCHEDULE=${ZSE_RM_SCHEDULE:-01M3KR6N98MEC21SWY1PP7HB72}
-# The shift session starts here (its shell is for hotfix cherry-picks);
-# $HOME when the checkout is missing.
-typeset -g ZSE_SHIFT_REPO=${ZSE_SHIFT_REPO:-$HOME/github/taktile-org/workspace-services}
+# The Release Manager schedule (incident.io; the support schedule is
+# ZSE_REQ_SCHEDULE). Set in the work file; empty: no roles lookup (both
+# roles count as yours).
+typeset -g ZSE_RM_SCHEDULE=${ZSE_RM_SCHEDULE:-}
+# The shift session starts here (the release repo, set in the work file;
+# its shell is for hotfix cherry-picks). Empty or missing: $HOME.
+typeset -g ZSE_SHIFT_REPO=${ZSE_SHIFT_REPO:-}
 # roles.json and the release pane's data (zse-release.sh uses the same dir).
 typeset -g ZSE_SHIFT_CACHE=${ZSE_SHIFT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}
 # The roles lookup (claude -p, Haiku, incident.io identity and schedule
@@ -2553,12 +2558,14 @@ _z_shift_roles_parse() {
 
 # _z_shift_roles — your shift roles now in $ZSE_SHIFT_CACHE/roles.json
 # (_z_shift_roles_parse), looked up at most once an hour and once at a
-# time. Fails (and keeps the old file) when incident.io cannot be read.
+# time. Fails (and keeps the old file) when incident.io cannot be read or
+# a schedule ID (ZSE_REQ_SCHEDULE, ZSE_RM_SCHEDULE) is not set.
 _z_shift_roles() {
   emulate -L zsh
   setopt extended_glob
   zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
   local f="$ZSE_SHIFT_CACHE/roles.json" lock="$ZSE_SHIFT_CACHE/roles.lock" out json p now
+  [[ -n $ZSE_REQ_SCHEDULE && -n $ZSE_RM_SCHEDULE ]] || return 1
   [[ -n $f(#qN.mh-1) ]] && return 0
   mkdir -p "$ZSE_SHIFT_CACHE"
   [[ -n $lock(#qN/mm+5) ]] && rm -rf "$lock"
@@ -3620,7 +3627,7 @@ _zse_start() {
   # shift: one session per ISO week (`shift-2026w49`), whatever the name.
   if [[ $uc == shift ]]; then
     [[ $name == shift-<->w<-> ]] || name=$(_z_shift_name)
-    shift_cwd=$ZSE_SHIFT_REPO
+    shift_cwd=${ZSE_SHIFT_REPO:-$HOME}
     [[ -d $shift_cwd ]] || shift_cwd=$HOME
     # The roles lookup (about a minute) runs while the session starts.
     (_z_shift_roles >/dev/null 2>&1 &)

@@ -3,20 +3,27 @@
 # Plain bash, run by the `zse-release` wrapper in zellij.nix, which sets:
 #   ZSE_RELEASE_JQ  zse-release.jq (jq definitions)
 #   ZSE_SOURCE      zse (for the roles lookup, _z_shift_roles)
+#   ZSE_TIPS_REPO   the repo's zse-tips (fallback for the tips and signatures)
 #   JQ, TIMEOUT, UNZIP
 #
-# Shows the release clock, the pipeline board (deployment-pipeline pages
-# data plus gh), the pending QA block and the problem list, sorted by
-# priority. Data from `gh` only (HTTPS, no Claude): every 60 s within
-# 06:00–17:00 UTC Mon–Fri, every 5 min outside; the pages artifact at most
-# every 5 min. The problem on the cursor goes to the tips pane
-# (`<cache>/<session>.release.tip`) and the top problem to the tab name.
+# Shows the release clock, the pipeline board (the pages data of the
+# pipeline repo plus gh), the pending QA block and the problem list, sorted
+# by priority. Data from `gh` only (HTTPS, no Claude): every 60 s on
+# weekdays from the canary hour to the cut-off, every 5 min outside; the
+# pages artifact at most every 5 min. The problem on the cursor goes to the
+# tips pane (`<cache>/<session>.release.tip`) and the top problem to the tab
+# name.
 #
 # Keys: j/k (or arrows) move, c canary, f full, R re-run failed jobs (c f R
 # only when you are RM, else locked; each asks y/N first), v request cover,
 # y / d accept / decline the cover request on the cursor, x cancel your own,
-# o open, n Notion release page, a ask Claude, r refresh, q quit.
+# o open, n release page, a ask Claude, r refresh, q quit.
 # Cover requests go through zse-shift-cover ($ZSE_SHIFT_COVER).
+#
+# The repos, workflows, release times and deploy windows come from the work
+# file (ZSE_WORK_CONFIG, default ~/.config/zse/work.zsh; zsh syntax): the
+# ZSE_REL_* values in home/modules/zse-work.example.zsh. Without the
+# release repos the pane shows one line that says so.
 #
 # ZSE_RELEASE_LIB=1: define the functions only (for zse_release_test.sh).
 
@@ -27,15 +34,59 @@ TIMEOUT=${TIMEOUT:-timeout}
 UNZIP=${UNZIP:-unzip}
 session=${ZELLIJ_SESSION_NAME:-shift}
 C=${ZSE_SHIFT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}
-WS=taktile-org/workspace-services
-TS=taktile-org/taktile-services
-INFRA=taktile-org/taktile-infra
-PIPE=taktile-org/deployment-pipeline
-PAGES_URL=https://musical-broccoli-zq72vyk.pages.github.io/
-NOTION_DB=https://app.notion.com/p/01bfa254ceb741e9b670c5930084bebd
 COVER=${ZSE_SHIFT_COVER:-zse-shift-cover}
-# The infra holiday freeze (inclusive, UTC dates).
-FREEZE_FROM=${ZSE_FREEZE_FROM:-2026-12-23} FREEZE_TO=${ZSE_FREEZE_TO:-2027-01-03}
+
+# ----- Work settings -----
+
+work=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
+WORK_VARS=(ZSE_REL_WS_REPO ZSE_REL_CP_REPO ZSE_REL_INFRA_REPO ZSE_REL_PIPE_REPO ZSE_REL_PAGES_URL
+  ZSE_REL_NOTION_DB ZSE_REL_WF_SCHEDULER ZSE_REL_WF_TAG_CI ZSE_REL_WF_FLEET ZSE_REL_WF_QA_GATE
+  ZSE_REL_WF_CP ZSE_REL_WF_INFRA ZSE_REL_E2E_LABEL ZSE_REL_QA_CHECK ZSE_REL_DAYS ZSE_REL_TAG_AT
+  ZSE_REL_CANARY_AT ZSE_REL_FULL_AT ZSE_REL_CUTOFF ZSE_REL_SOAK_MIN ZSE_REL_SVC_TZ ZSE_REL_SVC_HOURS
+  ZSE_REL_SVC_FRI ZSE_REL_INFRA_TZ ZSE_REL_INFRA_HOURS ZSE_REL_INFRA_FRI ZSE_REL_FREEZE_FROM
+  ZSE_REL_FREEZE_TO)
+if [[ -r $work ]]; then
+  # The maps that the work file fills are declared first: an assignment
+  # to an undeclared map stops the file.
+  # shellcheck disable=SC2016 # expanded by zsh, not here
+  eval "$(zsh -c 'typeset -A ZSE_REPO_SHORT ZSE_REPO_COLOR ZSE_REQ_LABEL ZSE_REQ_QUERY ZSE_REQ_WEIGHT
+    source "$1" >/dev/null 2>&1; shift
+    for v in "$@"; do
+      [[ -n ${(P)v:-} ]] && print -r -- "export $v=${(qq)${(P)v}}"
+    done' zse "$work" "${WORK_VARS[@]}" 2>/dev/null)"
+fi
+
+# Repos (owner/name). WS: the repo that is tagged and released; TS: the
+# services repo with the release scheduler, the E2E PR and the fleet
+# rollout; INFRA: the infra repo; PIPE: the repo whose `github-pages`
+# artifact has the pipeline data (data/<repo name>.json).
+WS=${ZSE_REL_WS_REPO:-} TS=${ZSE_REL_CP_REPO:-} INFRA=${ZSE_REL_INFRA_REPO:-} PIPE=${ZSE_REL_PIPE_REPO:-}
+PAGES_URL=${ZSE_REL_PAGES_URL:-} NOTION_DB=${ZSE_REL_NOTION_DB:-}
+# Workflow file names; an empty one turns its source off.
+WF_SCHED=${ZSE_REL_WF_SCHEDULER:-} WF_TAG_CI=${ZSE_REL_WF_TAG_CI:-} WF_FLEET=${ZSE_REL_WF_FLEET:-}
+WF_QA_GATE=${ZSE_REL_WF_QA_GATE:-} WF_CP=${ZSE_REL_WF_CP:-} WF_INFRA=${ZSE_REL_WF_INFRA:-}
+# The E2E PR's label and the QA check on it.
+E2E_LABEL=${ZSE_REL_E2E_LABEL:-} QA_CHECK=${ZSE_REL_QA_CHECK:-}
+# Release days (ISO weekday digits) and times (HH:MM UTC), soak in minutes.
+REL_DAYS=${ZSE_REL_DAYS:-12345}
+TAG_AT=${ZSE_REL_TAG_AT:-05:00} CANARY_AT=${ZSE_REL_CANARY_AT:-06:00} FULL_AT=${ZSE_REL_FULL_AT:-09:00}
+CUTOFF=${ZSE_REL_CUTOFF:-17:00} SOAK_MIN=${ZSE_REL_SOAK_MIN:-60}
+# Deploy windows: a time zone, HH:MM-HH:MM Mon–Thu and on Friday (`closed`:
+# none); never at the weekend. The freeze (inclusive dates) is for infra.
+SVC_TZ=${ZSE_REL_SVC_TZ:-UTC} SVC_HOURS=${ZSE_REL_SVC_HOURS:-09:00-17:00} SVC_FRI=${ZSE_REL_SVC_FRI:-09:00-17:00}
+INFRA_TZ=${ZSE_REL_INFRA_TZ:-UTC} INFRA_HOURS=${ZSE_REL_INFRA_HOURS:-09:00-17:00} INFRA_FRI=${ZSE_REL_INFRA_FRI:-09:00-17:00}
+FREEZE_FROM=${ZSE_REL_FREEZE_FROM:-} FREEZE_TO=${ZSE_REL_FREEZE_TO:-}
+# Tips: your own (with the log signatures), then the repo's examples
+# (ZSE_TIPS_REPO).
+TIPS_ROOT=${ZSE_TIPS_ROOT:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/tips}
+
+# missing_settings — the names of required work values that are not set.
+missing_settings() {
+  local m=()
+  [[ -n $WS ]] || m+=(ZSE_REL_WS_REPO)
+  [[ -n $TS ]] || m+=(ZSE_REL_CP_REPO)
+  printf '%s' "${m[*]}"
+}
 
 e=$'\e'
 bold="${e}[1m" dim="${e}[2m" red="${e}[31m" green="${e}[32m" yellow="${e}[33m" grey="${e}[90m"
@@ -64,40 +115,55 @@ dur() {
   else printf '%dm' $((s / 60)); fi
 }
 
-# poll_interval EPOCH — 60 s within 06:00–17:00 UTC Mon–Fri, else 300 s.
+# hm_min HH:MM — minutes since midnight.
+hm_min() { echo $((10#${1%%:*} * 60 + 10#${1#*:})); }
+
+# tz_label TZ — the short name of a time zone: `Europe/Paris` → `Paris`.
+tz_label() { echo "${1##*/}"; }
+
+# release_day EPOCH — true on a release day (REL_DAYS, UTC weekday).
+release_day() { [[ $REL_DAYS == *"$(dow "$1")"* ]]; }
+
+# poll_interval EPOCH — 60 s Mon–Fri from the canary's hour to the cut-off
+# (UTC), else 300 s.
 poll_interval() {
-  local h=$((($1 % 86400) / 3600))
-  if (($(dow "$1") <= 5 && h >= 6 && h < 17)); then echo 60; else echo 300; fi
+  local mins=$((($1 % 86400) / 60)) from
+  from=$(($(hm_min "$CANARY_AT") / 60 * 60))
+  if (($(dow "$1") <= 5 && mins >= from && mins < $(hm_min "$CUTOFF"))); then echo 60; else echo 300; fi
 }
 
-# infra_window EPOCH — `open <until>`, `closed` or `freeze <until>`:
-# Mon–Thu 06–17 UTC, Fri 06–12 UTC, holiday freeze FREEZE_FROM..FREEZE_TO.
+# deploy_window EPOCH TZ HOURS FRI_HOURS — `open <HH:MM>` or `closed`:
+# HOURS (`HH:MM-HH:MM` in TZ) Mon–Thu, FRI_HOURS on Friday (`closed`:
+# none), never at the weekend.
+deploy_window() {
+  local hm span
+  hm=$(fmt_t "$1" "$2" %H:%M)
+  case $(fmt_t "$1" "$2" %u) in
+    [1-4]) span=$3 ;;
+    5) span=$4 ;;
+    *) echo closed; return ;;
+  esac
+  if [[ $span == ??:??-??:?? && ! $hm < ${span%-*} && $hm < ${span#*-} ]]; then
+    echo "open ${span#*-}"
+  else
+    echo closed
+  fi
+}
+
+# infra_window EPOCH — `open <until>`, `closed` or `freeze <until>`: the
+# infra window, or the freeze FREEZE_FROM..FREEZE_TO (dates in INFRA_TZ).
 infra_window() {
-  local d h end
-  d=$(fmt_t "$1" UTC %F)
-  if [[ ! $d < $FREEZE_FROM && ! $d > $FREEZE_TO ]]; then echo "freeze $FREEZE_TO"; return; fi
-  h=$((($1 % 86400) / 3600))
-  case $(dow "$1") in
-    [1-4]) end=17 ;;
-    5) end=12 ;;
-    *) echo closed; return ;;
-  esac
-  if ((h >= 6 && h < end)); then printf 'open %02d:00\n' "$end"; else echo closed; fi
+  local d
+  d=$(fmt_t "$1" "$INFRA_TZ" %F)
+  if [[ -n $FREEZE_FROM && -n $FREEZE_TO && ! $d < $FREEZE_FROM && ! $d > $FREEZE_TO ]]; then
+    echo "freeze $FREEZE_TO"
+    return
+  fi
+  deploy_window "$1" "$INFRA_TZ" "$INFRA_HOURS" "$INFRA_FRI"
 }
 
-# services_window EPOCH — `open <until>` or `closed`: taktile-services
-# stg / prod deploy 07:00–18:00 Berlin Mon–Thu, Fri until 15:00.
-services_window() {
-  local d hm end
-  d=$(fmt_t "$1" Europe/Berlin %u)
-  hm=$((10#$(fmt_t "$1" Europe/Berlin %H%M)))
-  case $d in
-    [1-4]) end=1800 ;;
-    5) end=1500 ;;
-    *) echo closed; return ;;
-  esac
-  if ((hm >= 700 && hm < end)); then printf 'open %02d:00\n' $((end / 100)); else echo closed; fi
-}
+# services_window EPOCH — `open <until>` or `closed`: the services window.
+services_window() { deploy_window "$1" "$SVC_TZ" "$SVC_HOURS" "$SVC_FRI"; }
 
 # mark STATE — ✓ ✗ … for a run state.
 mark() {
@@ -110,32 +176,34 @@ mark() {
 }
 
 # clock_line EPOCH TAG TAG_STATE CANARY_STATE CANARY_EVENT SOAK_END FULL_STATE FULL_EVENT
-# — two lines: the release clock (Mon–Thu) and the deploy windows.
+# — two lines: the release clock (on release days) and the deploy windows.
 clock_line() {
   local now=$1 tag=$2 tst=$3 cst=$4 cev=$5 soak=$6 fst=$7 fev=$8 d0 cut line w
   d0=$(day0 "$now")
-  cut=$((d0 + 17 * 3600))
-  line="$(fmt_t "$now" UTC '%a %d %b %H:%M') UTC / $(fmt_t "$now" Europe/Berlin %H:%M) Berlin · "
-  if (($(dow "$now") <= 4)); then
-    line+="tag 05:20 $(mark "$tst")${tag:+ $tag} · canary 06:23 $(mark "$cst")"
+  cut=$((d0 + $(hm_min "$CUTOFF") * 60))
+  line="$(fmt_t "$now" UTC '%a %d %b %H:%M') UTC"
+  [[ $SVC_TZ != UTC ]] && line+=" / $(fmt_t "$now" "$SVC_TZ" %H:%M) $(tz_label "$SVC_TZ")"
+  line+=" · "
+  if release_day "$now"; then
+    line+="tag $TAG_AT $(mark "$tst")${tag:+ $tag} · canary $CANARY_AT $(mark "$cst")"
     [[ $cev == workflow_dispatch ]] && line+=" manual"
     if [[ -n $soak ]]; then
       if ((now < soak)); then line+=" · soak until $(fmt_t "$soak" UTC %H:%M)"; else line+=" · soak done $(fmt_t "$soak" UTC %H:%M)"; fi
     fi
-    line+=" · full 09:23 $(mark "$fst")"
+    line+=" · full $FULL_AT $(mark "$fst")"
     [[ $fev == workflow_dispatch ]] && line+=" manual"
-    if ((now < cut)); then line+=" · cut-off 17:00 ($(dur $((cut - now))) left)"; else line+=" · ${grey}cut-off passed${reset}"; fi
+    if ((now < cut)); then line+=" · cut-off $CUTOFF ($(dur $((cut - now))) left)"; else line+=" · ${grey}cut-off passed${reset}"; fi
   else
-    line+="${grey}no base release today (Mon–Thu)${reset}"
+    line+="${grey}no base release today${reset}"
   fi
   printf '%s\n' "$line"
   w=$(services_window "$now")
   line="windows: services "
-  if [[ $w == open* ]]; then line+="${green}open${reset} to ${w#open } Berlin"; else line+="${grey}closed${reset}"; fi
+  if [[ $w == open* ]]; then line+="${green}open${reset} to ${w#open } $(tz_label "$SVC_TZ")"; else line+="${grey}closed${reset}"; fi
   w=$(infra_window "$now")
   line+=" · infra "
   case $w in
-    open*) line+="${green}open${reset} to ${w#open } UTC" ;;
+    open*) line+="${green}open${reset} to ${w#open } $(tz_label "$INFRA_TZ")" ;;
     freeze*) line+="${orange}freeze${reset} to ${w#freeze }" ;;
     *) line+="${grey}closed${reset}" ;;
   esac
@@ -143,11 +211,11 @@ clock_line() {
 }
 
 # full_allowed EPOCH SOAK_END — fails with the reason when a full release
-# must not start: before the end of the soak, or after 17:00 UTC.
+# must not start: before the end of the soak, or after the cut-off.
 full_allowed() {
   local now=$1 soak=$2 cut
-  cut=$(($(day0 "$now") + 17 * 3600))
-  if ((now >= cut)); then echo "after the 17:00 UTC cut-off"; return 1; fi
+  cut=$(($(day0 "$now") + $(hm_min "$CUTOFF") * 60))
+  if ((now >= cut)); then echo "after the $CUTOFF UTC cut-off"; return 1; fi
   if [[ -z $soak ]]; then echo "no successful canary today (soak end unknown)"; return 1; fi
   if ((now < soak)); then echo "the soak runs until $(fmt_t "$soak" UTC %H:%M) UTC"; return 1; fi
   return 0
@@ -156,35 +224,42 @@ full_allowed() {
 # ----- Commands -----
 
 # dispatch_cmd canary|full — the scheduler dispatch, one word per line.
-dispatch_cmd() { printf '%s\n' gh workflow run ws-release-scheduler.yaml -R "$TS" -f "stage=$1"; }
+dispatch_cmd() { printf '%s\n' gh workflow run "$WF_SCHED" -R "$TS" -f "stage=$1"; }
 
 # rerun_cmd RUN_ID REPO — re-run the failed jobs of a run, one word per line.
 rerun_cmd() { printf '%s\n' gh run rerun "$1" --failed -R "$2"; }
 
 # ----- Classification (pure) -----
 
-# classify_log — a failed job log (and job name) on stdin → the problem
-# class, or nothing when no known signature matches.
-classify_log() {
-  local log
-  log=$(cat)
-  case $log in
-    *"Code storage limit exceeded"*) echo lambda-storage-full ;;
-    *"upload-layers"*) echo layer-upload-failure ;;
-    *"last deployment failed. Manual intervention required"*) echo stuck-stg-module-op ;;
-    *"One or more workspaces upgrades failed"* | *"Stopping further processing due to failure"*) echo fleet-rollout-halted ;;
-    *"default release version should correspond to today"*) echo e2e-pr-not-merged ;;
-    *"Skipping scheduled full release"*) echo scheduler-stopped ;;
-    *"Commit not QAd"* | *"Not all checkboxes are checked"*) echo qa-ticks-missing ;;
-    *"Failing tests are blocking the readiness"*) echo tag-ci-failure ;;
-    *"IAM role gate"*"failed"* | *"IAM role limit"*) echo iam-role-limit ;;
-  esac
+# tip_path TAB FILE — the first readable TAB/FILE in your tips (TIPS_ROOT),
+# then in the repo's examples (ZSE_TIPS_REPO).
+tip_path() {
+  local d
+  for d in "$TIPS_ROOT" "${ZSE_TIPS_REPO:-}"; do
+    [[ -n $d && -r $d/$1/$2 ]] && { printf '%s\n' "$d/$1/$2"; return 0; }
+  done
+  return 1
 }
 
-# qa_parse — the log of a failed Release QA Check job on stdin → JSON
+# classify_log — a failed job log (and job name) on stdin → the problem
+# class, or nothing when no signature matches. The signatures are in
+# release/signatures.tsv of the tips (tip_path): `class<TAB>text`, where
+# text is a glob that the log contains; the first match wins.
+classify_log() {
+  local log f cls pat
+  log=$(cat)
+  f=$(tip_path release signatures.tsv) || return 0
+  while IFS=$'\t' read -r cls pat; do
+    [[ -z $cls || $cls == \#* || -z $pat ]] && continue
+    # shellcheck disable=SC2053 # the signature is a glob on purpose
+    if [[ $log == *$pat* ]]; then echo "$cls"; return 0; fi
+  done <"$f"
+}
+
+# qa_parse — the log of a failed QA check job on stdin → JSON
 # {count, rows, notion}: the "Commit not QAd: …" lines when the log has them
-# (since November 2026 they go to Slack only, so count is usually 0), and
-# today's Notion release page from "Not all checkboxes are checked on <url|…>".
+# (count 0 when the log does not name the commits), and today's release
+# page from "… checked on <url|…>".
 qa_parse() {
   sed -E "s/$e\\[[0-9;]*m//g; s/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z //" | "$JQ" -Rsc '
     split("\n") as $l
@@ -198,11 +273,12 @@ qa_parse() {
 # gh_ ARGS — gh with a 30 s timeout.
 gh_() { "$TIMEOUT" 30 gh "$@"; }
 
-# fetch_pages — the newest github-pages artifact of deployment-pipeline
+# fetch_pages — the newest github-pages artifact of the pipeline repo
 # (2 calls; the download only when the artifact changed), at most every
-# 5 min: data/{taktile-services,workspace-services}.json → $C/pages/.
+# 5 min: data/<name of WS / TS>.json → $C/pages/.
 fetch_pages() {
   local d="$C/pages" id old t f
+  [[ -n $PIPE ]] || return 0
   mkdir -p "$d"
   t=$(now)
   [[ -r $d/fetched ]] && (($(<"$d/fetched") > t - 300)) && return 0
@@ -212,7 +288,7 @@ fetch_pages() {
   old=$(cat "$d/artifact.id" 2>/dev/null)
   [[ $id == "$old" ]] && return 0
   gh_ api "repos/$PIPE/actions/artifacts/$id/zip" >"$d/p.zip.tmp" || { rm -f "$d/p.zip.tmp"; return 1; }
-  for f in taktile-services workspace-services; do
+  for f in "${WS##*/}" "${TS##*/}"; do
     "$UNZIP" -p "$d/p.zip.tmp" artifact.tar | tar -xOf - "./data/$f.json" >"$d/$f.json.tmp" 2>/dev/null \
       && "$JQ" -e .stages "$d/$f.json.tmp" >/dev/null 2>&1 && mv "$d/$f.json.tmp" "$d/$f.json"
     rm -f "$d/$f.json.tmp"
@@ -224,6 +300,25 @@ fetch_pages() {
 # jqd FILTER — run a jq filter with the definitions of zse-release.jq.
 jqd() { "$JQ" "$@"; }
 jlib() { cat "$ZSE_RELEASE_JQ"; }
+
+# cfg_json — the work values that zse-release.jq needs, as JSON (times in
+# minutes since midnight UTC, the soak in seconds).
+cfg_json() {
+  "$JQ" -nc --arg ws "$WS" --arg cp "$TS" --arg infra "$INFRA" --arg days "$REL_DAYS" --arg qa "$QA_CHECK" \
+    --argjson tag "$(hm_min "$TAG_AT")" --argjson canary "$(hm_min "$CANARY_AT")" \
+    --argjson full "$(hm_min "$FULL_AT")" --argjson cutoff "$(hm_min "$CUTOFF")" --argjson soak "$((SOAK_MIN * 60))" \
+    '{ws: $ws, cp: $cp, infra: $infra, days: $days, qa_check: $qa,
+      tag: $tag, canary: $canary, full: $full, cutoff: $cutoff, soak: $soak}'
+}
+CFG=$(cfg_json 2>/dev/null) || CFG='{}'
+
+# runs NAME REPO WORKFLOW ARGS… — `gh run list` of a workflow into
+# NAME.json; `[]` when the repo or the workflow is not set.
+runs() {
+  local n=$1 r=$2 w=$3
+  shift 3
+  if [[ -n $r && -n $w ]]; then save "$n" gh_ run list -R "$r" -w "$w" "$@"; else echo '[]' >"$C/gh/$n.json"; fi
+}
 
 # save NAME CMD… — write CMD's output to $C/gh/NAME.json when it succeeds.
 save() {
@@ -239,22 +334,26 @@ fetch_gh() {
   local today tag green_sha run_fields="databaseId,status,conclusion,createdAt,updatedAt,event,displayTitle,attempt,url"
   mkdir -p "$C/gh" "$C/jobs"
   today=$(fmt_t "$(now)" UTC %F)
-  save sched gh_ run list -R "$TS" -w ws-release-scheduler.yaml -L 10 --json "$run_fields" &
-  save e2e gh_ pr list -R "$TS" -l release-process --json number,title,state,url,createdAt,statusCheckRollup &
-  save dws gh_ run list -R "$TS" -w deploy-workspaces.yaml -L 100 --created ">=$today" --json "$run_fields" &
-  save qatrig gh_ run list -R "$TS" -w notion-qa-prod-trigger.yaml -L 3 --json "$run_fields" &
-  save cp gh_ run list -R "$TS" -w cp-serverless-full.yaml -L 10 --json "$run_fields" &
+  runs sched "$TS" "$WF_SCHED" -L 10 --json "$run_fields" &
+  if [[ -n $E2E_LABEL ]]; then
+    save e2e gh_ pr list -R "$TS" -l "$E2E_LABEL" --json number,title,state,url,createdAt,statusCheckRollup &
+  else
+    echo '[]' >"$C/gh/e2e.json"
+  fi
+  runs dws "$TS" "$WF_FLEET" -L 100 --created ">=$today" --json "$run_fields" &
+  runs qatrig "$TS" "$WF_QA_GATE" -L 3 --json "$run_fields" &
+  runs cp "$TS" "$WF_CP" -L 10 --json "$run_fields" &
   (
     save tags gh_ api "repos/$WS/tags?per_page=3"
     tag=$(jqd -r "$(jlib) today_tag($(now)) // empty" "$C/gh/tags.json" 2>/dev/null)
     if [[ -n $tag ]]; then
-      save tagci gh_ run list -R "$WS" -w ci-orchestrator.yaml -b "$tag" -L 3 --json "$run_fields"
+      runs tagci "$WS" "$WF_TAG_CI" -b "$tag" -L 3 --json "$run_fields"
     else
       echo '[]' >"$C/gh/tagci.json"
     fi
   ) &
   (
-    save infra gh_ run list -R "$INFRA" -w deploy-to-prod.yaml -L 10 --json "$run_fields,headSha"
+    runs infra "$INFRA" "$WF_INFRA" -L 10 --json "$run_fields,headSha"
     green_sha=$(jqd -r "$(jlib) infra_state | .green.headSha // empty" "$C/gh/infra.json" 2>/dev/null)
     [[ -n $green_sha ]] && gh_ api "repos/$INFRA/compare/$green_sha...main" -q .ahead_by >"$C/gh/infra_ahead.tmp" 2>/dev/null \
       && mv "$C/gh/infra_ahead.tmp" "$C/gh/infra_ahead"
@@ -274,13 +373,13 @@ failed_runs() {
   f sched "$TS" 1 'sort_by(.createdAt) | last'
   f dws "$TS" 1 'map(select((.displayTitle // "") | test("release/"))) | sort_by(.createdAt) | last'
   f cp "$TS" 1 '[.[] | select(.status == "completed")] | sort_by(.createdAt) | last'
-  # taktile-infra: ~353 jobs; job and step only, no log.
+  # The infra deploy has hundreds of jobs: job and step only, no log.
   f infra "$INFRA" 0 '[.[] | select(.status == "completed")] | sort_by(.createdAt) | last'
 }
 
 # fetch_details — for each failed run not in the cache: the failed job and
 # step (`gh run view --json jobs`) and the class from its failed-job log;
-# for a failed Release QA Check, the QA rows and the Notion page (qa.json).
+# for a failed QA check, the QA rows and the release page (qa.json).
 fetch_details() {
   local repo id att log j jf cls job url
   while IFS=$'\t' read -r repo id att log; do
@@ -296,8 +395,8 @@ fetch_details() {
     printf '%s' "$j" | jqd -c --arg id "$id" --arg c "$cls" '. + {id: $id} + (if $c != "" then {class: $c} else {} end)' >"$jf.tmp" \
       && mv "$jf.tmp" "$jf"
   done < <(failed_runs)
-  # Release QA Check of the open E2E PR: its job log, once per job.
-  url=$(jqd -r "$(jlib) e2e_pr($(now)) | select(. != null and .qa == \"failure\") | .qa_url" "$C/gh/e2e.json" 2>/dev/null)
+  # The QA check of the open E2E PR: its job log, once per job.
+  url=$(jqd -r --argjson cfg "$CFG" "$(jlib) e2e_pr($(now); \$cfg) | select(. != null and .qa == \"failure\") | .qa_url" "$C/gh/e2e.json" 2>/dev/null)
   if [[ $url =~ /job/([0-9]+) ]]; then
     j=${BASH_REMATCH[1]}
     if [[ $(jqd -r '.job // ""' "$C/gh/qa.json" 2>/dev/null) != "$j" ]]; then
@@ -318,15 +417,15 @@ inputs_json() {
   done
   # covers.json (zse-shift-cover list) lives next to roles.json.
   [[ -s $C/covers.json ]] && args+=(--slurpfile covers "$C/covers.json") || args+=(--argjson covers '[]')
-  for k in workspace-services taktile-services; do
-    f="$C/pages/$k.json"
-    [[ -s $f ]] && args+=(--slurpfile "${k%%-*}" "$f") || args+=(--argjson "${k%%-*}" '[]')
+  for k in ws:"${WS##*/}" ts:"${TS##*/}"; do
+    f="$C/pages/${k#*:}.json"
+    [[ -n ${k#*:} && -s $f ]] && args+=(--slurpfile "${k%%:*}" "$f") || args+=(--argjson "${k%%:*}" '[]')
   done
   {
     cat "$C"/jobs/*.json 2>/dev/null
-  } | jqd -sc "${args[@]}" --arg ahead "$(cat "$C/gh/infra_ahead" 2>/dev/null)" '
-    {sched: $sched[0], e2e: $e2e[0], dws: $dws[0], cp: $cp[0], tags: $tags[0], tagci: $tagci[0],
-     infra: $infra[0], qa: $qa[0], qatrig: $qatrig[0], ws: $workspace[0], ts: $taktile[0], covers: $covers[0],
+  } | jqd -sc "${args[@]}" --argjson cfg "$CFG" --arg ahead "$(cat "$C/gh/infra_ahead" 2>/dev/null)" '
+    {cfg: $cfg, sched: $sched[0], e2e: $e2e[0], dws: $dws[0], cp: $cp[0], tags: $tags[0], tagci: $tagci[0],
+     infra: $infra[0], qa: $qa[0], qatrig: $qatrig[0], ws: $ws[0], ts: $ts[0], covers: $covers[0],
      infra_ahead: ($ahead | tonumber? // null),
      jobs: (map({key: .id, value: .}) | from_entries)}'
 }
@@ -412,8 +511,10 @@ render() {
   fi
   clock_line "$t" "$tag" "$tst" "$cst" "$cev" "$soak" "$fst" "$fev"
   echo
-  for d in workspace-services taktile-services; do
-    if [[ -s $C/pages/$d.json ]]; then
+  for d in "${WS##*/}" "${TS##*/}"; do
+    if [[ -z $PIPE ]]; then
+      :
+    elif [[ -s $C/pages/$d.json ]]; then
       gen=$(jqd -r "$(jlib) .generatedAt | ts // 0" "$C/pages/$d.json" 2>/dev/null)
       gage=$((t - ${gen:-0}))
       jqd -r "$(jlib) board($t)" "$C/pages/$d.json" 2>/dev/null | while IFS= read -r line; do
@@ -423,15 +524,15 @@ render() {
       printf '%s%s: no pages data yet%s\n' "$grey" "$d" "$reset"
     fi
   done
-  infra=$(jqd -rn --argjson d "$in" "$(jlib)"'
+  [[ -n $INFRA ]] && infra=$(jqd -rn --argjson d "$in" --arg name "${INFRA##*/}" "$(jlib)"'
     ($d.infra // []) | infra_state
-    | "taktile-infra  last green \(.green.createdAt | ts | hhmm) \(.green.headSha // "" | .[0:7])"
+    | "\($name)  last green \(.green.createdAt | ts | hhmm) \(.green.headSha // "" | .[0:7])"
       + (if $d.infra_ahead then " · \($d.infra_ahead) merges not applied" else "" end)
       + (if .running > 0 then " · \u001b[33m\(.running) running\u001b[39m" else "" end)
       + (if .failing then " · \u001b[38;5;208mlatest ✗ \(.latest.createdAt | ts | hhmm)\u001b[39m" else "" end)' 2>/dev/null)
-  [[ -n $infra ]] && printf '%s\n' "$infra"
+  [[ -n ${infra:-} ]] && printf '%s\n' "$infra"
   line=$(jqd -rn --argjson d "$in" --argjson now "$t" "$(jlib)"'
-    (($d.e2e // []) | e2e_pr($now)) as $p
+    (($d.e2e // []) | e2e_pr($now; $d.cfg // {})) as $p
     | (($d.qatrig // []) | first) as $q
     | (if $p then "E2E PR #\($p.number): QA \($p.qa) · checks ✓\($p.passing) ✗\($p.failing | length) …\($p.pending)"
        else "E2E PR: none open" end)
@@ -441,7 +542,7 @@ render() {
   # Pending QA ticks (hidden when the QA check passes).
   if [[ -s $C/gh/qa.json ]]; then
     echo
-    jqd -r '"\u001b[1mQA\u001b[22m " + (if .count > 0 then "\(.count) commits not QAd" else "ticks missing — the log does not name the commits; open the Notion page (n)" end),
+    jqd -r '"\u001b[1mQA\u001b[22m " + (if .count > 0 then "\(.count) commits not QAd" else "ticks missing — the log does not name the commits; open the release page (n)" end),
       (.rows[0:8][] | "  · " + .)' "$C/gh/qa.json" 2>/dev/null
   fi
 
@@ -519,6 +620,7 @@ handle_key() {
     c | f | R)
       # Locked: one status line, no prompt.
       if ! is_rm; then msg="Not RM — RM now: $(roles_get rm_name)"; return; fi
+      if [[ $k != R && -z $WF_SCHED ]]; then msg="no release scheduler: set ZSE_REL_WF_SCHEDULER in the work file"; return; fi
       case $k in
         c)
           mapfile -t cmd < <(dispatch_cmd canary)
@@ -535,8 +637,8 @@ handle_key() {
           mapfile -t cmd < <(rerun_cmd "$id" "$repo")
           att=$(gh_ run view "$id" -R "$repo" --json attempt -q .attempt 2>/dev/null)
           if ! confirm "${cmd[*]}?"; then msg="cancelled"; return; fi
-          # PM-180: no blind re-runs. A run that failed twice asks again.
-          if ((${att:-1} >= 2)) && ! confirm "This run failed ${att} times. A deterministic failure needs a fix, not a re-run (PM-180). Re-run anyway?"; then
+          # No blind re-runs: a run that failed twice asks again.
+          if ((${att:-1} >= 2)) && ! confirm "This run failed ${att} times. A deterministic failure needs a fix, not a re-run. Re-run anyway?"; then
             msg="cancelled"
             return
           fi
@@ -546,12 +648,14 @@ handle_key() {
       ;;
     o)
       link=$(selected 5) || link=""
-      open "${link:-$PAGES_URL}" >/dev/null 2>&1
+      link=${link:-$PAGES_URL}
+      if [[ -n $link ]]; then open "$link" >/dev/null 2>&1; else msg="no link (ZSE_REL_PAGES_URL is not set)"; fi
       ;;
     n)
       # Today's release page (from the QA check log), else the database.
       link=$(jqd -r '.notion // empty' "$C/gh/qa.json" 2>/dev/null)
-      open "${link:-$NOTION_DB}" >/dev/null 2>&1
+      link=${link:-$NOTION_DB}
+      if [[ -n $link ]]; then open "$link" >/dev/null 2>&1; else msg="no release page (ZSE_REL_NOTION_DB is not set)"; fi
       ;;
     a) ask_claude ;;
     v) cover_run request ;;
@@ -585,9 +689,9 @@ ask_claude() {
   local text cls link pane prompt tip
   text=$(selected 4) || { msg="no problem on the cursor"; return; }
   cls=$(selected 3) link=$(selected 5)
-  tip="${ZSE_TIPS_ROOT:-}/release/$cls.md"
+  tip=$(tip_path release "$cls.md") || tip=""
   prompt="Analyse this release problem from the zse-release pane: $text${link:+ ($link)}. Problem class: $cls."
-  [[ -r $tip ]] && prompt+=" Use the tip in $tip as context."
+  [[ -n $tip ]] && prompt+=" Use the tip in $tip as context."
   pane=$(cat "${XDG_CACHE_HOME:-$HOME/.cache}/zse/sessions/$session.claude-pane" 2>/dev/null)
   if [[ -n $pane ]] && zellij action write-chars --pane-id "$pane" "$prompt" >/dev/null 2>&1; then
     zellij action send-keys --pane-id "$pane" Enter >/dev/null 2>&1
@@ -601,6 +705,13 @@ ask_claude() {
 [[ ${ZSE_RELEASE_LIB:-} == 1 ]] && return 0 2>/dev/null
 
 # ----- Main loop -----
+
+missing=$(missing_settings)
+if [[ -n $missing ]]; then
+  printf '%szse-release: set %s in the work file (%s); q quits%s\n' "$grey" "$missing" "$work" "$reset"
+  while read -rsn1 key && [[ $key != q ]]; do :; done
+  exit 0
+fi
 
 mkdir -p "$C"
 tab_id=$(zellij action list-panes --tab --json 2>/dev/null \

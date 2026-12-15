@@ -9,9 +9,16 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # Never touch the real zse state or cache.
 export XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state ZSE_SHIFT_CACHE=$tmp/cache/zse/shift
-export TZ=Europe/Berlin JQ=jq
-unset ZSE_SOURCE
+export TZ=Europe/Paris JQ=jq
+unset ZSE_SOURCE ZSE_REQ_SCHEDULE ZSE_RM_SCHEDULE
 mkdir -p "$ZSE_SHIFT_CACHE"
+# A test work file with example schedule IDs, never ~/.config/zse/work.zsh.
+export ZSE_WORK_CONFIG=$tmp/work.zsh
+cat >"$ZSE_WORK_CONFIG" <<'WORK'
+ZSE_REPO_SHORT[example-services]=svc
+ZSE_REQ_SCHEDULE=01EXAMPLESCHEDULEID0000000
+ZSE_RM_SCHEDULE=01EXAMPLERMSCHEDULE0000000
+WORK
 
 ZSE_COVER_LIB=1
 # shellcheck source-path=SCRIPTDIR source=zse-shift-cover.sh
@@ -42,9 +49,17 @@ check() {
 }
 ep() { jq -rn --arg t "$1" '$t | fromdate'; }
 export ZSE_NOW
-ZSE_NOW=$(ep 2026-12-01T10:00:00Z) # Tuesday 11:00 in Berlin
+ZSE_NOW=$(ep 2026-12-01T10:00:00Z) # Tuesday 11:00 in Paris
 
-# ----- Time: local (Europe/Berlin) → UTC Z -----
+# ----- Work file -----
+check "work schedules"    "$SH_SCHEDULE $RM_SCHEDULE" "01EXAMPLESCHEDULEID0000000 01EXAMPLERMSCHEDULE0000000"
+check "no schedule"       "$(RM_SCHEDULE="" cmd_request </dev/null; echo "rc=$?")" "zse-shift-cover: set ZSE_REQ_SCHEDULE and ZSE_RM_SCHEDULE in the work file ($ZSE_WORK_CONFIG).
+rc=0"
+check "no schedule list"  "$(SH_SCHEDULE="" cmd_list 2>&1; echo "rc=$?")" "zse-shift-cover: set ZSE_REQ_SCHEDULE and ZSE_RM_SCHEDULE in the work file ($ZSE_WORK_CONFIG).
+rc=0"
+check "no schedule call"  "$([[ -e $CLAUDE_LOG ]] && echo called)" ""
+
+# ----- Time: local (Europe/Paris) → UTC Z -----
 check "time hh:mm"        "$(parse_time 14:00)"              2026-12-01T13:00:00Z
 check "time tomorrow"     "$(parse_time 'tomorrow 09:00')"   2026-12-02T08:00:00Z
 check "time today"        "$(parse_time 'today 9:30')"       2026-12-01T08:30:00Z
@@ -55,7 +70,7 @@ check "time dst"          "$(parse_time '2026-03-29 03:30')" 2026-03-29T01:30:00
 check "time spaces"       "$(parse_time '  14:00 ')"         2026-12-01T13:00:00Z
 check "time bad"          "$(parse_time 'next week' || echo bad)" bad
 check "time no default"   "$(parse_time '' || echo bad)"     bad
-# Tomorrow across the year end, from 23:30 Berlin.
+# Tomorrow across the year end, from 23:30 Paris.
 check "time new year"     "$(ZSE_NOW=$(ep 2026-12-31T22:30:00Z) parse_time 'tomorrow 08:00')" 2027-01-01T07:00:00Z
 
 # ----- Roles -----
@@ -72,15 +87,15 @@ check "no role no call"   "$([[ -e $CLAUDE_LOG ]] && echo called)" ""
 echo '{"sh":false,"rm":true}' >"$ZSE_SHIFT_CACHE/roles.json"
 # Only RM is mine: no role question. start, end, person, message, then n.
 out=$(printf '14:00\n18:00\nAnn Example\nat the doctor\nn' | cmd_request)
-check "request shows"     "$(grep '^cover_request_create' <<<"$out")" "cover_request_create: role rm, schedule_id 01M3KR6N98MEC21SWY1PP7HB72, start_at 2026-12-01T13:00:00Z, end_at 2026-12-01T17:00:00Z, candidate: Ann Example (resolved by user_list), message: at the doctor"
+check "request shows"     "$(grep '^cover_request_create' <<<"$out")" "cover_request_create: role rm, schedule_id 01EXAMPLERMSCHEDULE0000000, start_at 2026-12-01T13:00:00Z, end_at 2026-12-01T17:00:00Z, candidate: Ann Example (resolved by user_list), message: at the doctor"
 check "request n no call" "$([[ -e $CLAUDE_LOG ]] && echo called)" ""
 CLAUDE_OUT='{"id":"CR9","state":"created"}'
 out=$(printf '14:00\n18:00\nAnn Example\nat the doctor\ny' | cmd_request)
 check "request answer"    "$(tail -n1 <<<"$out")" '{"id":"CR9","state":"created"}'
 IFS='|' read -r -a call <"$CLAUDE_LOG"
 check "request argv"      "${call[*]:0:7}" "-p --model haiku --allowedTools mcp__claude_ai_incident_io__cover_request_create,mcp__claude_ai_incident_io__user_list --output-format text"
-check "request prompt"    "${call[7]}" "$(request_prompt 01M3KR6N98MEC21SWY1PP7HB72 2026-12-01T13:00:00Z 2026-12-01T17:00:00Z 'Ann Example' 'at the doctor')"
-check "prompt values"     "$([[ ${call[7]} == *'schedule_id "01M3KR6N98MEC21SWY1PP7HB72", start_at "2026-12-01T13:00:00Z", end_at "2026-12-01T17:00:00Z"'* && ${call[7]} == *'user_list with query "Ann Example"'* && ${call[7]} == *'message: "at the doctor"'* ]] && echo 1)" 1
+check "request prompt"    "${call[7]}" "$(request_prompt 01EXAMPLERMSCHEDULE0000000 2026-12-01T13:00:00Z 2026-12-01T17:00:00Z 'Ann Example' 'at the doctor')"
+check "prompt values"     "$([[ ${call[7]} == *'schedule_id "01EXAMPLERMSCHEDULE0000000", start_at "2026-12-01T13:00:00Z", end_at "2026-12-01T17:00:00Z"'* && ${call[7]} == *'user_list with query "Ann Example"'* && ${call[7]} == *'message: "at the doctor"'* ]] && echo 1)" 1
 check "request refresh"   "$(cat "$tmp/bg.log")" list_bg
 : >"$CLAUDE_LOG"
 # No person: only cover_request_create, no candidates.
@@ -97,15 +112,15 @@ check "request bad no call" "$(wc -c <"$CLAUDE_LOG" | tr -d ' ')" 0
 rm -f "$ZSE_SHIFT_CACHE/roles.json"
 check "request role ask"  "$(printf 'xx\n' | cmd_request | tail -n1)" "zse-shift-cover: 'xx' is not one of your roles (rm sh)."
 printf 'sh\n14:00\n18:00\n\n\ny' | cmd_request >/dev/null
-check "request sh sched"  "$([[ $(cat "$CLAUDE_LOG") == *'schedule_id "01KY4FJZ1S64RZPPN1JR95R9TQ"'* ]] && echo 1)" 1
+check "request sh sched"  "$([[ $(cat "$CLAUDE_LOG") == *'schedule_id "01EXAMPLESCHEDULEID0000000"'* ]] && echo 1)" 1
 : >"$CLAUDE_LOG"
 
 # ----- list → covers.json -----
 CLAUDE_OUT='Sure. {"me":"U1","requests":[
-{"id":"CR1","schedule_id":"01M3KR6N98MEC21SWY1PP7HB72","start_at":"2026-12-01T13:00:00Z","end_at":"2026-12-01T17:00:00Z","state":"created","message":"doctor","requester_id":"U2","requester_name":"Ann"},
-{"id":"CR2","schedule_id":"01KY4FJZ1S64RZPPN1JR95R9TQ","start_at":"2026-12-02T08:00:00Z","end_at":"2026-12-03T08:00:00Z","state":"accepted","message":"","requester_id":"U1","requester_name":"Me"},
-{"id":"CR1","schedule_id":"01M3KR6N98MEC21SWY1PP7HB72","start_at":"2026-12-01T13:00:00Z","end_at":"2026-12-01T17:00:00Z","state":"created","message":"doctor","requester_id":"U2","requester_name":"Ann"}]}'
-check "parse covers"      "$(printf '%s' "$CLAUDE_OUT" | tr -d '\n' | sed 's/^Sure. //' | covers_parse "$ZSE_NOW")" '{"at":"2026-12-01T10:00:00Z","items":[{"id":"CR1","schedule_id":"01M3KR6N98MEC21SWY1PP7HB72","role":"rm","start_at":"2026-12-01T13:00:00Z","end_at":"2026-12-01T17:00:00Z","requester":"Ann","state":"created","me_as":"candidate","message":"doctor"},{"id":"CR2","schedule_id":"01KY4FJZ1S64RZPPN1JR95R9TQ","role":"sh","start_at":"2026-12-02T08:00:00Z","end_at":"2026-12-03T08:00:00Z","requester":"Me","state":"accepted","me_as":"requester","message":""}]}'
+{"id":"CR1","schedule_id":"01EXAMPLERMSCHEDULE0000000","start_at":"2026-12-01T13:00:00Z","end_at":"2026-12-01T17:00:00Z","state":"created","message":"doctor","requester_id":"U2","requester_name":"Ann"},
+{"id":"CR2","schedule_id":"01EXAMPLESCHEDULEID0000000","start_at":"2026-12-02T08:00:00Z","end_at":"2026-12-03T08:00:00Z","state":"accepted","message":"","requester_id":"U1","requester_name":"Me"},
+{"id":"CR1","schedule_id":"01EXAMPLERMSCHEDULE0000000","start_at":"2026-12-01T13:00:00Z","end_at":"2026-12-01T17:00:00Z","state":"created","message":"doctor","requester_id":"U2","requester_name":"Ann"}]}'
+check "parse covers"      "$(printf '%s' "$CLAUDE_OUT" | tr -d '\n' | sed 's/^Sure. //' | covers_parse "$ZSE_NOW")" '{"at":"2026-12-01T10:00:00Z","items":[{"id":"CR1","schedule_id":"01EXAMPLERMSCHEDULE0000000","role":"rm","start_at":"2026-12-01T13:00:00Z","end_at":"2026-12-01T17:00:00Z","requester":"Ann","state":"created","me_as":"candidate","message":"doctor"},{"id":"CR2","schedule_id":"01EXAMPLESCHEDULEID0000000","role":"sh","start_at":"2026-12-02T08:00:00Z","end_at":"2026-12-03T08:00:00Z","requester":"Me","state":"accepted","me_as":"requester","message":""}]}'
 check "parse error"       "$(echo ERROR | covers_parse "$ZSE_NOW")" ""
 CLAUDE_OUT=$(printf '%s' "$CLAUDE_OUT" | tr -d '\n' | sed 's/^Sure. //')
 cmd_list

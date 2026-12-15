@@ -15,6 +15,11 @@
 # request, accept, decline and cancel print the exact action and ask y/N
 # before anything is sent.
 #
+# The two incident.io schedules come from the work file (ZSE_WORK_CONFIG,
+# default ~/.config/zse/work.zsh; zsh syntax): ZSE_REQ_SCHEDULE (support)
+# and ZSE_RM_SCHEDULE (Release Manager). Without them, request and list
+# print one line that says so.
+#
 # ZSE_COVER_LIB=1: define the functions only (for zse_release_test.sh).
 
 set -uo pipefail
@@ -22,8 +27,19 @@ set -uo pipefail
 JQ=${JQ:-jq}
 TIMEOUT=${TIMEOUT:-timeout}
 C=${ZSE_SHIFT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}
-SH_SCHEDULE=${ZSE_REQ_SCHEDULE:-01KY4FJZ1S64RZPPN1JR95R9TQ}
-RM_SCHEDULE=${ZSE_RM_SCHEDULE:-01M3KR6N98MEC21SWY1PP7HB72}
+work=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
+if [[ -r $work ]]; then
+  # The maps that the work file fills are declared first: an assignment
+  # to an undeclared map stops the file.
+  # shellcheck disable=SC2016 # expanded by zsh, not here
+  eval "$(zsh -c 'typeset -A ZSE_REPO_SHORT ZSE_REPO_COLOR ZSE_REQ_LABEL ZSE_REQ_QUERY ZSE_REQ_WEIGHT
+    source "$1" >/dev/null 2>&1
+    for v in ZSE_REQ_SCHEDULE ZSE_RM_SCHEDULE; do
+      [[ -n ${(P)v:-} ]] && print -r -- "export $v=${(qq)${(P)v}}"
+    done' zse "$work" 2>/dev/null)"
+fi
+SH_SCHEDULE=${ZSE_REQ_SCHEDULE:-}
+RM_SCHEDULE=${ZSE_RM_SCHEDULE:-}
 T_CREATE=mcp__claude_ai_incident_io__cover_request_create
 T_USERS=mcp__claude_ai_incident_io__user_list
 T_LIST=mcp__claude_ai_incident_io__cover_request_list
@@ -106,6 +122,13 @@ my_roles() {
   done
 }
 
+# need_schedules — true when both schedule IDs are set; else one line.
+need_schedules() {
+  [[ -n $SH_SCHEDULE && -n $RM_SCHEDULE ]] && return 0
+  echo "zse-shift-cover: set ZSE_REQ_SCHEDULE and ZSE_RM_SCHEDULE in the work file ($work)."
+  return 1
+}
+
 # schedule_of ROLE — the incident.io schedule ID of rm or sh.
 schedule_of() { case $1 in rm) echo "$RM_SCHEDULE" ;; sh) echo "$SH_SCHEDULE" ;; *) return 1 ;; esac; }
 
@@ -153,6 +176,7 @@ ask() { local _v; read -r -p "$2" _v; printf -v "$1" '%s' "$_v"; }
 
 cmd_request() {
   local roles=() role sched start end s_in e_in person message tools prompt out
+  need_schedules || return 0
   mapfile -t roles < <(my_roles)
   if ((${#roles[@]} == 0)); then
     echo "zse-shift-cover: no role is yours now (roles.json); nothing to cover."
@@ -218,6 +242,7 @@ covers_parse() {
 
 cmd_list() {
   local lock="$C/covers.lock" out json
+  need_schedules >&2 || return 0
   mkdir -p "$C"
   # A lock older than 5 minutes is left over from a run that died.
   [[ -d $lock && -n $(find "$lock" -maxdepth 0 -mmin +5 2>/dev/null) ]] && rm -rf "$lock"

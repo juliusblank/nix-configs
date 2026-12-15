@@ -1,7 +1,8 @@
 # zse work settings: an example. Copy it to ~/.config/zse/work.zsh (not
 # tracked; ZSE_WORK_CONFIG changes the path) and put in your own values.
 # zse sources the file after its defaults, so every line here wins; the
-# review status pane (zse-ci) reads the four scalars at the top.
+# review status pane (zse-ci) reads the four scalars at the top, the shift
+# panes (zse-release, zse-shift-cover) the values at the end.
 # See "Work settings" in zse.zsh and docs/usage/zellij.md.
 
 # Drop this prefix / suffix from repo names and logins:
@@ -44,3 +45,51 @@ ZSE_REQ_SCHEDULE=01EXAMPLESCHEDULEID0000000
 # Claude status line: a red PROD badge for AWS accounts whose name (the part
 # of the profile before the first dot) matches this ERE. Empty: none.
 ZSE_AWS_PROD_RE='prod'
+
+# Shift layout (roadmap #55). The Release Manager schedule (incident.io;
+# the support schedule is ZSE_REQ_SCHEDULE above). Without both IDs there
+# is no roles lookup (both roles count as yours) and no cover requests.
+ZSE_RM_SCHEDULE=01EXAMPLERMSCHEDULE0000000
+# The shift session starts in the release repo (default: $HOME).
+ZSE_SHIFT_REPO=$HOME/github/example-org/example-services
+
+# The release pane (zse-release). Required: the repo that is tagged and
+# released (WS) and the services repo with the release scheduler, the E2E
+# PR and the fleet rollout (CP). Optional: the infra repo and the repo whose
+# `github-pages` artifact has the pipeline data (data/<repo name>.json).
+ZSE_REL_WS_REPO=example-org/example-services
+ZSE_REL_CP_REPO=example-org/example-platform
+ZSE_REL_INFRA_REPO=example-org/example-infra
+ZSE_REL_PIPE_REPO=example-org/example-pipeline
+# `o` without a link opens the pipeline site; `n` without today's release
+# page opens the release database.
+ZSE_REL_PAGES_URL=https://example.invalid/pipeline/
+ZSE_REL_NOTION_DB=https://example.invalid/releases
+# Workflow file names (an empty one turns that source off): the release
+# scheduler (dispatched by `c` / `f` with stage=canary|full), the CI on the
+# release tag (WS), the fleet rollout, the services QA gate, the control
+# plane deploy (CP) and the infra deploy (INFRA).
+ZSE_REL_WF_SCHEDULER=release-scheduler.yaml
+ZSE_REL_WF_TAG_CI=tag-ci.yaml
+ZSE_REL_WF_FLEET=fleet-deploy.yaml
+ZSE_REL_WF_QA_GATE=qa-gate.yaml
+ZSE_REL_WF_CP=cp-deploy.yaml
+ZSE_REL_WF_INFRA=infra-deploy.yaml
+# The E2E PR's label (CP) and the QA check on it.
+ZSE_REL_E2E_LABEL=release-e2e
+ZSE_REL_QA_CHECK='QA Check'
+# Release days (ISO weekday digits; default 12345) and times in UTC
+# (defaults: tag 05:00, canary cron 06:00, full cron 09:00, cut-off 17:00,
+# soak 60 min after the canary).
+ZSE_REL_DAYS=1234
+ZSE_REL_TAG_AT=05:00 ZSE_REL_CANARY_AT=06:00 ZSE_REL_FULL_AT=09:00
+ZSE_REL_CUTOFF=17:00 ZSE_REL_SOAK_MIN=60
+# Deploy windows: a time zone, the hours Mon–Thu and on Friday (`closed`:
+# none); never at the weekend. Defaults: UTC, 09:00-17:00 every weekday.
+# The freeze (inclusive dates; default none) closes the infra window.
+ZSE_REL_SVC_TZ=Europe/Paris ZSE_REL_SVC_HOURS=08:00-18:00 ZSE_REL_SVC_FRI=08:00-14:00
+ZSE_REL_INFRA_TZ=UTC ZSE_REL_INFRA_HOURS=07:00-16:00 ZSE_REL_INFRA_FRI=07:00-11:00
+ZSE_REL_FREEZE_FROM=2026-12-20 ZSE_REL_FREEZE_TO=2027-01-05
+# Tips and log signatures are files, not values: ~/.config/zse/tips/release/
+# (<class>.md, signatures.tsv; ZSE_TIPS_ROOT changes the path). The repo's
+# home/modules/zse-tips/release/ has an example of each.

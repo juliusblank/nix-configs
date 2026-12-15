@@ -262,7 +262,7 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse_shift_cover_test.sh  # unit checks for zse-shift-cover (bash home/modules/zse_shift_cover_test.sh)
 │       ├── zse-statusline.sh  # Claude Code status line: the session's AWS profile
 │       ├── zse_statusline_test.sh  # unit checks for zse-statusline.sh
-│       ├── zse-tips/      # shift layout tips, one file per problem class
+│       ├── zse-tips/      # shift layout: example tip and log signatures (yours: ~/.config/zse/tips)
 │       ├── zse-work.example.zsh  # example work settings for zse (copy to ~/.config/zse/work.zsh)
 │       └── extra-allowed-signers.nix  # per-host SSH allowed_signers
 ├── hosts/

@@ -2,7 +2,15 @@
 #
 # Only `def`s: zse-release.sh puts a filter after them
 # (`jq "$(cat zse-release.jq) board($now)"`). Inputs are the raw `gh` JSON
-# and the deployment-pipeline pages data; times are epoch seconds.
+# and the pipeline's pages data; times are epoch seconds. The work values
+# (repos, release days and times, the QA check) come in as `cfg` (see
+# cfg_json in zse-release.sh; cfg_default below without them).
+
+# The release settings without a work file: release days (ISO weekday
+# digits), times in minutes since midnight UTC, the soak in seconds.
+def cfg_default: {ws: "", cp: "", infra: "", qa_check: "", days: "12345",
+  tag: 300, canary: 360, full: 540, cutoff: 1020, soak: 3600};
+def cfg($c): cfg_default + ($c // {});
 
 # ISO time (with or without fractional seconds) → epoch seconds; null stays null.
 def ts: if . == null or . == "" then null
@@ -16,6 +24,10 @@ def dur: if . == null then "-"
 
 # Epoch → "HH:MM" UTC.
 def hhmm: if . == null then "--:--" else todate[11:16] end;
+
+# Minutes since midnight → "HH:MM".
+def mhm: def p2: tostring | if length < 2 then "0" + . else . end;
+  "\((. / 60 | floor) | p2):\(. % 60 | p2)";
 
 # Day of week of an epoch (UTC): 1 = Monday … 7 = Sunday.
 def dow: (((. / 86400) | floor) + 3) % 7 + 1;
@@ -31,10 +43,10 @@ def pad($n): tostring | if length >= $n then .[0:$n] else . + (" " * ($n - lengt
 # ----- Pipeline board (pages data) -----
 
 # One line per stage: key, ref (else short sha), age, waiting PRs, a deploy
-# in progress; for workspace-services also the prod workspace counts and the
+# in progress; for the released repo also the prod workspace counts and the
 # names of failed / stopped workspaces (at most 3). Input: one pages file.
 def board($now):
-  (.repo // "?" | sub("^taktile-org/"; "")) as $repo
+  (.repo // "?" | sub("^[^/]*/"; "")) as $repo
   | (.generatedAt | ts) as $gen
   | "\($repo)  \u001b[2mdata \(if $gen then ($now - $gen | dur) else "?" end) old\(if .refreshFailed then " · refresh failed" else "" end)\u001b[22m",
     (.stages[]?
@@ -61,16 +73,17 @@ def stragglers:
 
 # ----- Release state (gh) -----
 
-# ws-release-scheduler runs (gh run list JSON) → today's runs with a stage.
-# A scheduled run before 08:00 UTC is the canary (cron 06:23), later the full
-# one (cron 09:23). A dispatched run has no stage in its title: it counts as
-# the canary until a canary succeeded today, then as the full run.
-def sched_today($now):
+# Release scheduler runs (gh run list JSON) → today's runs with a stage.
+# A scheduled run before the full cron ($cfg.full) is the canary, later the
+# full one. A dispatched run has no stage in its title: it counts as the
+# canary until a canary succeeded today, then as the full run.
+def sched_today($now; $cfg):
   ($now | day0) as $d0
+  | (cfg($cfg).full * 60) as $full
   | [.[] | select((.createdAt | ts) >= $d0)] | sort_by(.createdAt)
   | reduce .[] as $r ({canary_done: false, runs: []};
       ($r.createdAt | ts) as $c
-      | (if $r.event == "schedule" then (if $c - $d0 < 8 * 3600 then "canary" else "full" end)
+      | (if $r.event == "schedule" then (if $c - $d0 < $full then "canary" else "full" end)
          elif .canary_done then "full" else "canary" end) as $stage
       | .runs += [{id: $r.databaseId, stage: $stage, state: ($r | runstate), event: $r.event,
                    start: $c, end: ($r.updatedAt | ts), url: ($r.url // ""), attempt: ($r.attempt // 1)}]
@@ -87,7 +100,7 @@ def today_tag($now):
   | [.[]? | .name | select(test("^v" + $day + "(\\.[0-9]+)?$"))]
   | sort_by(if test("\\.") then (split(".")[-1] | tonumber) else 0 end) | last;
 
-# taktile-infra deploy-to-prod runs → {latest, green, failing}: the newest
+# Infra deploy runs → {latest, green, failing}: the newest
 # completed run, the newest green one, and whether the newest completed run
 # failed (a newer green run means main is applied).
 def infra_state:
@@ -97,19 +110,21 @@ def infra_state:
      running: ([.[] | select(.status != "completed")] | length),
      failing: (($done | first | .conclusion) == "failure")};
 
-# The open E2E PR (label release-process) of the last 36 hours → {number,
-# title, url, created, qa, qa_url, failing, pending, passing} or null. Older
-# open PRs are left-overs of past releases.
-def e2e_pr($now):
-  [.[]? | select(.state == "OPEN" and (.createdAt | ts) >= $now - 36 * 3600)] | sort_by(.createdAt) | last
+# The open E2E PR (the E2E label) of the last 36 hours → {number, title,
+# url, created, qa, qa_url, failing, pending, passing} or null; qa is the
+# state of the QA check ($cfg.qa_check). Older open PRs are left-overs of
+# past releases.
+def e2e_pr($now; $cfg):
+  cfg($cfg).qa_check as $qname
+  | [.[]? | select(.state == "OPEN" and (.createdAt | ts) >= $now - 36 * 3600)] | sort_by(.createdAt) | last
   | if . == null then null else
       (.statusCheckRollup // []) as $c
       | def st: (.conclusion // .state // .status // "" | ascii_downcase);
-      ([$c[] | select((.name // .context) == "Release QA Check")] | last) as $qa
+      ([$c[] | select($qname != "" and (.name // .context) == $qname)] | last) as $qa
       | {number, title, url, created: (.createdAt | ts),
          qa: (if $qa then ($qa | st) else "none" end),
          qa_url: ($qa.detailsUrl // ""),
-         failing: [$c[] | select((.name // .context) != "Release QA Check")
+         failing: [$c[] | select((.name // .context) != $qname)
                    | select(st | IN("failure", "error", "timed_out", "cancelled", "action_required")) | (.name // .context)],
          pending: [$c[] | select(st | IN("", "pending", "queued", "in_progress", "expected"))] | length,
          passing: [$c[] | select(st | IN("success", "skipped", "neutral"))] | length}
@@ -158,14 +173,16 @@ def cover_rows($now; $covers):
     else empty end;
 
 # All problems, sorted by priority, then age (oldest first). $d: an object
-# with the inputs (each may be null): ws, ts (pages data), sched, tags,
+# with the inputs (each may be null): cfg, ws, ts (pages data), sched, tags,
 # tagci, e2e, dws, cp, infra, infra_ahead, jobs, qa.
 def problems($now; $d):
-  ($now | day0) as $d0
-  | (($now | dow) <= 4) as $rday
-  | ($d0 + 17 * 3600) as $cutoff
+  cfg($d.cfg) as $cfg
+  | ($now | day0) as $d0
+  | ($cfg.days | contains($now | dow | tostring)) as $rday
+  | ($d0 + $cfg.cutoff * 60) as $cutoff
+  | ($d0 + ($cfg.canary / 60 | floor) * 3600) as $morning
   | ($d.jobs // {}) as $jobs
-  | (($d.sched // []) | sched_today($now)) as $runs
+  | (($d.sched // []) | sched_today($now; $cfg)) as $runs
   | stage_run($runs; "canary") as $can
   | stage_run($runs; "full") as $full
   | [
@@ -176,19 +193,19 @@ def problems($now; $d):
         | if $r and ($r | runstate) == "failure" then
             problem(run_class($jobs; $r.databaseId; "tag-ci-failure");
               "tag CI failed: \($tag)\(run_where($jobs; $r.databaseId))";
-              ($r.createdAt | ts); $r.url; "taktile-org/workspace-services"; $r.databaseId)
+              ($r.createdAt | ts); $r.url; $cfg.ws; $r.databaseId)
           else empty end
-      elif $rday and $now >= $d0 + 6 * 3600 and $now < $cutoff then
-        problem("tag-ci-failure"; "no release tag for today yet (expected about 05:20)"; $d0 + 6 * 3600; ""; ""; "")
+      elif $rday and $now >= $morning and $now < $cutoff then
+        problem("tag-ci-failure"; "no release tag for today yet (expected about \($cfg.tag | mhm))"; $morning; ""; ""; "")
       else empty end),
 
     # The E2E PR: QA ticks, failing checks, not merged before the cron.
-    ((($d.e2e // []) | e2e_pr($now)) as $pr
+    ((($d.e2e // []) | e2e_pr($now; $cfg)) as $pr
     | if $pr == null then empty else
         (if $pr.qa == "failure" then
            problem("qa-ticks-missing";
-             "QA ticks missing: Release QA Check failed on #\($pr.number)\(if ($d.qa.count // 0) > 0 then " (\($d.qa.count) not QAd)" else "" end)";
-             $pr.created; ($d.qa.notion // $pr.qa_url); "taktile-org/taktile-services";
+             "QA ticks missing: \($cfg.qa_check) failed on #\($pr.number)\(if ($d.qa.count // 0) > 0 then " (\($d.qa.count) not QAd)" else "" end)";
+             $pr.created; ($d.qa.notion // $pr.qa_url); $cfg.cp;
              ($pr.qa_url | capture("/runs/(?<r>[0-9]+)").r // ""))
          else empty end),
         (if ($pr.failing | length) > 0 then
@@ -196,7 +213,7 @@ def problems($now; $d):
              $pr.created; $pr.url; ""; "")
          else empty end),
         (if $rday and $now < $cutoff and $pr.qa != "failure" and ($pr.failing | length) == 0 then
-           ([$d0 + 6 * 3600 + 23 * 60, $d0 + 9 * 3600 + 23 * 60] | map(select(. > $now)) | first) as $next
+           ([$d0 + $cfg.canary * 60, $d0 + $cfg.full * 60] | map(select(. > $now)) | first) as $next
            | problem("e2e-pr-not-merged";
                "E2E PR #\($pr.number) not merged"
                + (if $next and $next - $now <= 3600 then " — the \($next | hhmm) run will fail" else "" end);
@@ -208,12 +225,12 @@ def problems($now; $d):
     ($runs | group_by(.stage)[] | last | select(.state == "failure")
      | problem(run_class($jobs; .id; "scheduler-stopped");
          "\(.stage) run failed at \(.start | hhmm)\(run_where($jobs; .id)) — dispatch by hand";
-         .start; .url; "taktile-org/taktile-services"; .id)),
+         .start; .url; $cfg.cp; .id)),
 
     # Release window: canary done, full not started, cut-off near or passed.
     (if $rday and $can and $can.state == "success" and ($full == null or $full.state == "failure") then
        (if $now >= $cutoff - 3600 and $now < $cutoff then
-          problem("release-window"; "full release must start before 17:00 UTC (\($cutoff - $now | dur) left)"; $can.end; ""; ""; "")
+          problem("release-window"; "full release must start before \($cfg.cutoff | mhm) UTC (\($cutoff - $now | dur) left)"; $can.end; ""; ""; "")
         elif $now >= $cutoff then
           problem("release-window"; "cut-off passed: the full release did not run today"; $cutoff; ""; ""; "")
           | .prio = 3
@@ -226,7 +243,7 @@ def problems($now; $d):
      | select(. != null and runstate == "failure")
      | problem(run_class($jobs; .databaseId; "fleet-rollout-halted");
          "fleet rollout halted: \(.displayTitle | sub("^ *Deploy workspaces *"; "") | .[0:40])\(run_where($jobs; .databaseId))";
-         (.createdAt | ts); .url; "taktile-org/taktile-services"; .databaseId)),
+         (.createdAt | ts); .url; $cfg.cp; .databaseId)),
 
     # Stragglers after the full release (pages data).
     (($d.ws // null) | select(. != null) | stragglers
@@ -234,18 +251,18 @@ def problems($now; $d):
      | problem("fleet-rollout-halted"; "\(.failed + .stopped) stragglers after the rollout (\(.names | join(", ")))"; null; .url; ""; "")
      | .prio = 4),
 
-    # taktile-infra deploy-to-prod.
+    # The infra deploy.
     (($d.infra // []) | infra_state | select(.failing) | .latest
      | problem("infra-deploy-failed"; "infra deploy failed: \(.displayTitle // "" | .[0:40])\(run_where($jobs; .databaseId))";
-         (.createdAt | ts); .url; "taktile-org/taktile-infra"; .databaseId)),
+         (.createdAt | ts); .url; $cfg.infra; .databaseId)),
 
-    # Control plane (taktile-services) full deployment: the newest completed
+    # Control plane (the services repo) full deployment: the newest completed
     # run failed (a newer green run supersedes older failures).
     (($d.cp // []) | [.[] | select(.status == "completed")] | sort_by(.createdAt) | last
      | select(. != null and .conclusion == "failure")
      | problem(run_class($jobs; .databaseId; "cp-deploy-failure");
          "CP deploy failed: \(.displayTitle // "" | .[0:40])\(run_where($jobs; .databaseId))";
-         (.createdAt | ts); .url; "taktile-org/taktile-services"; .databaseId)),
+         (.createdAt | ts); .url; $cfg.cp; .databaseId)),
 
     # Pages data could not refresh.
     (($d.ws // {}) | select(.refreshFailed) | problem("info"; "pipeline pages: refresh failed"; null; ""; ""; "")),
@@ -264,7 +281,8 @@ def problems_tsv($now; $d): problems($now; $d)[] | [.prio, .at, .class, .text, .
 # empty fields): tag, tag CI, canary state and event, soak end, full state
 # and event.
 def release_state($now; $d):
-  (($d.sched // []) | sched_today($now)) as $runs
+  cfg($d.cfg) as $cfg
+  | (($d.sched // []) | sched_today($now; $cfg)) as $runs
   | stage_run($runs; "canary") as $can
   | stage_run($runs; "full") as $full
   | (($d.tags // []) | today_tag($now)) as $tag
@@ -272,6 +290,6 @@ def release_state($now; $d):
   | [($tag // "-"),
      (if $tag == null then "none" elif $tci == null then "pending" else ($tci | runstate) end),
      ($can.state // "none"), ($can.event // ""),
-     (if $can and $can.state == "success" then ($can.end + 3600 | tostring) else "" end),
+     (if $can and $can.state == "success" then ($can.end + $cfg.soak | tostring) else "" end),
      ($full.state // "none"), ($full.event // "")]
   | map(tostring) | join("|");

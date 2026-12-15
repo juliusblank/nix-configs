@@ -1,0 +1,4 @@
+# Log signatures: class<TAB>text in the failed job log (a glob; the first
+# match wins). Your own list is ~/.config/zse/tips/release/signatures.tsv.
+lambda-storage-full	Code storage limit exceeded
+example	Example failure signature
