@@ -15,6 +15,7 @@ Session names follow `<type>-<repo>-<id>-<hint>` (ASCII, at most 40 chars):
 | review-doc | `doc-<title>-<id8>` (Notion) / `doc-<repo>-<n>` (PR) | PR: `pr-<n>` | — |
 | project | `proj-<slug>` | — (repo root) | — |
 | explore | `exp-<slug>` | `.claude/worktrees/<slug>` | `explore/<slug>` |
+| shift | `shift-<ISO year>w<ISO week>` | — (`$ZSE_SHIFT_REPO`) | — |
 | code, daily | `<dir name>` | — | — |
 
 `<repo>` is a short name: a map in `home/modules/zellij.nix` (`zseRepoShort`,
@@ -44,6 +45,7 @@ gives them the new names.
 | **review-doc** | `review-doc.kdl` | claude · shell · compact bar (no tig, no CI) | `zse-claude --own --first-prompt "/tktl-eng-delivery:review-doc <url>"` (`zse-meta url`; review on first start; own conversation) |
 | **daily** | `daily.kdl` | claude · tasks (40 %) · compact bar | `zse-claude --own`; tasks pane runs `scripts/tasks-pane` |
 | **explore** | `explore.kdl` | claude · (shell · exploration) · compact bar (no tig) | `zse-claude --own --first-prompt "/explore status <slug>" --worktree <slug>` |
+| **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), handover (claude · notes shell) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; handover: `ZSE_CONV_KEY=handover` |
 
 Every interactive claude pane runs `zse-claude` (installed by the
 module), which adds `--remote-control "$ZELLIJ_SESSION_NAME"` (the session
@@ -268,6 +270,146 @@ stay in view), redrawn every `$ZSE_EXPLORE_INTERVAL` seconds (default 10);
 `/explore new <idea>` in the claude pane. `zse kill <slug>` removes the
 worktree but keeps the `explore/<slug>` branch. The skill lives only in this
 repo, so the layout does nothing elsewhere (work repos are not affected).
+
+### shift
+
+For the Release Manager (RM) and Support Hero (SH) week (`docs/SPEC.md` →
+*zse: shift layout*, roadmap #55). `zse -l shift` starts or switches to the
+session of the current ISO week, `shift-2026w49`, so the Claude conversation
+lasts the whole week. It starts in `$ZSE_SHIFT_REPO` (the release repo, set
+in the work file, for hotfix cherry-picks in the shell; `$HOME` when it is
+not set or the checkout is missing). The picker shows it in its own
+group, *shifts*, with the siren icon, and with the red bar while one of its
+roles is yours.
+
+**Roles.** One `claude -p` call with Haiku (incident.io `identity_show` and
+`schedule_show` only) reads the current shifts of the support schedule
+(`ZSE_REQ_SCHEDULE`) and the Release Manager schedule (`ZSE_RM_SCHEDULE`),
+both incident.io schedule IDs from the work file, and writes
+`~/.cache/zse/shift/roles.json`:
+`{sh, rm, rm_name, sh_names, until}`. `sh` / `rm` are `null` when a schedule
+has no current shift; unknown counts as yours. The lookup runs when the
+session starts and from the release pane, at most once an hour. Without
+both IDs there is no lookup (both roles count as yours), and
+`zse-shift-cover request` / `list` print one line that says so.
+
+**Tabs.**
+
+| Tab | Left | Right |
+|---|---|---|
+| `release` | Claude, the session's own conversation; `/shift:rm-brief` on the first start | `zse-release` (55 %) · tips · shell |
+| `support` | Claude with its own conversation (`ZSE_CONV_KEY=support`); `/shift:sh-brief` on the first start | `zse-sh` · tips · shell |
+| `handover` | Claude with its own conversation (`ZSE_CONV_KEY=handover`); type `/shift:shift-handover` at the end of the shift | the notes shell: creates `~/.local/state/zse/shift/<session>.md` |
+
+`zse-sh` is a placeholder in this version (it prints `zse-sh: coming in PR
+2`); roadmap #55 PR 2 replaces it. When roles.json says that a role is not
+yours, the pane of that tab starts with a dimmed `not your shift — <role>:
+<name>` line. The release dispatch keys `c f R` stay bound but are locked:
+the key line shows them dimmed with 🔒, and a press only shows `Not RM — RM
+now: <name>`.
+
+**Cover requests.** zse keeps no cover state of its own: covers are
+incident.io cover requests, and an accepted one creates a schedule override
+that the roles lookup then sees. `zse-shift-cover` does the calls (`claude
+-p`, Haiku, only the cover-request tools); every action prints what it will
+send and asks y/N first:
+
+| Command | What it does |
+|---|---|
+| `zse shift cover` / `zse-shift-cover request` | asks for the role (only yours now), start and end (no defaults; `14:00`, `tomorrow 09:00`, `2026-12-02 09:00`, ISO; local time, sent as UTC `…Z`), an optional person (resolved with `user_list`) and an optional message, then creates the request |
+| `zse-shift-cover list` | writes `~/.cache/zse/shift/covers.json` (`{at, items: [{id, schedule_id, role, start_at, end_at, requester, state, me_as, message}]}`, `state` as incident.io has it: `created`, `accepted`, `declined`, `cancelled`) |
+| `zse-shift-cover accept ID` / `decline ID` | responds to a request that asks you; an accept also looks up your roles again |
+| `zse-shift-cover cancel ID` | cancels your own pending request |
+
+**`zse-release`** (`home/modules/zse-release.sh` and `.jq`), from `gh` only:
+every 60 s on weekdays from the canary's hour to the cut-off, else every
+5 min. The fetch runs in the background; the keys always respond. The
+repos, workflows, release times and deploy windows come from the work file
+(below); without the two release repos the pane shows one line that names
+the missing values.
+
+- **Clock:** UTC and the services time zone; on release days the tag time,
+  the canary cron, the soak end (the canary run's end + the soak), the full
+  cron and the cut-off with the time left; `manual` for a dispatched run.
+  Then the deploy windows of the services repo and the infra repo, and the
+  infra freeze. A dispatched scheduler run has no stage in its title: it
+  counts as the canary until a canary succeeded that day, then as the full
+  run.
+- **Pipeline board:** the newest `github-pages` artifact of the pipeline
+  repo (2 REST calls, download only when it changed, at most every 5 min;
+  cache `~/.cache/zse/shift/pages/`): one line per stage of the released
+  repo and the services repo with ref, age, waiting PRs and a deploy in
+  progress; the prod workspace counts (`updated · deploying · failed ·
+  excluded`). Then the infra repo (its deploy workflow: last green run,
+  `n merges not applied`, latest failure) and the E2E PR (the E2E label,
+  the last 36 h) with its QA check and check counts, and the services QA
+  gate.
+- **Pending QA:** when the QA check fails, the rows from its job log
+  (`Commit not QAd: …`). When the log does not name the commits, the block
+  says so, and `n` opens today's release page, whose URL the log has.
+- **Problems,** by priority, then age; the top one also in the tab name
+  (`release ⚠ …`):
+  1. customer impact (red, blinking; no detector yet),
+  2. today's release blocked before the cut-off (red): tag CI or layer
+     upload, Lambda code storage, QA ticks, E2E PR checks or not merged
+     before the next cron, a failed scheduler run, a halted fleet rollout,
+     the full release not started an hour before the cut-off,
+  3. an infra or control-plane deploy failed with no newer green run
+     (orange); a priority-2 problem after the cut-off,
+  4. stragglers after the rollout, a stuck stg module operation (yellow),
+  5. information (grey).
+
+  The failed job and step of a failed run are read once per run attempt
+  (`gh run view --json jobs`), and its failed-job log sets the class by
+  the signatures in `release/signatures.tsv` of the tips
+  (`class<TAB>text`, a glob; the first match wins; for example "Code
+  storage limit exceeded" → Lambda code storage).
+- **Tips pane** (`zse-tips release`): `release/<class>.md` for the problem
+  on the cursor (how it is detected, next steps, prior art, what not to
+  do), from your tips in `~/.config/zse/tips` (`ZSE_TIPS_ROOT`); when that
+  has no file for the class, from the repo's `home/modules/zse-tips`, which
+  keeps only an example tip and an example signature list.
+- **Keys:** `j`/`k` or arrows move the cursor; `c` canary and `f` full
+  (`gh workflow run <scheduler workflow> -R <services repo> -f stage=…`;
+  `f` refuses before the soak end and after the cut-off); `R` re-runs the
+  failed jobs of the run on the cursor (`gh run rerun <id> --failed`), and
+  asks a second time when that run already ran twice (no blind re-runs).
+  `c f R` ask `y/N` first and work only when you are RM. `o` opens the
+  problem's link (else the pipeline site), `n` today's release page (else
+  the release database), `a` types a prompt about the problem into the
+  release Claude pane (no pane found: the prompt goes to the clipboard),
+  `r` refreshes, `q` quits. `v` requests cover; on a `Cover request from …`
+  row (priority 2) `y` accepts and `d` declines; on your own request (grey,
+  with its state) `x` cancels. The pane refreshes covers.json in the
+  background every 5 min.
+- **Status line:** the age of the gh and pages data (grey after 10 min);
+  the board of a pages file older than 10 min is grey too.
+
+**Work values of the shift layout** (in the work file; neutral examples in
+`home/modules/zse-work.example.zsh`):
+
+| Variable | Default | What |
+|---|---|---|
+| `ZSE_REQ_SCHEDULE`, `ZSE_RM_SCHEDULE` | empty | incident.io schedule IDs: support, Release Manager |
+| `ZSE_SHIFT_REPO` | empty (`$HOME`) | where the shift session starts |
+| `ZSE_REL_WS_REPO`, `ZSE_REL_CP_REPO` | empty (required) | the released repo; the services repo (scheduler, E2E PR, fleet rollout) |
+| `ZSE_REL_INFRA_REPO`, `ZSE_REL_PIPE_REPO` | empty (off) | the infra repo; the repo with the pipeline pages data |
+| `ZSE_REL_PAGES_URL`, `ZSE_REL_NOTION_DB` | empty | fallback links of `o` and `n` |
+| `ZSE_REL_WF_SCHEDULER`, `_TAG_CI`, `_FLEET`, `_QA_GATE`, `_CP`, `_INFRA` | empty (off) | workflow file names |
+| `ZSE_REL_E2E_LABEL`, `ZSE_REL_QA_CHECK` | empty (off) | the E2E PR's label; the QA check on it |
+| `ZSE_REL_DAYS` | `12345` | release days (ISO weekday digits) |
+| `ZSE_REL_TAG_AT`, `_CANARY_AT`, `_FULL_AT`, `_CUTOFF` | `05:00`, `06:00`, `09:00`, `17:00` | release times (UTC) |
+| `ZSE_REL_SOAK_MIN` | `60` | soak after the canary, minutes |
+| `ZSE_REL_SVC_TZ`, `_SVC_HOURS`, `_SVC_FRI` | `UTC`, `09:00-17:00`, `09:00-17:00` | services deploy window: time zone, Mon–Thu, Friday (`closed`: none) |
+| `ZSE_REL_INFRA_TZ`, `_INFRA_HOURS`, `_INFRA_FRI` | the same | infra deploy window |
+| `ZSE_REL_FREEZE_FROM`, `ZSE_REL_FREEZE_TO` | empty (none) | infra freeze, inclusive dates |
+
+Tests: `bash home/modules/zse_release_test.sh` (gh, zellij, open and
+zse-shift-cover are stubs; nothing is dispatched; a test work file and
+test tips), `bash
+home/modules/zse_shift_cover_test.sh` (claude is a stub; time parsing with
+`TZ=Europe/Paris`) and `zsh home/modules/zse_test.zsh` (the roles parsing,
+`zse shift cover`).
 
 ## CLI — `zse`
 
@@ -735,10 +877,14 @@ look different. The shade shows in:
 ### Work settings
 
 The values of the organisation you work for are not in this repo: the
-team, the PR bot, the support shift, the repo short names and colours.
+team, the PR bot, the support shift, the repo short names and colours, and
+the release repos, workflows and windows of the shift layout.
 zse sources them from an untracked work file, `~/.config/zse/work.zsh`
 (`ZSE_WORK_CONFIG` changes the path), after its own defaults. The review
-status pane (`zse-ci`) reads the bot and name values from the same file.
+status pane (`zse-ci`) reads the bot and name values from the same file,
+the shift panes (`zse-release`, `zse-shift-cover`) their `ZSE_REL_*` and
+schedule values. Shift tips and log signatures are files in
+`~/.config/zse/tips` (see *shift*).
 [`home/modules/zse-work.example.zsh`](../../home/modules/zse-work.example.zsh)
 lists every value with neutral examples; copy it and fill in yours.
 
@@ -748,6 +894,8 @@ Without the file, zse works with these limits:
   and mentions, and Linear (no `team`, `bot` or SH requests);
 - bot PRs show the bot's login, not the person it is for;
 - repos get a colour from the pool and the short-name rule, no fixed entry.
+- the shift layout has no roles lookup and no cover requests (both roles
+  count as yours), and its release pane only says which values are missing.
 
 ## AWS handling
 

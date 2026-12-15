@@ -256,8 +256,13 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse_test.zsh   # unit checks for the zse name helpers (zsh home/modules/zse_test.zsh)
 │       ├── zse-ci.sh / .jq  # review status pane (gh: CI, new since my last review)
 │       ├── zse_ci_test.sh # unit checks for zse-ci.jq
+│       ├── zse-release.sh / .jq  # shift layout: release pane (clock, pipeline board, problems)
+│       ├── zse_release_test.sh  # unit checks for zse-release (bash home/modules/zse_release_test.sh)
+│       ├── zse-shift-cover.sh  # shift cover requests through incident.io (zse shift cover)
+│       ├── zse_shift_cover_test.sh  # unit checks for zse-shift-cover (bash home/modules/zse_shift_cover_test.sh)
 │       ├── zse-statusline.sh  # Claude Code status line: the session's AWS profile
 │       ├── zse_statusline_test.sh  # unit checks for zse-statusline.sh
+│       ├── zse-tips/      # shift layout: example tip and log signatures (yours: ~/.config/zse/tips)
 │       ├── zse-work.example.zsh  # example work settings for zse (copy to ~/.config/zse/work.zsh)
 │       └── extra-allowed-signers.nix  # per-host SSH allowed_signers
 ├── hosts/

@@ -24,8 +24,11 @@ set -uo pipefail
 
 work=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
 if [[ -r $work ]]; then
+  # The maps that the work file fills are declared first: an assignment
+  # to an undeclared map stops the file, and the values after it are lost.
   # shellcheck disable=SC2016 # expanded by zsh, not here
-  eval "$(zsh -c 'source "$1" >/dev/null 2>&1
+  eval "$(zsh -c 'typeset -A ZSE_REPO_SHORT ZSE_REPO_COLOR ZSE_REQ_LABEL ZSE_REQ_QUERY ZSE_REQ_WEIGHT
+    source "$1" >/dev/null 2>&1
     for v in ZSE_NAME_AFFIX ZSE_BOT_LOGIN_RE ZSE_BOT_NAME ZSE_QUIET_LOGIN_RE; do
       [[ -n ${(P)v:-} ]] && print -r -- "export $v=${(qq)${(P)v}}"
     done' zse "$work" 2>/dev/null)"

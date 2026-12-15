@@ -24,6 +24,7 @@ ZSE_REQ_QUERY[team]='team-review-requested:example-org/example-team draft:false 
 ZSE_REQ_QUERY[bot]='team-review-requested:example-org/example-team draft:false author:app/example-bot'
 ZSE_REQ_BOT_OWNERS=(max-owner kim-lee-example)
 ZSE_REQ_SCHEDULE=SCHEDULE1 ZSE_REQ_SH_CHANNEL='#support'
+ZSE_RM_SCHEDULE=SCHEDULE2 ZSE_SHIFT_REPO=/nonexistent/example-services
 WORK
 ZSE_TEST_SRC="${0:A:h}/zse.zsh"
 source "$ZSE_TEST_SRC"
@@ -1179,6 +1180,44 @@ unfunction claude
   rm -f "$calls"; rmdir "$d"
   unfunction assume _z_bg_start _z_attach _z_session_state
   source "$ZSE_TEST_SRC"  # brings back the real functions
+}
+
+# Shift (roadmap #55): the week's name, the roles from the lookup's answer.
+check "shift name"        "$(TZ=UTC _z_shift_name 1764583200)" shift-2025w49
+check "shift name iso yr" "$(TZ=UTC _z_shift_name 1798761600)" shift-2026w53
+check "group shift"       "$(_z_group shift)"                shift
+_fake_cover() { print -r -- "$*"; }
+check "shift cover"       "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover)" request
+check "shift cover args"  "$(ZSE_SHIFT_COVER=_fake_cover zse shift cover accept CR1)" "accept CR1"
+check "shift usage"       "$(zse shift 2>/dev/null; print $?)" 2
+check "shift work values" "$ZSE_RM_SCHEDULE $ZSE_SHIFT_REPO" "SCHEDULE2 /nonexistent/example-services"
+() {
+  local sh=$ZSE_REQ_SCHEDULE rm=$ZSE_RM_SCHEDULE out
+  local ans='{"me":"U1","schedules":{"'$sh'":[{"user_id":"U1","user_name":"Me","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T08:00:00Z"},{"user_id":"U2","user_name":"Ann","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T08:00:00Z"}],"'$rm'":[{"user_id":"U3","user_name":"Bob","start_at":"2026-11-30T08:00:00Z","end_at":"2026-12-07T09:00:00Z"},{"user_id":"U1","user_name":"Me","start_at":"2026-12-07T09:00:00Z","end_at":"2026-12-14T09:00:00Z"}]}}'
+  out=$(print -r -- "Here you go:
+$ans" | _z_shift_roles_parse 2026-12-01T10:00:00Z)
+  check "roles parse"       "$out" '{"sh":true,"rm":false,"rm_name":"Bob","sh_names":["Ann","Me"],"until":"2026-12-07T08:00:00Z"}'
+  out=$(print -r -- '{"me":"U1","schedules":{}}' | _z_shift_roles_parse 2026-12-01T10:00:00Z)
+  check "roles unknown"     "$out" '{"sh":null,"rm":null,"rm_name":"","sh_names":[],"until":null}'
+  check "roles error"       "$(print -r -- ERROR | _z_shift_roles_parse 2026-12-01T10:00:00Z)" ""
+  # The lookup: claude stubbed, its answer cached in roles.json.
+  local ZSE_SHIFT_CACHE=$(mktemp -d)
+  claude() { print -r -- "$ans"; }
+  _no_timeout() { shift; "$@"; }
+  ZSE_TIMEOUT=_no_timeout _z_shift_roles
+  check "roles file"        "$(${ZSE_JQ:-jq} -r '[.sh, .rm] | @tsv' "$ZSE_SHIFT_CACHE/roles.json" 2>/dev/null)" "$(print -r -- "$ans" | _z_shift_roles_parse "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $EPOCHSECONDS)" | ${ZSE_JQ:-jq} -r '[.sh, .rm] | @tsv')"
+  claude() { print -r -- called >>"$ZSE_SHIFT_CACHE/calls"; }
+  ZSE_TIMEOUT=_no_timeout _z_shift_roles
+  check "roles cached 1h"   "$([[ -e $ZSE_SHIFT_CACHE/calls ]] && print called)" ""
+  rm -f "$ZSE_SHIFT_CACHE/roles.json"
+  ZSE_RM_SCHEDULE= ZSE_TIMEOUT=_no_timeout _z_shift_roles
+  check "roles no schedule" "$?/$([[ -e $ZSE_SHIFT_CACHE/calls ]] && print called)" "1/"
+  print -r -- '{"sh":false,"rm":true}' >"$ZSE_SHIFT_CACHE/roles.json"
+  check "shift mine rm"     "$(_z_shift_mine && print 1)" 1
+  print -r -- '{"sh":false,"rm":false}' >"$ZSE_SHIFT_CACHE/roles.json"
+  check "shift not mine"    "$(_z_shift_mine || print 0)" 0
+  unfunction claude
+  rm -rf "$ZSE_SHIFT_CACHE"
 }
 
 # Only ever remove temporary directories.
