@@ -41,6 +41,8 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 79 | 📋 Planned | zse: automatic hibernation of sessions (concinnity) | A launchd agent stops sessions that do not need a running Claude: an approved review after 1 h, a review that waits for the author after 4 h, a finished ticket or project at once, an unused session after 8 h. A merged or closed PR gets a close offer in the picker after 2 h. News on a stopped session gives a persistent macOS alert and a count in the picker tab; the session does not restart. Dry run first. Needs #78 for the baseline. Spec in *zse: automatic hibernation* below. |
+| 78 | 📋 Planned | zse: `zse stats`, resource and token usage per session and use case (concinnity) | Every 5 min, memory and CPU per zse session (whole process tree) and system memory pressure; tokens and estimated cost per session and use case from the Claude transcripts; review and ticket times, cache hit rate, MCP servers per session. `zse stats` in the terminal, a local HTML dashboard, a weekly line in the picker. Local only. Spec in *zse: usage and resource stats* below. |
 | 76 | 📋 Planned | CI roles: main and pull requests | The one OIDC role trusts every ref of the repo (`repo:<owner>/<repo>:*`) and can write IAM, so a workflow on any branch can change IAM. Split it in two: a main role for the apply and the cache push on `main`, and a PR role for `tofu plan` and the cache push on PRs, with no IAM write. Spec in *CI roles (roadmap #76)* below. |
 | 75 | ✅ Done | Claude Code status line with the AWS profile of the session (concinnity) | The status line under each Claude prompt shows the AWS profile of the zse session: from the registry (`aws_profile`), as the AWS MCP reads it, else `ZSE_AWS_PROFILES` (set in every pane at start; the status-line command gets the environment of the Claude process). Fields, for `acme-dev.core-admin-read`: name `acme-dev` and role `core-admin-read` (split at the first dot), the account ID (from the profile's `role_arn` in `~/.aws/config`), the region (the profile's `region`; shown only when it differs from the home region: `AWS_REGION`, else the `[default]` region, else the region of the profile's `source_profile`). The name and role sit in a coloured badge that shows the risk: teal for a read profile (role `ZSE_AWS_READ_SUFFIX`, `core-admin-read`), amber and bold for a write profile, red with `PROD` for an account whose name matches `ZSE_AWS_PROD_RE` (an ERE, set in the zse work file; the public repo names no account). The account ID and the region follow, dimmed. Example: `  acme-dev · core-admin-read ` `<account id>`. Several profiles: the one with the highest risk (prod write, prod read, write, read), then `+N`. `NO_COLOR` gives plain text. No profile: no AWS part. Read-only: no AWS call, no credentials; the values come from `~/.aws/config`, cached per profile in `~/.cache/zse/aws-profile/` and read again when the config file changes. Script `home/modules/zse-statusline.sh`, set as `statusLine` in the settings that `hosts/concinnity/home.nix` merges into `~/.claude/settings.json`; tests in `home/modules/zse_statusline_test.sh` with a fake `~/.aws/config` (no real account IDs in the public repo). See `docs/usage/zellij.md` (AWS handling). After `zse aws`, the line shows the new profile at its next refresh; the AWS MCP uses it only after `/mcp` reconnects. (2026-12-14: the time-left field is gone; it read the side-car that #63 removed, so it never showed.) |
 | 74 | 🚧 In progress | Claude Desktop with the Archidekt MCP server (serenity) | For Magic deck building in Claude Desktop: the `claude` cask, the community server `command-tower-mcp` (Archidekt decks: create, list, read, update; Scryfall card search) packaged with Nix from a pinned commit, Archidekt credentials from 1Password at start, and the entry merged into `claude_desktop_config.json` at activation. Implemented (`home/modules/archidekt-mcp.nix`, `docs/usage/archidekt-mcp.md`); open: 1Password item, deploy, `list_decks` test. Spec in *Archidekt MCP for Claude Desktop* below. |
@@ -625,6 +627,82 @@ PR data: each source alone, the union and its limit, a write profile in a rule
 maps to its read sibling, short and partial words do not match, the restart
 path keeps the registry value, `n` records the decision, background start
 applies without a question.
+
+### zse: usage and resource stats (roadmap #78)
+
+**Goal:** know what the zse sessions cost in memory, CPU and tokens, per session and per use case, before #79 stops sessions automatically, and see the effect afterwards.
+
+**Collector:** `zse-agent`, a launchd agent (`launchd.agents.zse-agent` in home-manager, concinnity only, `StartInterval` 300 s). Each run is `zse agent tick`: it samples resources, reads new transcript lines, and (from #79) runs the hibernation rules. One run at a time (a lock in `~/.local/state/zse/agent/`); a run that takes longer than 60 s stops with a log line. It does nothing on battery below 20 %.
+
+**Resources (every run):**
+- For each running zse session: the process tree under the session's Zellij server (`ps -axo pid,ppid,rss,%cpu,etime,comm`, matched by the server's socket name), summed as RSS (MiB) and CPU (%), and split into Claude, MCP servers (children of Claude that are not shells), panes and Zellij.
+- System: memory pressure (`memory_pressure -Q`), swap used (`sysctl vm.swapusage`), load average, and the number of running sessions and Claude processes.
+- One JSON line per run to `~/.local/state/zse/metrics/res-<YYYY-MM>.jsonl`: `{at, sys: {pressure, swap_mb, load1}, sessions: [{name, use_case, rss_mb, cpu, claude_mb, mcp_mb, mcp_n}]}`.
+
+**Tokens:**
+- Source: the Claude transcripts `~/.claude/projects/*/*.jsonl`. Each assistant line has the model and `usage` (input, output, cache read, cache write). zse maps a transcript to its session through the registry (`conversation_id`), and so to the use case. A transcript with no session counts as `other`. zse's own `claude -p` calls (roles lookup, Linear status, cover requests) run in their own working directory `~/.cache/zse/claude-p/<caller>/` (now `$HOME`), so their transcripts land in their own project folder and count as `zse:<caller>`.
+- Incremental: the agent keeps the byte offset per transcript (`~/.local/state/zse/metrics/offsets.json`) and reads only new lines. Totals per day, session and model go to `tok-<YYYY-MM>.jsonl`.
+- Cost: an estimate from a price table per model (`home/modules/zse-prices.json`, USD per million tokens for input, output, cache read, cache write; updated by hand). Shown as "≈", never as a bill.
+- Not used: Claude Code's OpenTelemetry export (it needs a collector and does not know the zse session).
+
+**Derived values:**
+- Per use case and day: sessions, active Claude time (activity `busy`, from the `claude agents` data the picker already reads), tokens, cost.
+- Reviews: time from the review request to my first review; tokens per review.
+- Tickets: tokens and days from start to the merged PR.
+- Prompt-cache hit rate (cache read ÷ all input).
+- Session start time (`zse` start to the first Claude prompt), stops and restores (from #79: hibernations and wakes).
+
+**Output:**
+- `zse stats [--days N] [--by use-case|session|model]`: a table in the terminal (default 7 days, by use case): sessions, active time, tokens in / out / cache, ≈ cost, average and peak RSS. `--json` for scripts.
+- `zse stats --html`: a local dashboard `~/.local/state/zse/metrics/dashboard.html` (style of the review improver's), opened with `open`: tokens and cost per day and use case, memory per session over time, system memory pressure, the 10 most expensive sessions.
+- The picker shows one line once a week (Monday): `last week: 412k tokens ≈ $38 · peak 9.1 GB in 14 sessions`.
+
+**Privacy and size:** local files only, no upload. No prompt or answer text is stored, only counts. Files older than 6 months are removed by the agent.
+
+**Tests:** fake `ps`, `memory_pressure` and `sysctl` output; fake transcripts in a temp dir (several models, cache lines, a transcript with no session, a `claude -p` call); offsets (a second run reads only new lines); the price table; `zse stats` table and JSON; no real state. `just check`, `just build concinnity`.
+
+**Docs:** `docs/usage/zellij.md` (`zse stats`, the agent). One PR.
+
+### zse: automatic hibernation (roadmap #79)
+
+**Goal:** sessions that do not need a running Claude stop by themselves, and come back with their conversation when I need them. Hibernation is `zse stop` with a reason: the registry and the conversation stay, a restart continues the conversation (`--continue`).
+
+**Runs in:** `zse agent tick` (#78), every 5 min. It first runs the stale refresh of #49 (one GraphQL call for all PR states; Linear through `claude -p` keeps its 6 h TTL), with a shorter GitHub TTL (5 min) for reviews that a rule below waits on.
+
+**Rules** (each value in the work file; `0` turns a rule off):
+
+| Session | Condition | Action | Default |
+|---|---|---|---|
+| review | my latest review approves the current head, and nothing is new since | stop | `ZSE_HIB_APPROVED_MIN` 60 |
+| review | my latest review requests changes, and no new commit since | stop | `ZSE_HIB_CHANGES_MIN` 240 |
+| ticket, project | the Linear issue or project is completed or canceled, or the ticket's PR is merged | stop | at once |
+| any | no client attached, Claude `idle` or `exited`, no transcript write | stop | `ZSE_HIB_IDLE_MIN` 480 |
+| review, ticket | the PR is merged or closed | close offer in the picker | `ZSE_HIB_CLOSE_MIN` 120 |
+
+A session that waits for input (`input needed`) counts as idle after `ZSE_HIB_IDLE_MIN`: the question is still there after `--continue`.
+
+**Never stopped:** a session with a client attached; a session whose Claude is `busy` or has running agents; the shift session of the current week; a session in `ZSE_HIB_KEEP` (names or globs); the session in which the picker runs.
+
+**Modes:** `ZSE_HIBERNATE=dry` (default for the first week): the agent writes what it would do to `zse log` and the picker shows `⏾? <reason>`, but stops nothing. `on`: it stops. `off`: no rules (the stats still run).
+
+**Stopping:** `zse stop <name>` with reason `hib:<rule>` and time in the registry (`hib_reason`, `hib_at`). The picker shows a stopped session with `⏾ approved 1h` in STATUS. Enter restarts it as now. `zse log` gets one line per stop.
+
+**Watching stopped sessions:** a stopped review has no `zse-ci` pane, so the agent does its work for stopped reviews: new commits after my review, a new review request for me, a new comment that mentions me, merged or closed. It writes the same state file that `zse-ci` writes, so the picker shows `new` as for a running session. A stopped ticket session gets: its PR got a review or a failed check.
+
+**Notification** (no automatic restart):
+- A macOS alert that stays until clicked, with a sound: `alerter` (not in nixpkgs; installed declaratively as a brew of the nix-darwin Homebrew module, tap `vjeantet/tap`). A plain banner disappears too fast. Without `alerter`: `osascript` `display notification` (a banner) and a log line. Text: `<type icon> <session>: <what happened>`; a click switches to the session (`zse switch`).
+- A count in the picker's Zellij tab name (`pick ⏾3`): stopped sessions with news.
+- At most one alert per session per event; news that arrives while the session runs gives no alert.
+
+**Close offer:** a session whose PR has been merged or closed for `ZSE_HIB_CLOSE_MIN` gets a row at the top of the sessions view: `close: 3 sessions done (merged / closed)`. Enter on it shows the list with what goes (session, worktree when it is safe, conversation; the rules of `zse kill` in #49) and one `y/N` for all; `Ctrl-x` on a single row works as now. The agent never kills a session.
+
+**Measure:** the #78 stats count hibernations, wakes (a restart after a stop) and the memory freed; the dashboard compares the week before `on` with the week after.
+
+**Not in scope:** automatic restart; webhooks (polling is enough at 5 min); rules for `explore` and `daily` other than idle.
+
+**Tests:** zsh checks with stubbed `gh`, `claude agents`, `zellij` and the clock: each rule and its threshold, `0` turns a rule off, the never-stopped list, dry and on modes, the stopped-review watch (new commits, new request, merged), one alert per event, the close row and its confirmation; no real sessions. `just check`, `just build concinnity`; manual: one week dry, compare with `zse log`, then `on`.
+
+**Docs:** `docs/usage/zellij.md` (hibernation, the work-file values, the close row). Two PRs: (1) the rules, stop and dry mode; (2) the watch, the alerts and the close row.
 
 ## Infrastructure
 
