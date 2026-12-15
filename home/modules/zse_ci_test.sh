@@ -82,6 +82,15 @@ check "bot author"           "$(botauthor "$bot")" "Rory 🤖"
 check "bot not assignee"     "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.assignees = []')")" "Rory 🤖"
 check "bot no footer"        "$(botauthor "$(printf '%s' "$bot" | "$JQ" -c '.body = "Software factory build"')")" "Botty 🤖"
 
+# The work-file loader of zse-ci.sh: a map assignment before a scalar must
+# not stop the file (the maps are declared first). Temp work file only.
+wd=$(mktemp -d)
+printf '%s\n' "ZSE_REPO_SHORT[example-infra]=infra" "ZSE_BOT_NAME=Late" >"$wd/work.zsh"
+loader=$(sed -n '/^work=/,/^fi$/p' "$here/zse-ci.sh")
+check "work file after a map" "$(env -i PATH="$PATH" HOME="$wd" ZSE_WORK_CONFIG="$wd/work.zsh" \
+  bash -c "$loader"$'\n''echo "${ZSE_BOT_NAME:-unset}"')" "Late"
+rm -rf "$wd"
+
 echo
 if ((fails)); then
   echo "$fails failed"
