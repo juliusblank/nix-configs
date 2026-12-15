@@ -21,6 +21,15 @@ in
   # is often not indexed by Spotlight.)
   targets.darwin.linkApps.enable = true;
 
+  # AltTab (cask on both hosts): Cmd-Tab shows every window. Alt-Tab stays with
+  # AeroSpace (workspace-back-and-forth). AltTab reads these at start; quit and
+  # reopen it after a deploy. Start at login and the two privacy permissions
+  # stay manual (SPEC: local state).
+  targets.darwin.defaults."com.lwouis.alt-tab-macos" = {
+    holdShortcut = "⌘";
+    nextWindowShortcut = "⇥";
+  };
+
   # 1Password SSH agent key selection is host-specific — see each host's home.nix
   # for the agent.toml that controls which keys are exposed on that machine.
   programs = {
