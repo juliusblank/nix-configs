@@ -221,7 +221,7 @@ setopt extended_glob
 zellij() { print -rl -- tkt-ABC-1-x code-x; }
 _z_reg_write code-x code /tmp ""
 lines=("${(@f)$(FZF_COLUMNS=83 _z_pick_lines)}")
-check "pick names"        "${(j:,:)${lines[@]%%$'\t'*}}"     ",,tkt-ABC-1-x,,proj-plat,,code-x"
+check "pick names"        "${(j:,:)${lines[@]%%$'\t'*}}"     ",zse:sep:ticket,tkt-ABC-1-x,zse:sep:project,proj-plat,zse:sep:code,code-x"
 hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
 row=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "pick header"       "${hdr[1,10]}"                     "   SESSION"
@@ -237,7 +237,7 @@ check "pick name column"  "$(_z_width "$s1")"                "$(_z_width "$s2")"
 zellij() { print -rl -- code-x oncall-2026w51; }
 _z_reg_write oncall-2026w51 oncall /tmp ""
 lines=("${(@f)$(FZF_COLUMNS=83 _z_pick_lines)}")
-names=(${lines[@]%%$'\t'*}); names=(${names:#})
+names=(${lines[@]%%$'\t'*}); names=(${${names:#}:#$ZSE_SEP*})
 check "pick oncall first" "${names[1]}"                      oncall-2026w51
 check "pick oncall group" "${${${lines[2]#*$'\t'}//$'\e'\[[0-9;]#m/}%% ─*}" "${ZSE_ICON[shift]:+${ZSE_ICON[shift]} }shifts"
 rm -f "$(_z_reg_file oncall-2026w51)"; unset ZSE_REG_LOADED; unfunction zellij
@@ -309,7 +309,7 @@ rm -rf "$XDG_CACHE_HOME"; unset XDG_CACHE_HOME
 # (rows with an empty key after the two header lines).
 _t_rl() {
   local -a l=("${(@f)$(FZF_COLUMNS=$1 _z_req_lines ${@:2})}")
-  print -rl -- "${l[1]}" "${l[2]}" ${(M)l[3,-1]:#[^$'\t']*}
+  print -rl -- "${l[1]}" "${l[2]}" ${${(M)l[3,-1]:#[^$'\t']*}:#$ZSE_SEP*}
 }
 ZSE_REQ_DIR=$(mktemp -d)
 gh() {
@@ -325,7 +325,7 @@ _z_reg_write rev-r3-3-x review /tmp "" https://github.com/o/r3/pull/3
 _z_req_fetch github
 _z_req_fetch team
 lines=("${(@f)$(_t_rl 100)}")
-check "req keys"          "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r2/pull/2,https://github.com/o/r1/pull/1,rev-r3-3-x"
+check "req keys"          "${(j:,:)${lines[@]%%$'\t'*}}" ",zse:sep:status,https://github.com/o/r2/pull/2,https://github.com/o/r1/pull/1,rev-r3-3-x"
 plain=${${lines[3]#*$'\t'}//$'\e'\[[0-9;]#m/}
 hdr=${${lines[1]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "req icons"         "${plain[(w)1]} ${plain[(w)2]} ${plain[(w)3]}" $'▌ \uf09b #'
@@ -340,7 +340,7 @@ check "req no lock left"  "${#locks}" 0
 ZSE_REQ_QUERY[github]='broken'
 _z_req_fetch github
 check "req error kept"    "$([[ -r $ZSE_REQ_DIR/github.error && -r $ZSE_REQ_DIR/github.json ]] && print 1)" 1
-check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "	requested from you ✗ failed ${${(f)$(<$ZSE_REQ_DIR/github.error)}[1]} (exit 1) · Botty for you — · example-team ✓ 0m · Botty — · new commits — · Slack —"
+check "req status failed" "${${(f)$(FZF_COLUMNS=100 _z_req_lines)}[2]//$'\e'\[[0-9;]#m/}" "zse:sep:status	requested from you ✗ failed ${${(f)$(<$ZSE_REQ_DIR/github.error)}[1]} (exit 1) · Botty for you — · example-team ✓ 0m · Botty — · new commits — · Slack —"
 check "req error logged"  "$(command grep -c 'ERROR req/github .* failed after .*: exit 1' "$ZSE_LOG")" 1
 # The reason, from gh's stderr, in the status and the log
 gh_ok=$functions[gh]
@@ -556,7 +556,7 @@ check "shifts current"    "$([[ $(<$ZSE_REQ_DIR/shift-prompt) == *current_shifts
 check "slack window"      "$([[ $(<$ZSE_REQ_DIR/prompt) =~ 'after:([0-9-]+)' ]] && print $match[1])" "$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - (ZSE_REQ_DAYS + 1) * 86400)))"
 check "slack last search" "$(( $(<$ZSE_REQ_DIR/last-slack-search) >= EPOCHSECONDS - 5 ))" 1
 lines=("${(@f)$(_t_rl 100)}")
-check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",,https://github.com/o/r8/pull/8,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10"
+check "slack keys"        "${(j:,:)${lines[@]%%$'\t'*}}" ",zse:sep:status,https://github.com/o/r8/pull/8,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10"
 plain=${${lines[7]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "linear icon"       "${plain[(w)2]}"                  $'\U000f0c0d'
 check "linear author"     "${plain[(w)4]}"                  "Kim"
@@ -566,8 +566,8 @@ check "sh bar red"        "$([[ ${lines[3]} == *"$(_z_hex_fg ff5f5f)▌"* ]] && 
 check "sh age red"        "$([[ ${lines[3]} =~ $'\e\\[38;2;255;95;95m *[0-9]+d\e\\[39m' ]] && print 1)" 1
 check "sh title bold"     "$([[ ${lines[3]} == *$'\e[1m'Eight* ]] && print 1)" 1
 check "slack bar amber"   "$([[ ${lines[5]} == *"$(_z_hex_fg ffaf00)▌"* ]] && print 1)" 1
-local -a seps=(${(M)${(@f)"$(FZF_COLUMNS=100 _z_req_lines)"}:#$'\t'*─*})
-check "req group labels"  "${${(j:,:)${(@)${(@)seps//$'\e'\[[0-9;]#m/}//[─ ]#/}}//$'\t'/}" $'\U000f078fSHrequests·2,\uf198SlackandDMs·1,\uf09bdirectrequests·1'
+local -a seps=(${(M)${(@f)"$(FZF_COLUMNS=100 _z_req_lines)"}:#$ZSE_SEP*─*})
+check "req group labels"  "${${(j:,:)${(@)${(@)seps#*$'\t'}//$'\e'\[[0-9;]#m/}//[─ ]#/}}" $'\U000f078fSHrequests·2,\uf198SlackandDMs·1,\uf09bdirectrequests·1'
 plain=${${lines[6]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "slack reviewed"    "$([[ $plain == *"☑ reviewed $(_z_age 2026-11-26T12:00:00Z) ago"* ]] && print 1)" 1
 check "slack preview via" "$(_z_pick_preview https://github.com/o/r4/pull/4 | head -n 1)" "@ · Ann · 2026-11-25 10:00: review please <@U1|me> https://github.com/o/r4/pull/4"
@@ -597,7 +597,7 @@ _z_req_fetch rereview
 check "rereview urls"     "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/rereview.json")" "https://github.com/o/r11/pull/11,https://github.com/o/r13/pull/13"
 _z_reg_write rev-r13-13-x review /tmp "" https://github.com/o/r13/pull/13
 lines=("${(@f)$(_t_rl 100)}")
-check "rereview no sess"  "${(j:,:)${lines[@]%%$'\t'*}}"  ",,https://github.com/o/r11/pull/11"
+check "rereview no sess"  "${(j:,:)${lines[@]%%$'\t'*}}"  ",zse:sep:status,https://github.com/o/r11/pull/11"
 rm -f "$ZSE_STATE_DIR/rev-r13-13-x"
 unfunction gh
 rm -rf "$ZSE_REQ_DIR" "$ZSE_STATE_DIR/rev-r3-3-x"
@@ -831,7 +831,7 @@ unfunction claude
   hdr=${${lines[1]#*$'\t'}//$e\[[0-9;]#m/}
   _z_width_r "${hdr%%TITLE*}"; want=$REPLY bad=0 rows=0
   for i in {3..$#lines}; do
-    [[ -n ${lines[i]%%$'\t'*} ]] || continue
+    [[ -n ${lines[i]%%$'\t'*} && ${lines[i]} != $ZSE_SEP* ]] || continue
     plain=${${lines[i]#*$'\t'}//$e\[[0-9;]#m/}
     _z_width_r "${plain%%Title*}"
     ((rows++)); ((REPLY == want)) || { ((bad++)); print -r -- "     $REPLY != $want: $plain"; }
@@ -1506,6 +1506,58 @@ PS
   unfunction zellij claude gh_done
   zellij() { :; }
   rm -rf $d
+}
+
+# Picker keys: fzf --track --id-nth=1 blocks all input (Ctrl-R, Ctrl-L,
+# Tab, typing) after a reload that starts on a row with an empty key. So
+# every row after the header has a key: separators and the status line get
+# a zse:sep: key, and a view without rows has no empty line.
+() {
+  local ZSE_REQ_DIR=$(mktemp -d) d=$(mktemp -d) line
+  local -i empty
+  _t_nokey() {
+    empty=0
+    "$@" >$d/out
+    { IFS= read -r line; while IFS= read -r line; do [[ -n ${line%%$'\t'*} ]] || ((empty++)); done } <$d/out
+    print -r -- $empty
+  }
+  check "keys req empty"     "$(FZF_COLUMNS=100 _t_nokey _z_req_lines)" 0
+  print -r -- '[{"url":"https://github.com/o/k/pull/1","repo":"o/k","number":1,"title":"One","author":"a","at":"2026-11-20T00:00:00Z","source":"github"},
+    {"url":"https://github.com/o/k/pull/2","repo":"o/k","number":2,"title":"Two","author":"a","at":"2026-11-21T00:00:00Z","source":"team"}]' >$ZSE_REQ_DIR/github.json
+  check "keys req rows"      "$(FZF_COLUMNS=100 _t_nokey _z_req_lines)" 0
+  check "keys req seps"      "$(FZF_COLUMNS=100 _z_req_lines | command grep -c "^$ZSE_SEP")" 3
+  _z_reg_write tkt-KEY-9-x ticket /tmp ""; _z_reg_write code-key code /tmp ""; unset ZSE_REG_LOADED
+  check "keys pick rows"     "$(FZF_COLUMNS=100 _t_nokey _z_pick_lines --cached)" 0
+  check "keys pick seps"     "$(FZF_COLUMNS=100 _z_pick_lines --cached | command grep -c "^${ZSE_SEP}ticket")" 1
+  check "keys sep preview"   "$(_z_pick_preview ${ZSE_SEP}ticket)" ""
+  rm -f "$(_z_reg_file tkt-KEY-9-x)" "$(_z_reg_file code-key)"; unset ZSE_REG_LOADED
+  # fzf itself (skipped without fzf, curl or zpty): a reload from the
+  # --listen socket, as a request source sends it, leaves the input free.
+  rm -f $ZSE_REQ_DIR/github.json
+  FZF_COLUMNS=100 _z_req_lines >$d/lines
+  if (($+commands[fzf] && $+commands[curl])) && zmodload zsh/zpty 2>/dev/null; then
+    local q='' c sock=$d/f.sock
+    zpty zse_fzf "stty rows 30 cols 100; FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --listen-unsafe=$sock \
+      --delimiter='	' --with-nth=2.. --header-lines=1 --track --id-nth=1 <$d/lines"
+    # fzf blocks on a full pty: read its output while waiting.
+    _t_drain() { repeat ${1:-1}; do while zpty -r -t zse_fzf c; do :; done; sleep 0.05; done; }
+    repeat 100; do _t_drain; [[ -S $sock ]] && break; done
+    curl -s --max-time 2 --unix-socket $sock -X POST http://localhost -d "reload(cat $d/lines)"
+    _t_drain 10
+    zpty -w -n zse_fzf x
+    repeat 40; do
+      _t_drain
+      q=$(curl -s --max-time 2 --unix-socket $sock 'http://localhost?limit=0' | ${ZSE_JQ:-jq} -r .query)
+      [[ $q == x ]] && break
+    done
+    check "fzf reload no block" "$q" x
+    zpty -d zse_fzf
+    unfunction _t_drain
+  else
+    print -r -- "skip fzf reload no block (no fzf, curl or zpty)"
+  fi
+  unfunction _t_nokey
+  rm -rf $ZSE_REQ_DIR $d
 }
 
 rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"

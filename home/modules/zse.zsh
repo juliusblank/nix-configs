@@ -1769,7 +1769,8 @@ _z_activity_refresh() {
 # (hidden, for the action), then the display: activity, type icon in the
 # type colour, name, state, age, new-on-PR badge, agents, title, on a
 # background tinted with the session's shade. Sessions are grouped by type
-# (ZSE_GROUPS); a separator line with an empty name heads each group.
+# (ZSE_GROUPS); a separator line heads each group (key `zse:sep:<group>`,
+# see ZSE_SEP).
 # Inside a group: running first (busy, waiting, idle or exited), then stopped;
 # newest first.
 _z_pick_lines() {
@@ -2092,7 +2093,7 @@ _z_pick_lines() {
       _z_width_r "$label"
       rest=$((width - REPLY))
       ((rest > 0)) && label+=${(l:rest::─:)}
-      print -r -- "	${e}[38;5;${ZSE_COLOR[$g]:-245}m${label}${e}[0m"
+      print -r -- "${ZSE_SEP}${g}	${e}[38;5;${ZSE_COLOR[$g]:-245}m${label}${e}[0m"
       last=$gi
     fi
     print -r -- "${line#*	}"
@@ -2111,7 +2112,7 @@ _z_json_str() {
 _z_pick_preview() {
   emulate -L zsh
   local n=$1 f
-  [[ -n $n ]] || return 0 # a group separator
+  [[ -n $n && $n != ${ZSE_SEP}* ]] || return 0 # a group separator
   if [[ $n == zse:weekly ]]; then
     _z_manual_report
     return 0
@@ -2285,6 +2286,13 @@ _z_req_slack_queries() {
 }
 # A command for fzf actions: run a zse function in a fresh zsh.
 typeset -g ZSE_ZCALL='zsh -c '\''source "$ZSE_SOURCE"; "$@"'\'' zse'
+# The key of a row that is not a choice (a group separator, the status line
+# of the requests view): `zse:sep:<group>`. Never empty: the picker tracks
+# the current row across a reload by its key (fzf --track --id-nth=1), and
+# fzf 0.72 blocks all input after a reload that starts on a row with an
+# empty key (it never finds the empty key again, so Ctrl-R, Ctrl-L, Tab
+# and typing do nothing until Esc).
+typeset -g ZSE_SEP=zse:sep:
 
 # _z_req_fetch SOURCE — run one source; write its cache, or on a failure
 # <source>.error (the time, then a short reason: timeout, rate limit, auth,
@@ -3071,7 +3079,7 @@ _z_req_lines() {
       _z_width_r "$label"
       label+=${(l:width - REPLY::─:)}
       _z_hex_fg_r ${ZSE_REQ_TIER_SEP_COLOR[$tier]}
-      out+="	${REPLY}${label}${e}[39m"
+      out+="${ZSE_SEP}${tier}	${REPLY}${label}${e}[39m"
     fi
     # WAIT: since when the author waits for me (an SH row: since the oldest
     # SH request); AGE: the PR's age.
@@ -3165,7 +3173,7 @@ _z_req_lines() {
   ((sw)) && head+="  ${(r:sw:: :):-STATE}"
   head+="  WAIT  AGE  TITLE"
   print -r -- "	${e}[2m${head}${e}[22m"
-  print -r -- "	${e}[2m${(j: · :)st}${e}[22m"
+  print -r -- "${ZSE_SEP}status	${e}[2m${(j: · :)st}${e}[22m"
   _z_manual_due_r
   # A weekly check is due: one row (Nerd Material flag).
   ((REPLY)) && print -r -- "zse:weekly	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: $REPLY PR${${REPLY:#1}:+s} reviewed by URL to check against the picker rules${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
@@ -3175,7 +3183,8 @@ _z_req_lines() {
   elif [[ -n $REPLY ]]; then
     print -r -- "zse:improver	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: review improver, $REPLY review${${REPLY:#1}:+s} recorded since the last check${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
   fi
-  print -rl -- $out
+  # No rows: no line at all (an empty line is a row with an empty key).
+  (($#out == 0)) || print -rl -- $out
 }
 
 # ----- Reviews by URL (roadmap #61) -----
@@ -3471,14 +3480,18 @@ _z_hex_fg() { print -rn -- $'\e'"[38;2;$((16#${1[1,2]}));$((16#${1[3,4]}));$((16
 # zse pick — fzf over all sessions (Ctrl Space in Zellij); Enter switches
 # (a stopped session is restored first), Ctrl-R reloads, Tab shows the
 # review requests (Enter starts the review). The list cycles
-# (down on the last row goes to the first). Group separators have an empty
-# name: the cursor moves over them and Enter on one does nothing.
+# (down on the last row goes to the first). Group separators have a
+# `zse:sep:` key (ZSE_SEP): the cursor moves over them and Enter on one does
+# nothing.
 _zse_pick() {
   emulate -L zsh
-  local choice key skip='[ -n {1} ] || echo'
+  local choice key
+  # The cursor skips separators: `$skip down` moves on when the row is one.
+  local skip="case {1} in '' | $ZSE_SEP*) echo"
+  local -A skipto=(down "$skip down ;; esac" up "$skip up ;; esac")
   # Enter: a pasted PR URL in the query starts its review (print-query; the
   # PR may be missing from the list); else the row, not a separator.
-  local enter='case {q} in *github.com/*/pull/[0-9]*) echo print-query ;; *) [ -n {1} ] && echo accept ;; esac'
+  local enter="case {q} in *github.com/*/pull/[0-9]*) echo print-query ;; *) case {1} in '' | $ZSE_SEP*) ;; *) echo accept ;; esac ;; esac"
   mkdir -p "$ZSE_REQ_DIR" && chmod 700 "$ZSE_REQ_DIR"
   # Sockets of pickers that did not close normally.
   rm -f "$ZSE_REQ_DIR"/fzf-*.sock(N=mh+12)
@@ -3495,13 +3508,13 @@ _zse_pick() {
     --header="$(_z_pick_header)" \
     --preview="zsh -c 'source \"\$ZSE_SOURCE\"; _z_pick_preview \"\$1\"' zse {1}" \
     --preview-window='down,40%,wrap' \
-    --bind="result:transform:$skip down" \
-    --bind="down:down+transform:$skip down" \
-    --bind="ctrl-j:down+transform:$skip down" \
-    --bind="ctrl-n:down+transform:$skip down" \
-    --bind="up:up+transform:$skip up" \
-    --bind="ctrl-k:up+transform:$skip up" \
-    --bind="ctrl-p:up+transform:$skip up" \
+    --bind="result:transform:${skipto[down]}" \
+    --bind="down:down+transform:${skipto[down]}" \
+    --bind="ctrl-j:down+transform:${skipto[down]}" \
+    --bind="ctrl-n:down+transform:${skipto[down]}" \
+    --bind="up:up+transform:${skipto[up]}" \
+    --bind="ctrl-k:up+transform:${skipto[up]}" \
+    --bind="ctrl-p:up+transform:${skipto[up]}" \
     --bind="enter:transform:$enter" \
     --bind="tab:transform:$ZSE_ZCALL _z_req_toggle" \
     --bind="ctrl-r:transform:$ZSE_ZCALL _z_req_refresh" \
@@ -3509,7 +3522,7 @@ _zse_pick() {
     --bind="ctrl-x:execute($ZSE_ZCALL _z_pick_kill {1})+transform:$ZSE_ZCALL _z_req_refresh")
   rm -f "$ZSE_FZF_SOCK"
   key=${choice%%$'\t'*}
-  [[ -n $key ]] || return 0
+  [[ -n $key && $key != $ZSE_SEP* ]] || return 0
   if [[ $key == zse:weekly ]]; then
     _z_manual_open
     return
