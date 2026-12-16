@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Claude Code status line (SPEC row 75): the AWS profile of the zse session.
+# Claude Code status line (SPEC row 75): the AWS profile of the zse session,
+# then the session's own resources (SPEC #78 part 1b).
 # Claude passes a JSON object on stdin; this line does not need it.
 # Read-only: no AWS call, no credentials. Values come from the AWS config file,
 # cached per profile.
@@ -19,19 +20,19 @@
 # Env: ZELLIJ_SESSION_NAME, XDG_STATE_HOME (default ~/.local/state),
 #      AWS_CONFIG_FILE (default ~/.aws/config), ZSE_CACHE (default ~/.cache/zse),
 #      ZSE_AWS_READ_SUFFIX, ZSE_AWS_PROD_RE, ZSE_AWS_GROUPS, ZSE_AWS_CAREFUL,
-#      ZSE_AWS_CAREFUL_EXCEPT (env first, then the work file
-#      ZSE_WORK_CONFIG, default ~/.config/zse/work.zsh), NO_COLOR.
+#      ZSE_AWS_CAREFUL_EXCEPT, ZSE_MEM_WARN_MB, ZSE_MEM_HIGH_MB (env first,
+#      then the work file ZSE_WORK_CONFIG, default ~/.config/zse/work.zsh),
+#      ZSE_METRICS_DIR (default $XDG_STATE_HOME/zse/metrics), ZSE_JQ (jq),
+#      ZSE_NOW (a fixed clock, tests), NO_COLOR.
+#
+# Resources: `󰍛 1.4G · cpu 7% · mcp 3` for ZELLIJ_SESSION_NAME from the last
+# line of the zse agent's res-<YYYY-MM>.jsonl (one tail, one jq; no ps).
+# The memory part is amber above ZSE_MEM_WARN_MB, red above ZSE_MEM_HIGH_MB.
+# Nothing when the line is older than 15 min, outside Zellij, or the session
+# is not in the line.
 
 set -uo pipefail
 cat >/dev/null 2>&1 || true
-
-list=${ZSE_AWS_PROFILES:-}
-reg=${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions/${ZELLIJ_SESSION_NAME:-}
-if [[ -n ${ZELLIJ_SESSION_NAME:-} && -r $reg ]] && grep -q '^aws_profile=' "$reg"; then
-  list=$(sed -n 's/^aws_profile=//p' "$reg" | head -n 1)
-fi
-read -ra profiles <<<"${list//,/ }"
-((${#profiles[@]})) || exit 0
 
 # A scalar from the zse work file (zsh), without running zsh: the last
 # `NAME=value` line, quotes removed. The environment wins.
@@ -41,6 +42,59 @@ work_var() {
   sed -n "s/^[[:space:]]*\(typeset -g[[:space:]]*\)\{0,1\}$1=//p" "$work" | tail -n 1 |
     sed "s/^'\(.*\)'\$/\1/; s/^\"\(.*\)\"\$/\1/"
 }
+
+# res → the resources part (may be empty).
+resources() {
+  local name=${ZELLIJ_SESSION_NAME:-} now dir f line at rss cpu mcp warn high mem col
+  [[ -n $name ]] || return 0
+  now=${ZSE_NOW:-$(date +%s)}
+  dir=${ZSE_METRICS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/metrics}
+  f=$dir/res-$(TZ=UTC printf '%(%Y-%m)T' "$now").jsonl
+  [[ -r $f ]] || return 0
+  line=$(tail -n 1 "$f" | "${ZSE_JQ:-jq}" -r --arg n "$name" \
+    '[(.at // 0), (first(.sessions[]? | select(.name == $n)) | (.rss_mb // 0), (.cpu // 0 | round), (.mcp_n // 0))]
+     | map(tostring) | join(" ")' 2>/dev/null) || return 0
+  read -r at rss cpu mcp <<<"$line"
+  [[ $at =~ ^[0-9]+$ && $rss =~ ^[0-9]+$ ]] || return 0
+  ((now - at <= 900)) || return 0
+  # MiB below 1 GiB, else GiB with one decimal (integers: no locale).
+  if ((rss < 1024)); then
+    mem="${rss}M"
+  else
+    local t=$(((rss * 10 + 512) / 1024))
+    mem="$((t / 10)).$((t % 10))G"
+  fi
+  warn=${ZSE_MEM_WARN_MB:-$(work_var ZSE_MEM_WARN_MB)} high=${ZSE_MEM_HIGH_MB:-$(work_var ZSE_MEM_HIGH_MB)}
+  [[ $warn =~ ^[0-9]+$ ]] || warn=1500
+  [[ $high =~ ^[0-9]+$ ]] || high=3000
+  col=$'\e[2m'
+  if ((rss > high)); then
+    col=$'\e[22;1;38;2;255;95;95m'
+  elif ((rss > warn)); then
+    col=$'\e[22;1;38;2;255;175;0m'
+  fi
+  local d=$'\e[2m' o=$'\e[0m'
+  [[ -n ${NO_COLOR:-} ]] && col='' d='' o=''
+  # nf-md-memory as bytes: works under the C locale.
+  res="${col}"$'\xf3\xb0\x8d\x9b'" ${mem}${o}${d} · cpu ${cpu}%"
+  [[ $mcp =~ ^[0-9]+$ ]] && ((mcp > 0)) && res+=" · mcp $mcp"
+  res+=$o
+}
+res=''
+resources
+
+list=${ZSE_AWS_PROFILES:-}
+reg=${XDG_STATE_HOME:-$HOME/.local/state}/zse/sessions/${ZELLIJ_SESSION_NAME:-}
+if [[ -n ${ZELLIJ_SESSION_NAME:-} && -r $reg ]] && grep -q '^aws_profile=' "$reg"; then
+  list=$(sed -n 's/^aws_profile=//p' "$reg" | head -n 1)
+fi
+read -ra profiles <<<"${list//,/ }"
+# No AWS profile: only the resources.
+((${#profiles[@]})) || {
+  [[ -n $res ]] && printf '%s\n' "$res"
+  exit 0
+}
+
 read_suffix=${ZSE_AWS_READ_SUFFIX:-$(work_var ZSE_AWS_READ_SUFFIX)}
 read_suffix=${read_suffix:-core-admin-read}
 # Account groups. Work-file rules first (`ERE=group`, separated by `;`, for
@@ -208,4 +262,5 @@ if [[ -n $region && $region != "$home" ]]; then
 fi
 
 ((${#profiles[@]} > 1)) && out+=" ${dim}+$((${#profiles[@]} - 1))${off}"
+[[ -n $res ]] && out+="  $res"
 printf '%s\n' "$out"

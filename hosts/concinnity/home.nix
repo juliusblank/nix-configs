@@ -502,11 +502,13 @@ in
     let
       /**
         Claude Code status line (SPEC row 75): the AWS profile that zse gave the
-        session (name, role, account ID, region when not the home region, time
-        left). Read-only; logic and tests in home/modules/zse-statusline.sh and
-        zse_statusline_test.sh.
+        session (name, role, account ID, region when not the home region), then
+        the session's memory, CPU and MCP servers from the zse agent's last
+        sample (#78 part 1b). Read-only; logic and tests in
+        home/modules/zse-statusline.sh and zse_statusline_test.sh.
       */
       statusLine = pkgs.writeShellScript "zse-statusline" ''
+        export ZSE_JQ=${pkgs.jq}/bin/jq
         exec ${pkgs.bash}/bin/bash ${../../home/modules/zse-statusline.sh} "$@"
       '';
       pluginSettings = pkgs.writeText "claude-plugin-settings.json" (
