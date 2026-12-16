@@ -266,6 +266,8 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse-radar.sh   # oncall layout: radar tab (pages, incidents, firing alerts; zse -l oncall)
 │       ├── zse_radar_test.sh  # unit checks for zse-radar (bash home/modules/zse_radar_test.sh)
 │       ├── zse-notify.sh  # zse notifications: alerter in the background, click → zse switch; osascript fallback
+│       ├── zse-hib.sh     # automatic hibernation: rules, watch of stopped sessions, close row (zse-hib tick | plan; run by the zse agent)
+│       ├── zse_hib_test.sh  # unit checks for zse-hib (bash home/modules/zse_hib_test.sh)
 │       ├── zse_notify_test.sh  # unit checks for zse-notify (bash home/modules/zse_notify_test.sh)
 │       ├── zse-statusline.sh  # Claude Code status line: the session's AWS profile
 │       ├── zse_statusline_test.sh  # unit checks for zse-statusline.sh

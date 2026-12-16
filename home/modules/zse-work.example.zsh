@@ -117,3 +117,16 @@ ZSE_ONCALL_SCHEDULE=01EXAMPLEONCALLSCHEDULE000
 # The radar's incidents block: only these incident.io team IDs (space
 # separated). Empty: the open incidents of all teams.
 ZSE_ONCALL_TEAMS=''
+
+# Automatic hibernation (roadmap #79; the zse agent runs it every 5 min).
+# dry (the default): the agent logs what it would stop (`zse log`) and the
+# picker shows `⏾? <reason>`; on: it stops sessions (`zse stop`, the
+# conversation stays); off: no rules, no watch of stopped sessions, no
+# close row. Minutes per rule; 0 turns a rule off.
+ZSE_HIBERNATE=dry
+ZSE_HIB_APPROVED_MIN=60   # a review I approved, nothing new since
+ZSE_HIB_CHANGES_MIN=240   # a review where I asked for changes, nothing new
+ZSE_HIB_IDLE_MIN=480      # no client, Claude idle / exited / waiting, no transcript write
+ZSE_HIB_CLOSE_MIN=120     # merged / closed PR: the close row in the picker
+# Sessions that are never stopped (names or globs).
+ZSE_HIB_KEEP=(daily-tasks 'proj-*')

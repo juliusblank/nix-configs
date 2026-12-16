@@ -593,6 +593,7 @@ zse stats [--days N] [--by use-case|session] [--json]
                                             memory and CPU per use case or session
 zse agent tick                              one run of the background agent
 zse help
+zse-hib plan                                what automatic hibernation would do now
 ```
 
 The CLI is plain zsh in `home/modules/zse.zsh`, sourced from `~/.zshrc`.
@@ -986,6 +987,9 @@ sessions: stop them with `zse stop --all` before you change it, and run
   (area `agent`), launchd's own output to `~/Library/Logs/zse-agent.log`.
   Check that it runs: `launchctl print gui/$(id -u)/com.juliusblank.zse-agent`
   (`runs`, `last exit code`). No prompt or answer text is stored.
+- **`zse-hib tick | plan`** — automatic hibernation (roadmap #79), see
+  *Automatic hibernation* below. The agent runs `zse-hib tick`; `zse-hib
+  plan` prints what a tick would decide now (no stop, no alert).
 - **`zse migrate NAME... | --all [--force]`** — give sessions from before the
   name schema their new names: `ABC-123` → `tkt-ABC-123-<hint>`,
   `review-<repo>-pr<n>` → `rev-<repo>-<n>-<hint>`, `review-doc-…` → `doc-…`,
@@ -998,6 +1002,97 @@ sessions: stop them with `zse stop --all` before you change it, and run
 
 `stop`, `kill`, `switch` and `zse NAME` also accept a ticket ID or a project
 / explore slug for a session with the new names (`zse kill ABC-123`).
+
+### Automatic hibernation
+
+Sessions that do not need a running Claude stop by themselves (roadmap
+#79). Stop means `zse stop`: the registry entry, the worktree and the
+conversation stay, and Enter in the picker (or `zse NAME`) starts the
+session again with its conversation. The agent never kills a session. It
+runs in the background agent (`zse-agent`, every 5 min) as `zse-hib tick`
+(`home/modules/zse-hib.sh`), after the stale refresh.
+
+**Rules** (the first rule that is due wins; the values are in the work
+file, and `0` turns a rule off):
+
+| Session | Condition | Stops after |
+|---|---|---|
+| review | my latest review approves, nothing new since | `ZSE_HIB_APPROVED_MIN` (60 min) |
+| review | my latest review asks for changes, nothing new since | `ZSE_HIB_CHANGES_MIN` (240 min) |
+| ticket, project | the ticket's PR is merged, or the Linear issue or project is completed or canceled | at once |
+| any | no client attached, Claude idle / exited / waiting for input / not running, no transcript write | `ZSE_HIB_IDLE_MIN` (480 min) |
+
+The approval and change-request times come from the review pane's state
+file (`base_at`, the time of my last review); a state file without it
+counts from when the agent first saw the state. Idle counts from the
+newest of the last start, the last transcript write and the last time the
+agent saw a client attached.
+
+**Never stopped:** a session with a Zellij client attached (so also the
+one the picker runs in), or when the clients cannot be read; a busy
+Claude or running background agents; the `shift` and `oncall` sessions of
+the current week; the sessions in `ZSE_HIB_KEEP` (names or globs, an
+array in the work file).
+
+**Modes** (`ZSE_HIBERNATE` in the work file):
+
+- `dry` (the default): nothing stops. `zse log` gets one line per session
+  and rule (`dry run: would stop rev-… (hib:approved): you approved 1h02m
+  ago, nothing new since`), and the picker shows `⏾? approved` in STATUS.
+- `on`: the agent stops the session, writes `hib_reason` and `hib_at` to
+  the registry and a line to `zse log` (`stopped rev-… (hib:approved): …`).
+  The picker shows `⏾ approved 1h` (the reason and the time since the
+  stop). A start clears the two keys.
+- `off`: no rules, no watch, no close row (the resource stats still run).
+
+**Watching stopped sessions:** a stopped review has no review pane, so the
+agent does its work: one GraphQL call per tick for all stopped reviews
+(not yet merged or closed) and stopped tickets. A review gets the same
+state file as the review pane (`~/.cache/zse/activity/<name>.pr`), so the
+picker shows `pending`, `new commits`, `re-review` as for a running
+session. News gives one macOS alert per event through `zse-notify`
+(`--sticky --sound`; a click switches to the session, which starts it):
+
+- review: new commits after my review, a new comment or review by someone
+  else, a comment that mentions me, a new review request for me (shown as
+  `re-review`); merged or closed gives a banner (no sound);
+- ticket: a review on its PR by someone else, a failed check on its PR.
+
+The first watch of a session only records what is there: news from before
+the stop gives no alert. When the session runs again, its watch ends. The
+picker's header starts with `⏾N news` (stopped sessions with news), a
+stopped ticket with news shows it in STATUS (`⏾ CI failed`), and the
+preview names the news. The watch also runs in `dry` mode: it stops
+nothing.
+
+**Close row:** a review or ticket session whose PR has been merged or
+closed for `ZSE_HIB_CLOSE_MIN` (120 min) is listed in a row at the top of
+the sessions view: `close: 3 sessions done (2 merged, 1 closed) · Enter
+lists what goes`. Enter shows each session with what goes (the session,
+the worktree when it is safe, the conversation: the rules of `zse kill`)
+and asks one `y/N` for all; the current session and a busy one stay.
+`Ctrl-x` on a single row works as before. The merge time comes from the
+stale refresh (`gh_done_at` in `~/.cache/zse/stale/<name>`), which the
+agent runs with a GitHub TTL of 5 min (`ZSE_HIB_GH_TTL`) while
+hibernation is not `off`.
+
+**What the agent did:** `zse log` (area `hib`): stops, dry-run stops,
+wakes, news, close offers and errors; `zse-hib plan` for the decision of
+each running session now (stop, keep and why, or the time until a rule is
+due); `zse stats` ends with `hibernation: 4 stops (2.1 GB freed) · 1 wake
+· 12 dry-run stops` (the memory is each session's RSS in the agent's last
+sample before the stop; the events are in
+`~/.local/state/zse/metrics/hib-<YYYY-MM>.jsonl`). The agent's own state is
+`~/.local/state/zse/hib/state.json`, the picker's data `view.tsv` next to it.
+
+**Turn it off:** `ZSE_HIBERNATE=off` in `~/.config/zse/work.zsh` (the next
+tick reads it), or disable the agent (`custom.zse.agent.enable = false`)
+and deploy.
+
+Tests: `bash home/modules/zse_hib_test.sh` (a facts fixture with a fixed
+clock; zse, gh and zse-notify are stubs) and the hibernation block of
+`zsh home/modules/zse_test.zsh` (the facts with stubbed zellij and claude,
+the picker rows, the close dialog).
 
 Options and names:
 
@@ -1073,7 +1168,8 @@ zse sources them from an untracked work file, `~/.config/zse/work.zsh`
 status pane (`zse-ci`) reads the bot and name values from the same file,
 the shift panes (`zse-release`, `zse-shift-cover`, `zse-inc`) their
 `ZSE_REL_*`, schedule and `ZSE_INC_UPDATE_MIN` values, the on-call radar
-(`zse-radar`) `ZSE_ONCALL_TEAMS`. Shift tips and log signatures are files in
+(`zse-radar`) `ZSE_ONCALL_TEAMS`. The hibernation values
+(`ZSE_HIBERNATE`, `ZSE_HIB_*`) are read by zse and passed to `zse-hib`. Shift tips and log signatures are files in
 `~/.config/zse/tips` (see *shift*).
 [`home/modules/zse-work.example.zsh`](../../home/modules/zse-work.example.zsh)
 lists every value with neutral examples; copy it and fill in yours.

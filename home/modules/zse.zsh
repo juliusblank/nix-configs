@@ -409,7 +409,8 @@ _z_reg_write() {
   created=$(_z_reg_get "$1" created 2>/dev/null)
   url=${5:-$(_z_reg_get "$1" url 2>/dev/null)}
   local -a keep
-  [[ -r $f ]] && keep=(${(f)"$(grep -v -E '^(use_case|dir|aws_profile|created|last_started|url)=' "$f")"})
+  # A (re)start ends a hibernation (#79): hib_reason and hib_at go.
+  [[ -r $f ]] && keep=(${(f)"$(grep -v -E '^(use_case|dir|aws_profile|created|last_started|url|hib_reason|hib_at)=' "$f")"})
   mkdir -p "$ZSE_STATE_DIR"
   {
     printf 'use_case=%s\ndir=%s\naws_profile=%s\ncreated=%s\nlast_started=%s\n' \
@@ -1473,7 +1474,7 @@ _z_review() {
   emulate -L zsh
   local f="${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity/$1.pr" k v
   REPLY="" REPLY_LABEL="" REPLY_SUMMARY="" REPLY_AT="" REPLY_AUTHOR="" REPLY_BOT=""
-  REPLY_HEAD="" REPLY_BASE="" REPLY_TICKET="" REPLY_NC="" REPLY_NM="" REPLY_NR="" REPLY_WAIT=""
+  REPLY_HEAD="" REPLY_BASE="" REPLY_TICKET="" REPLY_NC="" REPLY_NM="" REPLY_NR="" REPLY_WAIT="" REPLY_BASEAT=""
   [[ -r $f ]] || return 1
   while IFS== read -r k v; do
     case $k in
@@ -1490,6 +1491,7 @@ _z_review() {
       comments) REPLY_NM=$v ;;
       reviews) REPLY_NR=$v ;;
       wait_since) REPLY_WAIT=$v ;;
+      base_at) REPLY_BASEAT=$v ;;
     esac
   done <"$f"
   # A state file from before the counts: read them from the summary
@@ -1663,7 +1665,7 @@ _z_stale_refresh() {
           review*)
             url=$(_z_reg_get "$n" url 2>/dev/null)
             if [[ $url == https://github.com/*/*/pull/<-> ]]; then
-              q+="p$i: resource(url: \"$url\") { ... on PullRequest { state isDraft } } "
+              q+="p$i: resource(url: \"$url\") { ... on PullRequest { state isDraft closedAt } } "
               alias_of[p$i]=$n
               ((i++))
             fi
@@ -1676,7 +1678,7 @@ _z_stale_refresh() {
             remote=${${remote%.git}#*github.com[:/]}
             o=${remote%%/*} r=${remote#*/}
             if [[ -n $branch && -n $o && -n $r && $o != $r ]]; then
-              q+="p$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(headRefName: \"$branch\", states: MERGED, first: 1) { totalCount } } "
+              q+="p$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(headRefName: \"$branch\", states: MERGED, first: 1) { totalCount nodes { mergedAt } } } "
               alias_of[p$i]=$n
               ((i++))
             fi
@@ -1698,13 +1700,18 @@ _z_stale_refresh() {
       fi
     done
     if [[ -n $q ]]; then
-      while IFS=$'\t' read -r k v; do
-        [[ -n ${alias_of[$k]:-} ]] && _z_stale_set "${alias_of[$k]}" gh "$v" gh_at "$EPOCHSECONDS"
+      # gh_done_at: when the PR was merged or closed (epoch s; 0: open), for
+      # the close row of #79.
+      local done_at
+      while IFS=$'\t' read -r k v done_at; do
+        [[ -n ${alias_of[$k]:-} ]] && _z_stale_set "${alias_of[$k]}" gh "$v" gh_at "$EPOCHSECONDS" gh_done_at "${done_at:-0}"
       done < <(${ZSE_GH:-gh} api graphql -f query="query { $q}" 2>/dev/null | ${ZSE_JQ:-jq} -r '
+        def epoch: if type == "string" then (sub("\\.[0-9]+Z$"; "Z") | try fromdate catch 0) else 0 end;
         .data // {} | to_entries[] | select(.value != null)
         | [.key, (if .value.isDraft == true and .value.state == "OPEN" then "draft"
                   elif .value.state then (.value.state | ascii_downcase)
-                  elif (.value.pullRequests.totalCount // 0) > 0 then "merged" else "open" end)] | @tsv')
+                  elif (.value.pullRequests.totalCount // 0) > 0 then "merged" else "open" end),
+           (if .value.state then (.value.closedAt | epoch) else (.value.pullRequests.nodes[0].mergedAt | epoch) end)] | @tsv')
     fi
     if (($#lin_in)); then
       local answer
@@ -1775,6 +1782,8 @@ _z_pick_lines() {
   # One read of the registry and one glob for the transcripts (_z_stale).
   _z_reg_load
   local ZSE_CONV_MAP=1
+  # Hibernation (#79): what the agent would stop, news, the close row.
+  _z_hib_view
   local -A live
   local l
   for l in ${(f)"$(zellij list-sessions --no-formatting --short 2>/dev/null)"}; do
@@ -1821,6 +1830,24 @@ _z_pick_lines() {
       0) stales[$n]=1 sort=7; [[ $uc == review* && -n $badge ]] || { _z_cut_r "$REPLY" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"; } ;;
       2) [[ -n $badge ]] || { _z_cut_r "$REPLY" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"; } ;;
     esac
+    # Hibernation (#79): a session the agent stopped shows `⏾ <reason>
+    # <age>` (news of the watch instead, bold; a review's own `new` badge
+    # stays); a running one it would stop (dry mode) `⏾? <reason>`.
+    if [[ $st == stopped ]]; then
+      if [[ -n ${ZSE_HIB_NEWS[$n]:-} && $REPLY_STATE != new ]]; then
+        _z_cut_r "⏾ ${ZSE_HIB_NEWS[$n]}" $ZSE_STATUS_W; badge="${e}[1m$REPLY${e}[22m" sort=0
+      elif [[ $REPLY_STATE != (new|merged|closed) ]]; then
+        # A merged or closed review keeps its own badge.
+        _z_rg "$n" hib_reason
+        if [[ -n $REPLY ]]; then
+          rs=$REPLY
+          _z_rg "$n" hib_at; _z_age_r "$REPLY"
+          _z_cut_r "⏾ $rs $REPLY" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"
+        fi
+      fi
+    elif [[ -n ${ZSE_HIB_WOULD[$n]:-} ]]; then
+      _z_cut_r "⏾? ${ZSE_HIB_WOULD[$n]}" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"
+    fi
     # SH review sessions first in reviews.
     if [[ $uc == review ]]; then
       _z_rg "$n" url; u=$REPLY
@@ -2049,6 +2076,8 @@ _z_pick_lines() {
   ((tkw)) && head+="  ${(r:tkw:: :):-TICKET}"
   head+="    ${(r:13:: :):-STATE} ${(l:4:: :):-AGE}"
   print -r -- "	${e}[2m${head}  TITLE${e}[22m"
+  # The close row of #79 (sessions whose PR is merged or closed) on top.
+  _z_hib_close_row
   (($#rows)) || return 0
   # Rows are "group activity last_started<TAB>name<TAB>display": sort by
   # group, activity, then newest first; drop the sort key; a separator
@@ -2089,6 +2118,14 @@ _z_pick_preview() {
     _z_improver_preview
     return 0
   fi
+  if [[ $n == zse:close ]]; then
+    _z_hib_view
+    print -r -- "Sessions whose PR has been merged or closed for ${ZSE_HIB_CLOSE_MIN} min or more."
+    print -r -- "Enter lists what goes (the rules of zse kill) and asks once; Ctrl-X on a row kills one."
+    print
+    for f in $(_z_hib_close_names); do print -r -- "  $f (${ZSE_HIB_CLOSE[$f]})"; done
+    return 0
+  fi
   if [[ $n == https://* ]]; then # a review request
     local src
     for src in $ZSE_REQ_SOURCES; do
@@ -2111,6 +2148,15 @@ _z_pick_preview() {
     [[ -n $root && -d $root/.claude/worktrees/$wt ]] && print -r -- "worktree: $root/.claude/worktrees/$wt"
   else
     print "not registered (started without zse)"
+  fi
+  local hr
+  hr=$(_z_reg_get "$n" hib_reason 2>/dev/null)
+  _z_hib_view
+  if [[ -n $hr || -n ${ZSE_HIB_NEWS[$n]:-} || -n ${ZSE_HIB_WOULD[$n]:-} ]]; then
+    print
+    [[ -n $hr ]] && print -r -- "hibernated: $hr, $(_z_age "$(_z_reg_get "$n" hib_at 2>/dev/null)") ago (Enter starts it again)"
+    [[ -n ${ZSE_HIB_NEWS[$n]:-} ]] && print -r -- "news since the stop: ${ZSE_HIB_NEWS[$n]}"
+    [[ -n ${ZSE_HIB_WOULD[$n]:-} ]] && print -r -- "hibernation (dry run): would stop it: ${ZSE_HIB_WOULD[$n]}"
   fi
   if _z_review "$n"; then
     print
@@ -2850,6 +2896,10 @@ _z_req_refresh() {
 }
 # The headers: keys, then a short legend (one line: fzf's change-header).
 _z_pick_header() {
+  # Stopped sessions with news from the hibernation watch (#79): `⏾3`.
+  local -i n=0
+  [[ $ZSE_HIBERNATE != off && -r $ZSE_HIB_DIR/view.tsv ]] && n=${#${(M)${(f)"$(<$ZSE_HIB_DIR/view.tsv)"}:#news$'\t'*}}
+  ((n)) && print -rn -- "⏾$n news · "
   print -r -- "Enter switch · Tab requests · ^R reload · ^X kill · ^L log │ NEW: ${ZSE_NEW_GLYPH[1]} commits ${ZSE_NEW_GLYPH[2]} comments ${ZSE_NEW_GLYPH[3]} reviews · AGE (review): the author's wait"
 }
 _z_req_header() {
@@ -3464,6 +3514,10 @@ _zse_pick() {
   fi
   if [[ $key == zse:improver ]]; then
     _z_improver_open
+    return
+  fi
+  if [[ $key == zse:close ]]; then
+    _z_hib_close_open
     return
   fi
   # A pasted URL (the query, no row): record it for the weekly check.
@@ -4244,8 +4298,8 @@ _z_kill_blocked() {
 # without a session name (group separators, requests) do nothing.
 _z_pick_kill() {
   emulate -L zsh
-  local name=${1:-} reply what="session" wt root why conv uc review="" state=""
-  [[ -n $name && $name != https://* ]] || return 0
+  local name=${1:-} reply what state=""
+  [[ -n $name && $name != https://* && $name != zse:* ]] || return 0
   if [[ $name == ${ZELLIJ_SESSION_NAME:-} ]]; then
     _z_err "'$name' is the current session — not killed."
     printf 'press a key '; read -rsk1 reply </dev/tty; return 0
@@ -4256,19 +4310,7 @@ _z_pick_kill() {
     printf 'press a key '; read -rsk1 reply </dev/tty; return 0
   fi
   [[ ${ZSE_ACT[$name]:-} == (waiting|exited) ]] && state=" (${ZSE_ACT_WORD[${ZSE_ACT[$name]}]})"
-  root=$(git -C "$(_z_reg_get "$name" dir 2>/dev/null || print /nonexistent)" rev-parse --show-toplevel 2>/dev/null)
-  uc=$(_z_reg_get "$name" use_case 2>/dev/null)
-  [[ $uc == review* ]] && review=--review
-  wt="$root/.claude/worktrees/$(_z_worktree_name "$name")"
-  if [[ -n $root && -d $wt ]]; then
-    if why=$(_z_worktree_safe "$wt" $review); then
-      what+=", worktree"
-    else
-      what+=" (worktree stays: $why)"
-    fi
-  fi
-  conv=$(_z_conv_file "$name")
-  [[ -n $conv ]] && what+=", conversation ($(du -h "$conv" | cut -f1 | tr -d ' '))"
+  _z_kill_what_r "$name"; what=$REPLY
   printf 'kill %s%s: %s? [y/N] ' "$name" "$state" "$what"
   read -rk1 reply </dev/tty
   print
@@ -4900,13 +4942,20 @@ _z_agent_prune() {
 }
 
 # _z_agent_hib — the hook for automatic hibernation (#79): when `zse-hib`
-# is a command, the stale refresh, then `zse-hib tick`. Never fails.
+# is a command, the stale refresh, then `zse-hib tick`. Never fails. While
+# hibernation is not `off`, the GitHub part of the stale refresh uses
+# ZSE_HIB_GH_TTL (5 min, one GraphQL call for all sessions) instead of
+# ZSE_STALE_TTL_GH, so that a merged ticket PR stops its session soon.
 _z_agent_hib() {
   emulate -L zsh
   local hib=${ZSE_HIB:-zse-hib} out
   local -i rc
   whence -- "$hib" >/dev/null 2>&1 || return 0
-  _z_stale_refresh 2>/dev/null
+  if [[ $ZSE_HIBERNATE == off ]]; then
+    _z_stale_refresh 2>/dev/null
+  else
+    ZSE_STALE_TTL_GH=$ZSE_HIB_GH_TTL _z_stale_refresh 2>/dev/null
+  fi
   out=$("$hib" tick 2>&1)
   rc=$?
   if ((rc)); then
@@ -4915,6 +4964,230 @@ _z_agent_hib() {
     _z_log debug agent "zse-hib tick" "$out"
   fi
   return 0
+}
+
+# ----- Automatic hibernation (roadmap #79) -----
+#
+# `zse-hib tick` (home/modules/zse-hib.sh, run by the agent tick above)
+# stops sessions that do not need a running Claude, watches stopped
+# reviews and tickets for news, and lists merged or closed sessions for the
+# close row of the picker. zse.zsh gives it the facts (_z_hib_facts) and
+# shows its results: `⏾ <reason> <age>` in STATUS for a session it stopped,
+# `⏾? <reason>` for a running session it would stop (dry mode), the news of
+# a stopped session, and the close row. The agent never kills a session.
+#
+# Values (work file; a minutes value of 0 turns its rule off):
+#   ZSE_HIBERNATE         dry (default): log and show, stop nothing; on:
+#                         stop; off: no rules, no watch, no close row
+#   ZSE_HIB_APPROVED_MIN  a review I approved, nothing new since (60)
+#   ZSE_HIB_CHANGES_MIN   a review where I asked for changes, nothing new (240)
+#   ZSE_HIB_IDLE_MIN      no client, Claude idle / exited / waiting, no
+#                         transcript write (480)
+#   ZSE_HIB_CLOSE_MIN     a review or ticket whose PR is merged or closed:
+#                         the close row after this long (120)
+#   ZSE_HIB_KEEP          sessions never stopped: names or globs (array)
+# Never stopped either: a session with a client attached, a busy Claude or
+# running agents, the shift and on-call sessions of the current week.
+typeset -g ZSE_HIBERNATE=${ZSE_HIBERNATE:-dry}
+typeset -gi ZSE_HIB_APPROVED_MIN=${ZSE_HIB_APPROVED_MIN:-60} ZSE_HIB_CHANGES_MIN=${ZSE_HIB_CHANGES_MIN:-240}
+typeset -gi ZSE_HIB_IDLE_MIN=${ZSE_HIB_IDLE_MIN:-480} ZSE_HIB_CLOSE_MIN=${ZSE_HIB_CLOSE_MIN:-120}
+typeset -gi ZSE_HIB_GH_TTL=${ZSE_HIB_GH_TTL:-300}
+(( ${+ZSE_HIB_KEEP} )) || typeset -ga ZSE_HIB_KEEP=()
+# zse-hib's state (state.json) and its results for the picker (view.tsv:
+# `would|news|close<TAB>name<TAB>text` lines).
+typeset -g ZSE_HIB_DIR="${ZSE_HIB_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/hib}"
+
+# _z_hib_facts — what zse-hib decides on, as one JSON object:
+#   {now, mode, cfg: {approved_min, changes_min, idle_min, close_min},
+#    dirs: {reg, activity, hib, metrics},
+#    sessions: [{name, uc, live, clients, act, agents, started, conv_mtime,
+#                keep, rv: {state, label, summary, base_at}, gh, gh_done_at,
+#                lin, hib_reason, hib_at, url, title, repo, branch}]}
+# One entry per registered session. Times are epoch seconds (0: unknown).
+# clients: Zellij clients attached (-1: unknown, counts as attached). act:
+# busy / waiting / idle / exited / ? (no Claude) from one full
+# `claude agents` load. keep: why the session is never stopped, else "".
+# repo and branch: a stopped ticket session's GitHub repo and worktree
+# branch (for the watch). ZSE_NOW: a fixed clock (tests).
+_z_hib_facts() {
+  emulate -L zsh
+  setopt extended_glob
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  zmodload -F zsh/stat b:zstat
+  local -i now=${ZSE_NOW:-$EPOCHSECONDS} t clients
+  local n uc l keep g root wt branch remote repo
+  local -a rows m cl
+  local -A live
+  _z_activity_load
+  _z_reg_load
+  local ZSE_CONV_MAP=1
+  for l in ${(f)"$(zellij list-sessions --no-formatting --short 2>/dev/null)"}; do live[$l]=1; done
+  local shift_now oncall_now
+  shift_now=$(_z_shift_name $now) oncall_now=$(_z_oncall_name $now)
+  for n in $(_z_reg_names); do
+    _z_rg "$n" use_case; uc=$REPLY
+    clients=0
+    if [[ -n ${live[$n]:-} ]]; then
+      # `list-clients` prints a header, then one line per client.
+      if l=$(zellij --session "$n" action list-clients 2>/dev/null) && [[ $l == CLIENT_ID* ]]; then
+        cl=(${(f)l})
+        clients=$((${#cl} - 1))
+      else
+        clients=-1
+      fi
+    fi
+    keep=""
+    [[ $n == ($shift_now|$oncall_now) ]] && keep="${uc:-shift} session of this week"
+    for g in ${=ZSE_HIB_KEEP}; do
+      [[ $n == ${~g} ]] && { keep="ZSE_HIB_KEEP ($g)"; break; }
+    done
+    _z_rg "$n" last_started; t=0
+    [[ -n $REPLY ]] && TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$REPLY" 2>/dev/null
+    l="{\"name\":$(_z_json_str "$n"),\"uc\":$(_z_json_str "$uc"),\"live\":$([[ -n ${live[$n]:-} ]] && print true || print false)"
+    l+=",\"clients\":$clients,\"act\":$(_z_json_str "${ZSE_ACT[$n]:-?}"),\"agents\":${ZSE_AGENTS[$n]:-0},\"started\":$t"
+    _z_conv_file_r "$n"; t=0
+    [[ -n $REPLY ]] && zstat -A m +mtime -- "$REPLY" 2>/dev/null && t=$m[1]
+    l+=",\"conv_mtime\":$t,\"keep\":$(_z_json_str "$keep")"
+    if _z_review "$n"; then
+      t=0
+      [[ -n $REPLY_BASEAT ]] && TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$REPLY_BASEAT" 2>/dev/null
+      l+=",\"rv\":{\"state\":$(_z_json_str "$REPLY"),\"label\":$(_z_json_str "$REPLY_LABEL"),\"summary\":$(_z_json_str "$REPLY_SUMMARY"),\"base_at\":$t}"
+    else
+      l+=",\"rv\":null"
+    fi
+    _z_sg "$n" gh; l+=",\"gh\":$(_z_json_str "$REPLY")"
+    _z_sg "$n" gh_done_at; l+=",\"gh_done_at\":${REPLY:-0}"
+    _z_sg "$n" lin; l+=",\"lin\":$(_z_json_str "$REPLY")"
+    _z_rg "$n" hib_reason; l+=",\"hib_reason\":$(_z_json_str "$REPLY")"
+    _z_rg "$n" hib_at; t=0
+    [[ -n $REPLY ]] && TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$REPLY" 2>/dev/null
+    l+=",\"hib_at\":$t"
+    _z_rg "$n" url; l+=",\"url\":$(_z_json_str "$REPLY")"
+    _z_rg "$n" title; l+=",\"title\":$(_z_json_str "$REPLY")"
+    # A stopped ticket: its PR is found by the worktree's branch.
+    repo="" branch=""
+    if [[ $uc == ticket && -z ${live[$n]:-} ]]; then
+      _z_rg "$n" dir
+      root=$(git -C "${REPLY:-/nonexistent}" rev-parse --show-toplevel 2>/dev/null)
+      wt="$root/.claude/worktrees/$(_z_worktree_name "$n")"
+      [[ -n $root && -d $wt ]] && branch=$(git -C "$wt" symbolic-ref --short -q HEAD 2>/dev/null)
+      remote=$(git -C "${root:-/nonexistent}" remote get-url origin 2>/dev/null)
+      remote=${${remote%.git}#*github.com[:/]}
+      [[ $remote == [^/]##/[^/]## ]] && repo=$remote
+    fi
+    l+=",\"repo\":$(_z_json_str "$repo"),\"branch\":$(_z_json_str "$branch")}"
+    rows+=("$l")
+  done
+  print -r -- "{\"now\":$now,\"mode\":$(_z_json_str "$ZSE_HIBERNATE"),\"cfg\":{\"approved_min\":$ZSE_HIB_APPROVED_MIN,\"changes_min\":$ZSE_HIB_CHANGES_MIN,\"idle_min\":$ZSE_HIB_IDLE_MIN,\"close_min\":$ZSE_HIB_CLOSE_MIN},\"dirs\":{\"reg\":$(_z_json_str "$ZSE_STATE_DIR"),\"activity\":$(_z_json_str "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity"),\"hib\":$(_z_json_str "$ZSE_HIB_DIR"),\"metrics\":$(_z_json_str "$ZSE_METRICS_DIR")},\"sessions\":[${(j:,:)rows}]}"
+}
+
+# _z_hib_view — zse-hib's results for the picker (ZSE_HIB_DIR/view.tsv)
+# into ZSE_HIB_WOULD, ZSE_HIB_NEWS, ZSE_HIB_CLOSE (name → text). Empty while
+# hibernation is off.
+_z_hib_view() {
+  typeset -gA ZSE_HIB_WOULD ZSE_HIB_NEWS ZSE_HIB_CLOSE
+  ZSE_HIB_WOULD=() ZSE_HIB_NEWS=() ZSE_HIB_CLOSE=()
+  [[ $ZSE_HIBERNATE != off && -r $ZSE_HIB_DIR/view.tsv ]] || return 0
+  local k n v
+  while IFS=$'\t' read -r k n v; do
+    [[ -n $n ]] || continue
+    case $k in
+      would) ZSE_HIB_WOULD[$n]=$v ;;
+      news) ZSE_HIB_NEWS[$n]=$v ;;
+      close) ZSE_HIB_CLOSE[$n]=$v ;;
+    esac
+  done <"$ZSE_HIB_DIR/view.tsv"
+}
+
+# _z_hib_close_names — the sessions of the close row: the view's close
+# list, registered sessions only (a killed one drops out at once).
+_z_hib_close_names() {
+  emulate -L zsh
+  local n
+  for n in ${(ko)ZSE_HIB_CLOSE}; do
+    [[ -r $ZSE_STATE_DIR/$n ]] && print -r -- "$n"
+  done
+}
+
+# _z_hib_close_row — the close row at the top of the sessions view
+# (`zse:close<TAB>display`), when the agent lists sessions to close. After
+# _z_hib_view.
+_z_hib_close_row() {
+  emulate -L zsh
+  local -a names=($(_z_hib_close_names))
+  ((${#names})) || return 0
+  local n e=$'\e'
+  local -i merged=0 closed=0
+  for n in $names; do
+    [[ ${ZSE_HIB_CLOSE[$n]} == closed ]] && ((closed++)) || ((merged++))
+  done
+  local what=()
+  ((merged)) && what+=("$merged merged")
+  ((closed)) && what+=("$closed closed")
+  print -r -- "zse:close	 ${e}[38;5;245m✗${e}[39m ${e}[1mclose:${e}[22m ${#names} session$( ((${#names} > 1)) && print s) done (${(j:, :)what}) ${e}[2m· Enter lists what goes${e}[22m"
+}
+
+# _z_kill_what_r NAME — what `zse kill --yes-safe NAME` removes, in REPLY:
+# `session, worktree, conversation (2.1 MB)`, or why the worktree stays.
+_z_kill_what_r() {
+  emulate -L zsh
+  local name=$1 what=session root uc review="" wt why conv
+  root=$(git -C "$(_z_reg_get "$name" dir 2>/dev/null || print /nonexistent)" rev-parse --show-toplevel 2>/dev/null)
+  uc=$(_z_reg_get "$name" use_case 2>/dev/null)
+  [[ $uc == review* ]] && review=--review
+  wt="$root/.claude/worktrees/$(_z_worktree_name "$name")"
+  if [[ -n $root && -d $wt ]]; then
+    if why=$(_z_worktree_safe "$wt" $review); then
+      what+=", worktree"
+    else
+      what+=" (worktree stays: $why)"
+    fi
+  fi
+  conv=$(_z_conv_file "$name")
+  [[ -n $conv ]] && what+=", conversation ($(du -h "$conv" | cut -f1 | tr -d ' '))"
+  REPLY=$what
+}
+
+# _z_hib_close_open — Enter on the close row: list each session with what
+# goes (the rules of `zse kill`), one y/N for all, then `zse kill
+# --yes-safe` for each. The current session and a busy one stay.
+_z_hib_close_open() {
+  emulate -L zsh
+  _z_hib_view
+  local -a names=($(_z_hib_close_names)) go
+  local n reply
+  if ((${#names} == 0)); then
+    _z_info "nothing to close."
+    sleep 1
+    return 0
+  fi
+  _z_activity_load
+  print -r -- "close: ${#names} session(s) whose PR is merged or closed:"
+  for n in $names; do
+    if [[ $n == ${ZELLIJ_SESSION_NAME:-} ]]; then
+      print -r -- "  $n (${ZSE_HIB_CLOSE[$n]}): stays — the current session"
+    elif _z_kill_blocked "$n"; then
+      print -r -- "  $n (${ZSE_HIB_CLOSE[$n]}): stays — $(_z_activity_word "$n")"
+    else
+      _z_kill_what_r "$n"
+      print -r -- "  $n (${ZSE_HIB_CLOSE[$n]}): $REPLY"
+      go+=("$n")
+    fi
+  done
+  local tty=${ZSE_TTY:-/dev/tty}
+  if ((${#go} == 0)); then
+    printf 'nothing to kill. press a key '
+    read -rsk1 reply <$tty
+    return 0
+  fi
+  printf 'kill these %d session(s)? [y/N] ' ${#go}
+  read -rk1 reply <$tty
+  print
+  if [[ $reply == [yY] ]]; then
+    for n in $go; do _zse_kill --yes-safe "$n"; done
+    printf 'press a key '
+    read -rsk1 reply <$tty
+  fi
 }
 
 # zse stats [--days N] [--by use-case|session] [--json] — memory and CPU of
@@ -4976,6 +5249,22 @@ _zse_stats() {
     _z_log error stats "jq failed" "$out"
     return 1
   }
+  # Hibernation (#79): the agent's stops, wakes and dry-run stops, and the
+  # memory of the stopped sessions in their last sample.
+  local -a hfiles
+  local hib='{"stops":0,"wakes":0,"would":0,"freed_mb":0}'
+  for f in "$ZSE_METRICS_DIR"/hib-[0-9](#c4)-[0-9](#c2).jsonl(N); do
+    ym=${${f:t:r}#hib-}
+    ((${ym%-*} * 12 + 10#${ym#*-} - 1 >= cut)) && hfiles+=("$f")
+  done
+  if ((${#hfiles})); then
+    hib=$(cat -- $hfiles | ${ZSE_JQ:-jq} -sc --argjson since $since '[.[] | select((.at // 0) >= $since)]
+      | {stops: map(select(.event == "stop")) | length, wakes: map(select(.event == "wake")) | length,
+         would: map(select(.event == "would")) | length,
+         freed_mb: (map(select(.event == "stop") | .rss_mb // 0) | add // 0)}' 2>/dev/null) \
+      || hib='{"stops":0,"wakes":0,"would":0,"freed_mb":0}'
+  fi
+  out=$(print -r -- "$out" | ${ZSE_JQ:-jq} --argjson hib "$hib" '. + {hib: $hib}')
   if ((json)); then
     print -r -- "$out"
     return 0
@@ -5003,6 +5292,9 @@ _zse_stats() {
     fi
   done
   print -r -- "system: memory pressure ${lines[-1]}"
+  print -r -- "$out" | ${ZSE_JQ:-jq} -r '.hib | select(.stops + .wakes + .would > 0)
+    | def mb: if . >= 1024 then (. / 1024 * 10 | round) as $x | "\($x / 10 | floor).\($x % 10) GB" else "\(.) MB" end;
+      "hibernation: \(.stops) stop\(if .stops == 1 then "" else "s" end) (\(.freed_mb | mb) freed) · \(.wakes) wake\(if .wakes == 1 then "" else "s" end) · \(.would) dry-run stop\(if .would == 1 then "" else "s" end)"'
 }
 
 zse() {
