@@ -99,6 +99,9 @@ ZSE_REL_CUTOFF=17:00 ZSE_REL_SOAK_MIN=60
 ZSE_REL_SVC_TZ=Europe/Paris ZSE_REL_SVC_HOURS=08:00-18:00 ZSE_REL_SVC_FRI=08:00-14:00
 ZSE_REL_INFRA_TZ=UTC ZSE_REL_INFRA_HOURS=07:00-16:00 ZSE_REL_INFRA_FRI=07:00-11:00
 ZSE_REL_FREEZE_FROM=2026-12-20 ZSE_REL_FREEZE_TO=2027-01-05
+# The handover pane (zse-handover): the channel of the Slack draft
+# (default: ZSE_REQ_SH_CHANNEL).
+ZSE_SHIFT_HANDOVER_CHANNEL='#example-team'
 # Tips and log signatures are files, not values: ~/.config/zse/tips/release/
 # (<class>.md, signatures.tsv; ZSE_TIPS_ROOT changes the path). The repo's
 # home/modules/zse-tips/release/ has an example of each.

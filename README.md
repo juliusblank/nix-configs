@@ -269,6 +269,8 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse-hib.sh     # automatic hibernation: rules, watch of stopped sessions, close row (zse-hib tick | plan; run by the zse agent)
 │       ├── zse_hib_test.sh  # unit checks for zse-hib (bash home/modules/zse_hib_test.sh)
 │       ├── zse_notify_test.sh  # unit checks for zse-notify (bash home/modules/zse_notify_test.sh)
+│       ├── zse-handover.sh  # shift layout: handover pane (week facts, draft, copy, Slack draft)
+│       ├── zse_handover_test.sh  # unit checks for zse-handover (bash home/modules/zse_handover_test.sh)
 │       ├── zse-statusline.sh  # Claude Code status line: the session's AWS profile and resources
 │       ├── zse_statusline_test.sh  # unit checks for zse-statusline.sh
 │       ├── zse-tips/      # shift layout: example tip and log signatures (yours: ~/.config/zse/tips)

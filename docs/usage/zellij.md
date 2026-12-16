@@ -46,7 +46,7 @@ gives them the new names.
 | **review-doc** | `review-doc.kdl` | claude · shell · compact bar (no tig, no CI) | `zse-claude --own --first-prompt "/tktl-eng-delivery:review-doc <url>"` (`zse-meta url`; review on first start; own conversation) |
 | **daily** | `daily.kdl` | claude · tasks (40 %) · compact bar | `zse-claude --own`; tasks pane runs `scripts/tasks-pane` |
 | **explore** | `explore.kdl` | claude · (shell · exploration) · compact bar (no tig) | `zse-claude --own --first-prompt "/explore status <slug>" --worktree <slug>` |
-| **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), incident (claude · (zse-inc · timeline · shell)), handover (claude · notes shell) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; incident: `ZSE_CONV_KEY=inc-<id>` and `/shift:incident-lead <id>`; handover: `ZSE_CONV_KEY=handover` |
+| **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), incident (claude · (zse-inc · timeline · shell)), handover (claude · (zse-handover · notes shell)) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; incident: `ZSE_CONV_KEY=inc-<id>` and `/shift:incident-lead <id>`; handover: `ZSE_CONV_KEY=handover` |
 | **oncall** | `oncall.kdl` | tabs: radar (claude 40 % · (zse-radar 70 % · shell)), incident (as in shift) | radar: `zse-claude --own --first-prompt "<read-only radar brief>"`; incident: as in shift |
 
 Every interactive claude pane runs `zse-claude` (installed by the
@@ -303,7 +303,7 @@ shift IDs, `zse-shift-cover request` / `list` print one line that says so.
 | `release` | Claude, the session's own conversation; `/shift:rm-brief` on the first start | `zse-release` (55 %) · tips · shell |
 | `support` | Claude with its own conversation (`ZSE_CONV_KEY=support`); `/shift:sh-brief` on the first start | `zse-sh` · tips · shell |
 | `incident` | Claude with its own conversation per incident (`ZSE_CONV_KEY=inc-<id>`); `/shift:incident-lead <id>` on the first start | `zse-inc` (45 %) · timeline · shell |
-| `handover` | Claude with its own conversation (`ZSE_CONV_KEY=handover`); type `/shift:shift-handover` at the end of the shift | the notes shell: creates `~/.local/state/zse/shift/<session>.md` |
+| `handover` | Claude with its own conversation (`ZSE_CONV_KEY=handover`); `a` in `zse-handover` types `/shift:shift-handover` here | `zse-handover` (65 %) · the notes shell: creates `~/.local/state/zse/shift/<session>.md` |
 
 `zse-sh` is a placeholder in this version (it prints `zse-sh: coming in
 step 3`); roadmap #55 step 3 replaces it. When roles.json says that a role is not
@@ -311,6 +311,28 @@ yours, the pane of that tab starts with a dimmed `not your shift — <role>:
 <name>` line. The release dispatch keys `c f R` stay bound but are locked:
 the key line shows them dimmed with 🔒, and a press only shows `Not RM — RM
 now: <name>`.
+
+**Handover.** `zse-handover` collects the facts of the week from the
+files of the other panes, with no network call, into
+`~/.local/state/zse/shift/<session>.handover-facts.md`: the incident
+timelines `inc-<id>.md` with an entry in this week (and whether
+`inc-<id>-postmortem.md` exists), the release scheduler runs of the week and
+the open release problems (priority 1–3) from the release pane's cache,
+open cover requests from `covers.json`, open SH requests and missed pages
+from the support pane's cache (`~/.cache/zse/shift/sh/`, when it exists),
+and the notes file. A missing source is one line in the facts. Keys:
+
+| Key | What it does |
+|---|---|
+| `g` | drafts the post: one `claude -p` call (Sonnet, read-only tools) that runs `/shift:shift-handover --print <facts file>`; the text goes to `<session>.handover.md` |
+| `c` | copies the draft to the clipboard (`pbcopy`) |
+| `s` | after y/N, makes the draft a Slack draft in `ZSE_SHIFT_HANDOVER_CHANNEL` (`slack_send_message_draft` only; never a send). You send it yourself |
+| `a` | types `/shift:shift-handover` into the tab's Claude pane (the interactive way) |
+| `r`, `q` | reads the facts again; quits |
+
+When roles.json says that you are neither RM nor SH, the pane starts with
+the dimmed `not your shift` line and `g` / `s` are locked (🔒); `c` still
+copies an old draft.
 
 **Cover requests.** zse keeps no cover state of its own: covers are
 incident.io cover requests, and an accepted one creates a schedule override
@@ -439,6 +461,7 @@ the missing values.
 | Variable | Default | What |
 |---|---|---|
 | `ZSE_REQ_SCHEDULE`, `ZSE_RM_SCHEDULE` | empty | incident.io schedule IDs: support, Release Manager |
+| `ZSE_SHIFT_HANDOVER_CHANNEL` | `ZSE_REQ_SH_CHANNEL` | the Slack channel of the handover draft (`s` in `zse-handover`) |
 | `ZSE_SHIFT_REPO` | empty (`$HOME`) | where the shift session starts |
 | `ZSE_INC_UPDATE_MIN` | `default=60` | incident status update interval in minutes per severity (`sev1=30 sev2=60 sev3=120 default=120`; key: the severity name in lower case without spaces) |
 | `ZSE_REL_WS_REPO`, `ZSE_REL_CP_REPO` | empty (required) | the released repo; the services repo (scheduler, E2E PR, fleet rollout) |
@@ -459,7 +482,9 @@ test tips), `bash
 home/modules/zse_shift_cover_test.sh` (claude is a stub; time parsing with
 `TZ=Europe/Paris`), `bash home/modules/zse_inc_test.sh` (claude, osascript,
 zellij and open are stubs; a fake clock; the timer colours, the
-notification, the timeline, the choice and the 60 s cache) and `zsh
+notification, the timeline, the choice and the 60 s cache), `bash
+home/modules/zse_handover_test.sh` (claude and the clipboard are stubs;
+temp state, timeline files present and absent, roles none) and `zsh
 home/modules/zse_test.zsh` (the roles parsing, `zse shift cover`, `zse
 shift incident`).
 

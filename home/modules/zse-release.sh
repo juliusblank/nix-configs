@@ -503,6 +503,9 @@ render() {
   [[ $tag == - ]] && tag=""
   mapfile -t problems < <(jqd -rn --argjson d "$in" "$(jlib) problems_tsv($t; \$d)" 2>/dev/null | rank_problems)
   ((sel >= ${#problems[@]})) && sel=$((${#problems[@]} > 0 ? ${#problems[@]} - 1 : 0))
+  # The handover pane reads the open problems (zse-handover).
+  printf '%s' "${problems[@]/%/$'\n'}" >"$C/release.problems.tsv.tmp" 2>/dev/null \
+    && mv "$C/release.problems.tsv.tmp" "$C/release.problems.tsv"
   SOAK_END=$soak
 
   clear
