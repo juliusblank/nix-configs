@@ -1454,7 +1454,7 @@ PS
   check "hib facts reason"   "$(print -r -- $out | jq -r '.sessions[] | select(.name == "rev-stop") | .hib_reason')" approved
   # The picker: ⏾ for the stopped session, ⏾? for the dry-run stop, the
   # close row on top, the news count in the header.
-  print -l $'would\trev-h\tapproved' $'close\ttkt-h\tmerged' $'close\tgone-h\tclosed' $'news\tcode-h\tx' >$ZSE_HIB_DIR/view.tsv
+  print -l $'would\trev-h\tapproved' $'would\tkeep-h\tidle' $'close\ttkt-h\tmerged' $'close\tgone-h\tclosed' $'news\tcode-h\tx' >$ZSE_HIB_DIR/view.tsv
   zellij() { [[ $1 == list-sessions ]] && print -l rev-h code-h keep-h shift-2025w51; return 0; }
   out=$(FZF_COLUMNS=140 _z_pick_lines --cached)
   local -a ol=("${(@f)out}")
@@ -1462,12 +1462,17 @@ PS
   check "hib close row"      "$plain" $'zse:close\t ✗ close: 1 session done (1 merged) · Enter lists what goes'
   plain=${(M)${(@)ol//$'\e'\[[0-9;]#m/}:#rev-h$'\t'*}
   check "hib would badge"    "$([[ $plain == *'⏾? approved'* ]] && print yes)" yes
+  # The idle rule in dry mode: no badge, STATUS stays empty (STATE says it).
+  plain=${(M)${(@)ol//$'\e'\[[0-9;]#m/}:#keep-h$'\t'*}
+  plain=${${plain#*$'\t'}%%keep-h*}
+  check "hib would idle"     "$([[ $plain == *(idle|⏾)* ]] && print noise || print quiet)" quiet
   plain=${(M)${(@)ol//$'\e'\[[0-9;]#m/}:#rev-stop$'\t'*}
   check "hib stopped badge"  "$([[ $plain == *'⏾ approved 2h'* ]] && print yes)" yes
   check "hib header count"   "$(_z_pick_header | cut -c1-12)" "⏾1 news · En"
   check "hib preview close"  "$(_z_pick_preview zse:close | tail -n 1)" "  tkt-h (merged)"
   check "hib preview stop"   "$(_z_pick_preview rev-stop | grep -c '^hibernated: approved, 2h ago')" 1
   check "hib preview would"  "$(_z_pick_preview rev-h | grep -c '^hibernation (dry run): would stop it: approved')" 1
+  check "hib preview idle"   "$(_z_pick_preview keep-h | grep -c '^hibernation (dry run): would stop it: idle')" 1
   out=$(ZSE_HIBERNATE=off _z_pick_lines --cached)
   check "hib off: no row"    "$(print -r -- $out | grep -c 'zse:close')" 0
   check "hib off: no count"  "$(ZSE_HIBERNATE=off _z_pick_header | cut -c1-5)" "Enter"

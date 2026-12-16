@@ -1038,7 +1038,11 @@ array in the work file).
 
 - `dry` (the default): nothing stops. `zse log` gets one line per session
   and rule (`dry run: would stop rev-… (hib:approved): you approved 1h02m
-  ago, nothing new since`), and the picker shows `⏾? approved` in STATUS.
+  ago, nothing new since`), and the picker shows `⏾? approved` in STATUS
+  (`⏾? chg requested`, `⏾? merged`, `⏾? done`, `⏾? canceled`). The idle
+  rule gives no badge: STATE already says `idle`, and STATUS keeps what it
+  would show without hibernation. The preview names every dry-run stop
+  (`hibernation (dry run): would stop it: idle`).
 - `on`: the agent stops the session, writes `hib_reason` and `hib_at` to
   the registry and a line to `zse log` (`stopped rev-… (hib:approved): …`).
   The picker shows `⏾ approved 1h` (the reason and the time since the

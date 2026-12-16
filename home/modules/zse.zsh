@@ -1832,7 +1832,9 @@ _z_pick_lines() {
     esac
     # Hibernation (#79): a session the agent stopped shows `⏾ <reason>
     # <age>` (news of the watch instead, bold; a review's own `new` badge
-    # stays); a running one it would stop (dry mode) `⏾? <reason>`.
+    # stays); a running one it would stop (dry mode) `⏾? <reason>`, but not
+    # for the idle rule: STATE already says idle, STATUS stays as it is (the
+    # preview names the dry-run stop).
     if [[ $st == stopped ]]; then
       if [[ -n ${ZSE_HIB_NEWS[$n]:-} && $REPLY_STATE != new ]]; then
         _z_cut_r "⏾ ${ZSE_HIB_NEWS[$n]}" $ZSE_STATUS_W; badge="${e}[1m$REPLY${e}[22m" sort=0
@@ -1845,7 +1847,7 @@ _z_pick_lines() {
           _z_cut_r "⏾ $rs $REPLY" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"
         fi
       fi
-    elif [[ -n ${ZSE_HIB_WOULD[$n]:-} ]]; then
+    elif [[ -n ${ZSE_HIB_WOULD[$n]:-} && ${ZSE_HIB_WOULD[$n]} != idle ]]; then
       _z_cut_r "⏾? ${ZSE_HIB_WOULD[$n]}" $ZSE_STATUS_W; badge="${e}[90m$REPLY${e}[39m"
     fi
     # SH review sessions first in reviews.
@@ -4973,7 +4975,8 @@ _z_agent_hib() {
 # reviews and tickets for news, and lists merged or closed sessions for the
 # close row of the picker. zse.zsh gives it the facts (_z_hib_facts) and
 # shows its results: `⏾ <reason> <age>` in STATUS for a session it stopped,
-# `⏾? <reason>` for a running session it would stop (dry mode), the news of
+# `⏾? <reason>` for a running session it would stop (dry mode; not for the
+# idle rule, which STATE already shows), the news of
 # a stopped session, and the close row. The agent never kills a session.
 #
 # Values (work file; a minutes value of 0 turns its rule off):
