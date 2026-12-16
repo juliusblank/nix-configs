@@ -132,6 +132,38 @@ check "groups from work file" "$(bgof XDG_CONFIG_HOME="$tmp/xdg" ZSE_AWS_PROFILE
 check "env empty beats work file" "$(bgof XDG_CONFIG_HOME="$tmp/xdg" ZSE_AWS_GROUPS= ZSE_AWS_PROFILES=iam.reader)" '48;2;107;112;120m'
 check "NO_COLOR plain" "$(raw NO_COLOR=1 ZSE_AWS_PROFILES=acme-us.core-engineer | grep -c $'\e')" 0
 
+# The session's resources (#78 part 1b): a fake metrics file, a fixed clock
+# (2025-12-15 12:00 UTC), no ps, no zse agent.
+now=1765800000
+md="$tmp/state/zse/metrics"
+mkdir -p "$md"
+{
+  echo "{\"at\":$((now - 1200)),\"sys\":{},\"sessions\":[{\"name\":\"rev-a\",\"rss_mb\":9999,\"cpu\":99,\"mcp_n\":9}]}"
+  echo "{\"at\":$((now - 120)),\"sys\":{},\"sessions\":[{\"name\":\"rev-a\",\"rss_mb\":640,\"cpu\":7.4,\"mcp_n\":3},{\"name\":\"tkt-b\",\"rss_mb\":1434,\"cpu\":12.6,\"mcp_n\":0},{\"name\":\"tkt-c\",\"rss_mb\":2048,\"cpu\":3,\"mcp_n\":1},{\"name\":\"proj-d\",\"rss_mb\":3584,\"cpu\":41,\"mcp_n\":5}]}"
+} >"$md/res-2025-12.jsonl"
+R=(XDG_STATE_HOME="$tmp/state" "ZSE_NOW=$now")
+mem=$(printf '\xf3\xb0\x8d\x9b')
+check "res MiB" "$(run "${R[@]}" ZELLIJ_SESSION_NAME=rev-a)" "$mem 640M · cpu 7% · mcp 3"
+check "res GiB, no mcp" "$(run "${R[@]}" ZELLIJ_SESSION_NAME=tkt-b)" "$mem 1.4G · cpu 13%"
+check "res last line only" "$(run "${R[@]}" ZELLIJ_SESSION_NAME=proj-d)" "$mem 3.5G · cpu 41% · mcp 5"
+check "res normal dim" "$(raw "${R[@]}" ZELLIJ_SESSION_NAME=rev-a | grep -cF $'\e[2m'"$mem")" 1
+check "res amber" "$(raw "${R[@]}" ZELLIJ_SESSION_NAME=tkt-c | grep -cF $'38;2;255;175;0m'"$mem 2.0G")" 1
+check "res red" "$(raw "${R[@]}" ZELLIJ_SESSION_NAME=proj-d | grep -cF $'38;2;255;95;95m'"$mem 3.5G")" 1
+check "res warn from env" "$(raw "${R[@]}" ZSE_MEM_WARN_MB=500 ZELLIJ_SESSION_NAME=rev-a | grep -cF $'38;2;255;175;0m')" 1
+printf '%s\n' "ZSE_MEM_HIGH_MB=1000" >"$tmp/xdg/zse/work.zsh"
+check "res high from work file" "$(raw "${R[@]}" XDG_CONFIG_HOME="$tmp/xdg" ZELLIJ_SESSION_NAME=tkt-b | grep -cF $'38;2;255;95;95m')" 1
+check "res NO_COLOR" "$(raw "${R[@]}" NO_COLOR=1 ZELLIJ_SESSION_NAME=proj-d)" "$mem 3.5G · cpu 41% · mcp 5"
+check "res C locale" "$(run "${R[@]}" LC_ALL=C ZELLIJ_SESSION_NAME=tkt-b)" "$mem 1.4G · cpu 13%"
+check "res not in line" "$(run "${R[@]}" ZELLIJ_SESSION_NAME=other)" ""
+check "res outside zellij" "$(run "${R[@]}")" ""
+check "res stale (16 min)" "$(run XDG_STATE_HOME="$tmp/state" ZSE_NOW=$((now + 840)) ZELLIJ_SESSION_NAME=rev-a)" ""
+check "res fresh (15 min)" "$(run XDG_STATE_HOME="$tmp/state" ZSE_NOW=$((now + 780)) ZELLIJ_SESSION_NAME=rev-a | grep -c 640M)" 1
+check "res no file (next month)" "$(run XDG_STATE_HOME="$tmp/state" ZSE_NOW=$((now + 20 * 86400)) ZELLIJ_SESSION_NAME=rev-a)" ""
+check "res metrics dir" "$(run ZSE_METRICS_DIR="$md" ZSE_NOW=$now ZELLIJ_SESSION_NAME=rev-a | grep -c 640M)" 1
+check "res bad line" "$(echo 'not json' >"$tmp/bad.jsonl"; mkdir -p "$tmp/bad"; mv "$tmp/bad.jsonl" "$tmp/bad/res-2025-12.jsonl"; run ZSE_METRICS_DIR="$tmp/bad" ZSE_NOW=$now ZELLIJ_SESSION_NAME=rev-a)" ""
+check "res after aws" "$(run "${R[@]}" ZELLIJ_SESSION_NAME=rev-a ZSE_AWS_PROFILES=acme-us.core-engineer)" \
+  " $(printf '\xee\x9e\xad')  acme-us · core-engineer  444455556666 · us-east-1  $mem 640M · cpu 7% · mcp 3"
+
 if ((fails)); then
   echo "$fails failed"
   exit 1
