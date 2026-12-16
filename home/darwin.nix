@@ -23,11 +23,27 @@ in
 
   # AltTab (cask on both hosts): Cmd-Tab shows every window. Alt-Tab stays with
   # AeroSpace (workspace-back-and-forth). AltTab reads these at start; quit and
-  # reopen it after a deploy. Start at login and the two privacy permissions
-  # stay manual (SPEC: local state).
+  # reopen it after a deploy. The two privacy permissions stay manual (SPEC:
+  # local state).
   targets.darwin.defaults."com.lwouis.alt-tab-macos" = {
     holdShortcut = "⌘";
     nextWindowShortcut = "⇥";
+  };
+
+  # Start AltTab at every login (and on activation), as for AeroSpace: `open -a`
+  # is a no-op when it already runs. No KeepAlive: quitting it keeps it quit
+  # until the next login.
+  launchd.agents.alttab = {
+    enable = true;
+    config = {
+      Label = "com.juliusblank.alttab";
+      ProgramArguments = [
+        "/usr/bin/open"
+        "-a"
+        "AltTab"
+      ];
+      RunAtLoad = true;
+    };
   };
 
   # 1Password SSH agent key selection is host-specific — see each host's home.nix
