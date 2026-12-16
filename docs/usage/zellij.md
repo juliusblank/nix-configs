@@ -970,7 +970,8 @@ sessions: stop them with `zse stop --all` before you change it, and run
   The last rows: all sessions, and the system (share of samples with
   memory pressure `warn` / `critical`, lowest free memory, peak swap,
   average load). `--json` gives the same for scripts. Tokens and cost
-  come in part 2.
+  come in part 2. The Claude status line of each session shows its own
+  latest values (see *Session resources in the status line*).
 - **`zse agent tick`** — one run of the background agent. The launchd
   agent `zse-agent` (label `com.juliusblank.zse-agent`, concinnity) runs
   it every 5 min; you do not need to run it by hand. A run samples, for
@@ -1225,6 +1226,18 @@ else the `[default]` region, else the region of the profile's
 call. After `zse aws`, the line shows the new profiles at its next refresh;
 the AWS MCP uses them only after `/mcp` reconnects. Tests:
 `bash home/modules/zse_statusline_test.sh`.
+
+**Session resources in the status line (#78, part 1b).** After the AWS
+part (or alone, without a profile), the line shows what this zse session
+uses now, from the newest sample of the background agent: `󰍛 1.4G · cpu 7%
+· mcp 3` (RSS of the whole session, `640M` below 1 GiB; CPU; the number of
+MCP servers, left out when 0). It is dim when normal; the memory turns
+amber above `ZSE_MEM_WARN_MB` (1500) and red above `ZSE_MEM_HIGH_MB`
+(3000); set both in the work file or the environment. The line reads only
+the last line of `~/.local/state/zse/metrics/res-<YYYY-MM>.jsonl` (no `ps`).
+It shows nothing outside Zellij, when the sample is older than 15 min (the
+agent does not run), or when the session is not in the sample. The data
+changes every 5 min.
 
 **Proposed profiles (#65).** A new session without `-a` gets proposed
 **read** profiles (never a write profile), at most `ZSE_AWS_RECOMMEND_MAX`
