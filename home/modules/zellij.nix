@@ -1167,7 +1167,7 @@ let
     (Haiku) with only the cover-request tools. `list` writes
     `~/.cache/zse/shift/covers.json`; the other subcommands print the exact
     action and ask y/N first. Used by zse-release, `zse shift cover` and
-    (step 3) zse-sh. Logic in ./zse-shift-cover.sh.
+    zse-sh. Logic in ./zse-shift-cover.sh.
   */
   zseShiftCover = pkgs.writeShellScriptBin "zse-shift-cover" ''
     export ZSE_SOURCE=${zseSource} JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout
@@ -1283,18 +1283,19 @@ let
   '';
 
   /**
-    `zse-sh` — placeholder for the support pane of the `shift` layout until
-    roadmap #55 step 3 replaces it with ./zse-sh.sh. Shows the dimmed
-    `not your shift` line when roles.json says that you are not SH.
+    `zse-sh` — the support pane of the `shift` layout: pages, incidents,
+    missed pages, cover requests, SH requests and triage tickets with SLA in
+    one list by priority. Data from read-only `claude -p` (Haiku) calls to
+    incident.io, Slack and Linear, cached; macOS notifications once per item
+    while you are SH. Work values ZSE_SH_* (see zse-work.example.zsh). Logic
+    in ./zse-sh.sh and ./zse-sh.jq; tips in ~/.config/zse/tips/support
+    (ZSE_TIPS_ROOT), else ./zse-tips/support.
   */
   zseSh = pkgs.writeShellScriptBin "zse-sh" ''
-        roles="''${ZSE_SHIFT_CACHE:-''${XDG_CACHE_HOME:-$HOME/.cache}/zse/shift}/roles.json"
-        if [[ $(${pkgs.jq}/bin/jq -r .sh "$roles" 2>/dev/null) == false ]]; then
-          printf '[2;90mnot your shift — SH: %s[0m
-    ' "$(${pkgs.jq}/bin/jq -r '.sh_names | join(", ")' "$roles")"
-        fi
-        echo "zse-sh: coming in step 3"
-        while read -rsn1 key && [[ $key != q ]]; do :; done
+    export ZSE_SH_JQ=${./zse-sh.jq} ZSE_RELEASE_JQ=${./zse-release.jq} ZSE_SOURCE=${zseSource} \
+      ZSE_TIPS_REPO=${./zse-tips} ZSE_SHIFT_COVER=${zseShiftCover}/bin/zse-shift-cover \
+      JQ=${pkgs.jq}/bin/jq TIMEOUT=${pkgs.coreutils}/bin/timeout
+    exec ${pkgs.bash}/bin/bash ${./zse-sh.sh} "$@"
   '';
 
   /**
