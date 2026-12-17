@@ -2,7 +2,7 @@
 #
 # Sourced from ~/.zshrc by home/modules/zellij.nix. Docs: docs/usage/zellij.md.
 #
-#   zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [NAME]   start or attach
+#   zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-C DIR] [NAME]   start or attach
 #   zse [-l project] --join LINK [SLUG]          join a running project (delivery plugin)
 #   zse ls                                      registry + live state + activity
 #   zse pick                                    fzf picker (Ctrl Space in Zellij)
@@ -837,22 +837,58 @@ _z_claude_p() {
   )
 }
 
-# _z_ticket_info ID — sets REPLY to the Linear title of ticket ID and
-# REPLY_HINT to a suggested hint (one `claude -p` call through the Linear
-# connector). Both empty when Claude cannot read the ticket.
+# _z_ticket_info ID — sets REPLY to the Linear title of ticket ID,
+# REPLY_HINT to a suggested hint and REPLY_REPO to the GitHub repo
+# (owner/name) of the PRs linked to it (one `claude -p` call through the
+# Linear connector). All empty when Claude cannot read the ticket;
+# REPLY_REPO empty when no PR is linked.
 _z_ticket_info() {
   emulate -L zsh
   local out
-  REPLY="" REPLY_HINT=""
-  _z_info -2 "reading $1 from Linear for the hint (about 10 s) …"
+  REPLY="" REPLY_HINT="" REPLY_REPO=""
+  _z_info -2 "reading $1 from Linear (about 10 s) …"
   out=$(_z_claude_p mcp__claude_ai_Linear__get_issue \
-    "Read Linear issue $1 with the get_issue tool. Reply with exactly two lines and nothing else. Line 1: the issue title. Line 2: $_ZSE_HINT_RULES. If you cannot read the issue, reply with the single line ERROR.") || return 0
+    "Read Linear issue $1 with the get_issue tool. Reply with exactly three lines and nothing else. Line 1: the issue title. Line 2: $_ZSE_HINT_RULES. Line 3: owner/name of the GitHub repository of the pull requests or branches linked to the issue (its attachments), or NONE. If you cannot read the issue, reply with the single line ERROR.") || return 0
   local -a lines
   lines=(${(f)out})
   [[ ${lines[1]:-ERROR} == ERROR ]] && return 0
   REPLY=${lines[1]}
   REPLY_HINT=${lines[2]:-}
   [[ $REPLY_HINT =~ '^[a-z0-9]{1,8}(-[a-z0-9]{1,8}){0,2}$' ]] || REPLY_HINT=$(_z_hint_rule "$REPLY")
+  [[ ${lines[3]:-} =~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' ]] && REPLY_REPO=${lines[3]}
+  return 0
+}
+
+# _z_ticket_dir_r ID REPO — REPLY: the start folder of a new ticket session
+# started outside a git repo (roadmap #85): ZSE_GITHUB_DIR/REPO when it is
+# a git checkout; else, in a terminal, a repo picked from the checkouts
+# under ZSE_GITHUB_DIR (fzf). Fails with an error when none is found or
+# picked.
+_z_ticket_dir_r() {
+  emulate -L zsh
+  local id=$1 repo=$2 root=${ZSE_GITHUB_DIR:-$HOME/github} pick
+  REPLY=""
+  if [[ -n $repo ]] && git -C "$root/$repo" rev-parse --git-dir >/dev/null 2>&1; then
+    REPLY=$root/$repo
+    _z_info -2 "$id: starting in ${REPLY/#$HOME/~} (the repo of its linked PRs)"
+    return 0
+  fi
+  if [[ ! -t 0 || ! -t 2 ]]; then
+    _z_err "$id: not in a git repo, and no checkout found for the ticket${repo:+ ($repo)}. Start it from the repo, or use -C DIR."
+    return 1
+  fi
+  local -a repos=($root/*/*/.git(N:h))
+  if ((! $#repos)); then
+    _z_err "$id: not in a git repo, and no checkouts under ${root/#$HOME/~}. Use -C DIR."
+    return 1
+  fi
+  _z_info -2 "$id: no repo found${repo:+ ($repo is not checked out)}; pick one"
+  pick=$(print -rl -- ${repos#$root/} | ${ZSE_FZF:-fzf} --height=40% --reverse --prompt="repo for $id> ") || pick=""
+  if [[ -z $pick ]]; then
+    _z_err "$id: no repo picked."
+    return 1
+  fi
+  REPLY=$root/$pick
 }
 
 # _z_hint_ai TITLE — a hint for TITLE from Claude; the rule-based hint when
@@ -3834,10 +3870,13 @@ _zse_pick() {
 _zse_help() {
   cat <<'EOF'
 usage:
-  zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-r ID] [NAME]
+  zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-r ID] [-C DIR] [NAME]
                                              start NAME, or attach if it runs;
                                              -r: a new session resumes Claude
-                                             conversation ID
+                                             conversation ID; -C: the start
+                                             folder of a new session (a ticket
+                                             outside a repo: the repo of its
+                                             linked PRs, else a list)
   zse [-l project] --join LINK [SLUG]        new project session that joins a
                                              running project: first prompt
                                              /tktl-eng-delivery:project-join LINK
@@ -3965,7 +4004,7 @@ _z_resume_check() {
   fi
 }
 
-# zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [-r ID] [NAME] — start or attach.
+# zse [-l USE_CASE] [-a AWS_PROFILE] [-t HINT] [-r ID] [-C DIR] [NAME] — start or attach.
 #
 # An existing session wins (`_z_resolve`: its name, a ticket ID, a project /
 # explore slug; for a PR URL the session of that PR). A new session gets a
@@ -3979,10 +4018,13 @@ _z_resume_check() {
 # -t HINT skips Claude and the prompt (-t '' = no hint).
 # -r ID makes a new session resume an existing Claude conversation
 # (_z_resume_check; stored as `conv`) instead of starting its own.
+# -C DIR is the start folder of a new session (default: the current one).
+# A new ticket session outside a git repo starts in the repo of the PRs
+# linked to the ticket, else in one picked by hand (_z_ticket_dir_r, #85).
 _zse_start() {
   emulate -L zsh
   local -A opts
-  zparseopts -D -E -A opts l: a: t: r: -join: || return 1
+  zparseopts -D -E -A opts l: a: t: r: C: -join: || return 1
   # `name` may be inherited from a parent nix devShell (`name=nix-shell-env`);
   # `local` makes it function-scoped and the assignment reads $1 first.
   local name
@@ -4015,7 +4057,15 @@ _zse_start() {
   local uc=${use_case_opt:-${ZSE_LAYOUT:-code}}
   local has_hint=${+opts[-t]} hint_opt=${opts[-t]:-}
 
-  local review_cwd="" url="" existing="" title="" hint="" aws_text="" shift_cwd=""
+  local review_cwd="" url="" existing="" title="" hint="" aws_text="" shift_cwd="" start_cwd=""
+  # -C DIR: the start folder of a new session (a registered one keeps its own).
+  if [[ -n ${opts[-C]:-} ]]; then
+    if [[ ! -d ${opts[-C]} ]]; then
+      _z_err "-C ${opts[-C]}: no such directory."
+      return 1
+    fi
+    start_cwd=${opts[-C]:A}
+  fi
   local -a aws_paths
   local -A meta # name keys of a new session
 
@@ -4122,14 +4172,26 @@ _zse_start() {
     fi
 
   elif [[ $uc == ticket && $name =~ '^[A-Za-z][A-Za-z0-9]*-[0-9]+$' ]]; then
-    local id=${name:u}
-    if ((has_hint)); then
+    local id=${name:u} tk_repo="" tk_hint=""
+    # Outside a git repo (and without -C), the ticket's repo is the start
+    # folder (roadmap #85): from its linked PRs, else picked by hand.
+    local need_repo=0
+    [[ -z $start_cwd ]] && ! git -C "$PWD" rev-parse --git-dir >/dev/null 2>&1 && need_repo=1
+    if ((has_hint && !need_repo)); then
       hint=$(_z_hint_clean "$hint_opt")
     else
       _z_ticket_info "$id"
-      title=$REPLY
-      _z_hint_ask "$id" "$title" "$REPLY_HINT"
-      hint=$REPLY
+      title=$REPLY tk_hint=$REPLY_HINT tk_repo=$REPLY_REPO
+      if ((need_repo)); then
+        _z_ticket_dir_r "$id" "$tk_repo" || return 1
+        start_cwd=$REPLY
+      fi
+      if ((has_hint)); then
+        hint=$(_z_hint_clean "$hint_opt")
+      else
+        _z_hint_ask "$id" "$title" "$tk_hint"
+        hint=$REPLY
+      fi
     fi
     name=$(_z_name tkt "$id" "$hint")
     meta=(names 2 ticket "$id" wt "$id" title "$title" hint "$hint")
@@ -4175,9 +4237,14 @@ _zse_start() {
   local aws=${opts[-a]:-$reg_aws}
   _z_aws_norm_r "$aws"; aws=$REPLY
   _z_aws_check "$aws" || return 1
-  local dir=${review_cwd:-${reg_dir:-${shift_cwd:-$PWD}}}
+  local dir=${review_cwd:-${reg_dir:-${shift_cwd:-${start_cwd:-$PWD}}}}
   if [[ ! -d $dir ]]; then
     _z_err "start directory $dir of '$name' no longer exists. Run 'zse kill $name', then start it again."
+    return 1
+  fi
+  # A ticket session runs `claude --worktree`: it needs a git repo.
+  if [[ $use_case == ticket ]] && ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+    _z_err "a ticket session needs a git repo, but $dir is not one. Start it from the repo, or use -C DIR."
     return 1
   fi
 
