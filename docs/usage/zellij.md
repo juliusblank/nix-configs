@@ -14,7 +14,7 @@ Session names follow `<type>-<repo>-<id>-<hint>` (ASCII, at most 40 chars):
 | review | `rev-<repo>-<n>-<hint>` | `.claude/worktrees/pr-<n>` | the PR's |
 | review-doc | `doc-<title>-<id8>` (Notion) / `doc-<repo>-<n>` (PR) | PR: `pr-<n>` | — |
 | project | `proj-<slug>` | — (repo root) | — |
-| explore | `exp-<slug>` | `.claude/worktrees/<slug>` | `explore/<slug>` |
+| explore | `exp-<slug>` | `.claude/worktrees/<slug>` (repo store only) | `explore/<slug>` (repo store only) |
 | shift | `shift-<ISO year>w<ISO week>` | — (`$ZSE_SHIFT_REPO`) | — |
 | oncall | `oncall-<ISO year>w<ISO week>` | — (`$HOME`) | — |
 | code, daily | `<dir name>` | — | — |
@@ -45,7 +45,7 @@ gives them the new names.
 | **review** | `review.kdl` | claude · (shell · CI) · compact bar (no tig) | `zse-claude --own --first-prompt "/review-plus:review <PR URL>"` (`zse-meta url`; review on first start; own conversation) |
 | **review-doc** | `review-doc.kdl` | claude · shell · compact bar (no tig, no CI) | `zse-claude --own --first-prompt "/tktl-eng-delivery:review-doc <url>"` (`zse-meta url`; review on first start; own conversation) |
 | **daily** | `daily.kdl` | claude · tasks (40 %) · compact bar | `zse-claude --own`; tasks pane runs `scripts/tasks-pane` |
-| **explore** | `explore.kdl` | claude · (shell · exploration) · compact bar (no tig) | `zse-claude --own --first-prompt "/explore status <slug>" --worktree <slug>` |
+| **explore** | `explore.kdl` | claude · (shell · exploration) · compact bar (no tig) | `zse-claude --own --first-prompt "/explore status <slug>" [--worktree <slug>]` |
 | **shift** | `shift.kdl` | tabs: release (claude · (zse-release · tips · shell)), support (claude · (zse-sh · tips · shell)), incident (claude · (zse-inc · timeline · shell)), handover (claude · (zse-handover · notes shell)) | release: `zse-claude --own --first-prompt "/shift:rm-brief"`; support: the same with `ZSE_CONV_KEY=support` and `/shift:sh-brief`; incident: `ZSE_CONV_KEY=inc-<id>` and `/shift:incident-lead <id>`; handover: `ZSE_CONV_KEY=handover` |
 | **oncall** | `oncall.kdl` | tabs: radar (claude 40 % · (zse-radar 70 % · shell)), incident (as in shift) | radar: `zse-claude --own --first-prompt "<read-only radar brief>"`; incident: as in shift |
 
@@ -255,23 +255,44 @@ drops to zsh.
 
 ### explore
 
-For private explorations in `nix-configs` (`docs/SPEC.md` → *Explorations*):
-goal-first topics worked in short iterations with the `/explore` repo skill
-(`new · iterate · status · close`). Start one with `zse -l explore <slug>`
-from the `nix-configs` checkout; the session is `exp-<slug>`. `zse` pre-creates the worktree
+For private explorations (`docs/SPEC.md` → *Explorations*): goal-first topics
+worked in short iterations with the `/explore` user skill
+(`new · iterate · status · close`; home-manager installs it from
+`home/claude-skills/explore/` to `~/.claude/skills/explore/` on both hosts).
+Start one with `zse -l explore <slug>`; the session is `exp-<slug>`.
+
+**Store (row 82).** zse picks it once, when the session is new, and keeps it
+in the registry (`store`):
+
+- **repo store:** the start repo has `docs/explorations/` (this repo). zse
+  pre-creates the worktree as below; the files go into that folder, with a
+  roadmap row and a PR, as before.
+- **local store:** any other start directory. No worktree and no branch; the
+  session starts in the start directory, and the files go to
+  `$ZSE_EXPLORE_DIR` (default `~/.config/zse/explorations/`: local, untracked,
+  never in a repo). Set `ZSE_EXPLORE_DIR` in the work file to move it; zse
+  exports it to the panes. The Claude sandbox and file permissions on
+  concinnity cover only the default folder, so a moved store needs a grant in
+  `hosts/concinnity/home.nix`.
+
+The skill decides the store again on each run from its own start directory and
+prints `store: <path>` first. A session registered before row 82 keeps its
+worktree (repo store).
+
+In the repo store, `zse` pre-creates the worktree
 `.claude/worktrees/<slug>` on branch `explore/<slug>` from the fetched
 `origin/<default>` (reused if it exists);
 that branch is the exploration's PR branch. The claude pane works in the
 worktree with its own conversation and sends `/explore status <slug>` on the
 first start, so a new session opens with the goal, the current iteration, the
 remaining budget and the next step. The right column holds the shell and the
-**exploration pane** (`zse-explore`): `docs/explorations/<slug>.md` of the
-worktree, rendered by `bat`, cut to the pane height (header, brief and goal
+**exploration pane** (`zse-explore`): `<slug>.md` of the session's store
+(`docs/explorations/` of the worktree, or the local store), rendered by `bat`, cut to the pane height (header, brief and goal
 stay in view), redrawn every `$ZSE_EXPLORE_INTERVAL` seconds (default 10);
 `q` quits. For a new idea without a file yet, the pane shows a hint — run
 `/explore new <idea>` in the claude pane. `zse kill <slug>` removes the
-worktree but keeps the `explore/<slug>` branch. The skill lives only in this
-repo, so the layout does nothing elsewhere (work repos are not affected).
+worktree but keeps the `explore/<slug>` branch; it never touches the local
+store.
 
 ### shift
 

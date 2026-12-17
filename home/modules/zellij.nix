@@ -621,7 +621,12 @@ let
     ┃  EXPLORE  ┃
     ┗━━━━━━━━━━━┛
     ART
-        printf '→ /explore status %s is auto-sent in the claude pane (repo skill)\n' "$($meta slug)"
+        printf '→ /explore status %s is auto-sent in the claude pane (user skill)\n' "$($meta slug)"
+        if [ "$($meta store)" = local ]; then
+          printf 'store: %s (local, outside every repo; no worktree)\n' "''${ZSE_EXPLORE_DIR:-$HOME/.config/zse/explorations}"
+        else
+          printf 'store: docs/explorations/ in the worktree\n'
+        fi
         ;;
       review-doc)
         cat <<'ART'
@@ -787,8 +792,10 @@ let
 
   /**
     `zse-explore` — the exploration pane of the `explore` layout. Shows
-    `docs/explorations/<name>.md` of the session's worktree
-    (`.claude/worktrees/<name>`, falling back to the repo root), rendered by
+    `<slug>.md` of the session's store: `docs/explorations/` of the session's
+    worktree (`.claude/worktrees/<name>`, falling back to the repo root), or,
+    for `store=local` (#82), `$ZSE_EXPLORE_DIR` (default
+    `~/.config/zse/explorations`). Rendered by
     `bat` and cut to the pane height so the header, brief and goal stay in
     view. Redraws every `$ZSE_EXPLORE_INTERVAL` seconds (default 10), so
     Claude's edits show up. `q` quits; the command pane then waits for Enter.
@@ -798,11 +805,16 @@ let
     name=$(${zseMeta}/bin/zse-meta slug)
     wt=$(${zseMeta}/bin/zse-meta wt)
     interval=''${ZSE_EXPLORE_INTERVAL:-10}
+    if [[ $(${zseMeta}/bin/zse-meta store) == local ]]; then
+      dirs=("''${ZSE_EXPLORE_DIR:-$HOME/.config/zse/explorations}")
+    else
+      dirs=("$PWD/.claude/worktrees/$wt/docs/explorations" "$PWD/docs/explorations")
+    fi
     while :; do
       file=""
-      for root in "$PWD/.claude/worktrees/$wt" "$PWD"; do
-        if [[ -f $root/docs/explorations/$name.md ]]; then
-          file=$root/docs/explorations/$name.md
+      for d in "''${dirs[@]}"; do
+        if [[ -f $d/$name.md ]]; then
+          file=$d/$name.md
           break
         fi
       done
@@ -813,7 +825,7 @@ let
         ${pkgs.bat}/bin/bat --style=plain --color=always --paging=never --language=markdown \
           --terminal-width="$(tput cols 2>/dev/null || echo 80)" "$file" | head -n "$rows"
       else
-        printf 'zse-explore: no docs/explorations/%s.md yet — run /explore new in the claude pane.\n' "$name"
+        printf 'zse-explore: no %s/%s.md yet — run /explore new in the claude pane.\n' "''${dirs[0]}" "$name"
       fi
       if read -rsn1 -t "$interval" key && [[ $key == q ]]; then
         exit 0
@@ -1106,9 +1118,11 @@ let
   reviewClaudePane = mkClaudePane "review" ''--own --first-prompt \"${reviewCommand} $(${zseMeta}/bin/zse-meta url)\"'';
   # Review-doc: `/tktl-eng-delivery:review-doc <url>` on the first start, URL from the registry.
   reviewDocClaudePane = mkClaudePane "review-doc" ''--own --first-prompt \"/tktl-eng-delivery:review-doc $(${zseMeta}/bin/zse-meta url)\"'';
-  # Explore: own conversation in the slug's worktree; `/explore status` on the
-  # first start only, so every new session opens with goal, iteration and budget.
-  exploreClaudePane = mkClaudePane "explore" ''--own --first-prompt \"/explore status $(${zseMeta}/bin/zse-meta slug)\" --worktree \"$(${zseMeta}/bin/zse-meta wt)\"'';
+  # Explore: own conversation in the slug's worktree (repo store) or the start
+  # directory (local store, no `wt`, #82); `/explore status` on the first start
+  # only, so every new session opens with goal, iteration and budget. The slug
+  # and worktree names have no spaces, so the unquoted `--worktree` split is safe.
+  exploreClaudePane = mkClaudePane "explore" ''--own --first-prompt \"/explore status $(${zseMeta}/bin/zse-meta slug)\" $(w=$(${zseMeta}/bin/zse-meta wt); [ -n \"$w\" ] && printf -- '--worktree %s' \"$w\")'';
 
   # ----- Shift (roadmap #55) -----
 
@@ -1405,9 +1419,9 @@ in
   #   oncall   — one session per ISO week (`oncall-2026w49`) in $HOME, tabs
   #              radar (claude · zse-radar · shell) and incident (the shift
   #              layout's incident tab; the choice is shared).
-  #   explore  — private explorations (docs/SPEC.md → Explorations). Session
-  #              name `exp-<slug>`; worktree `.claude/worktrees/<slug>` on
-  #              branch `explore/<slug>`. claude (`/explore status <slug>` on
+  #   explore  — explorations (docs/SPEC.md → Explorations). Session name
+  #              `exp-<slug>`; repo store: worktree `.claude/worktrees/<slug>` on
+  #              branch `explore/<slug>`; local store (#82): no worktree. claude (`/explore status <slug>` on
   #              the first start) · shell · exploration pane (`zse-explore`).
   #
   # Name keys (ticket, PR, slug, worktree, URL, …) live in the zse registry;

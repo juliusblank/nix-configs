@@ -764,6 +764,33 @@ unfunction claude
   source "$ZSE_TEST_SRC"
 }
 
+# Explore store (#82): a repo with docs/explorations/ gets the repo store and
+# the `explore/<slug>` worktree; any other start directory the local store,
+# with no worktree and no `wt` key; a session registered before #82 keeps its
+# worktree.
+() {
+  local d; d=$(mktemp -d)
+  mkdir -p "$d/withdocs/docs/explorations" "$d/plain"
+  git -C "$d/withdocs" init -q && git -C "$d/plain" init -q
+  local wts=""
+  _z_launch() { :; }
+  _z_branch_worktree() { wts+="$3;"; }
+  _t_exp() {
+    (cd "$1" && ZSE_AWS_CONFIG=$d/none ZSE_AWS_RULES=$d/none _zse_start -l explore "$2" >/dev/null 2>&1 </dev/null
+     print -r -- "$(_z_reg_get "exp-$2" store)|$(_z_reg_get "exp-$2" wt 2>/dev/null)|$wts")
+  }
+  check "explore repo store"  "$(_t_exp "$d/withdocs" dj-a)" "repo|dj-a|explore/dj-a;"
+  check "explore local store" "$(_t_exp "$d/plain" work-b)" "local||"
+  check "explore no repo"     "$(_t_exp "$d" work-c)" "local||"
+  _z_reg_write exp-old explore "$d/plain" ""
+  _z_reg_set exp-old slug old
+  _z_reg_set exp-old wt old
+  check "explore pre-82 keeps" "$(_t_exp "$d/plain" old)" "repo|old|explore/old;"
+  rm -rf "$ZSE_STATE_DIR"/exp-{dj-a,work-b,work-c,old} "$d"
+  unfunction _z_launch _z_branch_worktree _t_exp
+  source "$ZSE_TEST_SRC"
+}
+
 # Speed (#53): the cached sessions view uses no `claude agents` call and
 # stays under 0.3 s with 30 sessions; a fetch shows its sources as searching
 () {
