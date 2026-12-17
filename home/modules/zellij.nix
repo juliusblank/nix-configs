@@ -1233,6 +1233,21 @@ let
   '';
 
   /**
+    `zse-friction` — the friction collector and triage store (roadmap #83):
+    reads the new lines of every Claude transcript (`~/.claude/projects`),
+    records failures and corrections as events, groups them by signature,
+    and keeps a state per group for the weekly `/friction` triage. The zse
+    agent runs `zse-friction tick` (a scan once a day); `report`, `show`,
+    `set` and `triaged` are for the triage. Logic in ./zse-friction.sh and
+    ./zse-friction.jq.
+  */
+  zseFriction = pkgs.writeShellScriptBin "zse-friction" ''
+    export JQ=${pkgs.jq}/bin/jq AWK=${pkgs.gawk}/bin/gawk FIND=${pkgs.findutils}/bin/find \
+      ZSE_FRICTION_JQ=${./zse-friction.jq}
+    exec ${pkgs.bash}/bin/bash ${./zse-friction.sh} "$@"
+  '';
+
+  /**
     `zse-radar` — the `radar` tab of the `oncall` layout (roadmap #80,
     step 1): pages to you, open incidents and firing alerts in one list,
     from one cached Haiku call with read-only incident.io tools (every 60 s
@@ -1468,6 +1483,7 @@ in
       zseRadar
       zseNotify
       zseAgent
+      zseFriction
       zseTips
       zseSh
       zseShiftNotes

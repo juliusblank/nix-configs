@@ -270,6 +270,10 @@ in
     # the store per run (docs/explorations/ of the repo, else a local folder).
     file.".claude/skills/explore".source = ./claude-skills/explore;
 
+    # `/friction` as a user skill (SPEC row 83): the weekly triage of the
+    # groups that `zse-friction` collects from all Claude transcripts.
+    file.".claude/skills/friction".source = ./claude-skills/friction;
+
     stateVersion = "25.05";
   };
 }

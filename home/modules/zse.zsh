@@ -2122,6 +2122,10 @@ _z_pick_preview() {
     _z_improver_preview
     return 0
   fi
+  if [[ $n == zse:friction ]]; then
+    _z_friction_preview
+    return 0
+  fi
   if [[ $n == zse:close ]]; then
     _z_hib_view
     print -r -- "Sessions whose PR has been merged or closed for ${ZSE_HIB_CLOSE_MIN} min or more."
@@ -3184,6 +3188,9 @@ _z_req_lines() {
   elif [[ -n $REPLY ]]; then
     print -r -- "zse:improver	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: review improver, $REPLY review${${REPLY:#1}:+s} recorded since the last check${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
   fi
+  _z_friction_due_r
+  [[ -n $REPLY ]] &&
+    print -r -- "zse:friction	  ${e}[1;38;5;214m"$'\U000f023b'" weekly: friction, ${REPLY% *} new / ${REPLY#* } regressed groups${e}[22;39m ${e}[2m(Enter: open a session)${e}[22m"
   # No rows: no line at all (an empty line is a row with an empty key).
   (($#out == 0)) || print -rl -- $out
 }
@@ -3428,6 +3435,83 @@ _z_improver_open() {
   _zse_switch "$name"
 }
 
+# ----- Weekly friction triage (roadmap #83) -----
+#
+# `zse-friction` (home/modules/zse-friction.sh) collects failures and
+# corrections from the transcripts of all Claude sessions into groups; the
+# agent tick runs `zse-friction tick` (a scan once a day). Once a week
+# (ZSE_FRICTION_DAYS after last-triage; at once when it never ran) and when
+# there are new or regressed groups with ZSE_FRICTION_MIN events or more,
+# the requests view shows a row "weekly: friction …"; Enter opens a code
+# session in ZSE_FRICTION_REPO whose first prompt is /friction. The skill
+# writes last-triage when it ends, so the row stays until a triage has
+# finished. No row while ZSE_FRICTION_CONF says off.
+typeset -g ZSE_FRICTION_DIR="${ZSE_FRICTION_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/friction}"
+typeset -g ZSE_FRICTION_CONF="${ZSE_FRICTION_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/friction}"
+typeset -g ZSE_FRICTION_REPO="${ZSE_FRICTION_REPO:-$HOME/github/juliusblank/nix-configs}"
+typeset -gi ZSE_FRICTION_DAYS=${ZSE_FRICTION_DAYS:-7} ZSE_FRICTION_MIN=${ZSE_FRICTION_MIN:-2}
+
+# _z_friction_due_r — REPLY: empty when no triage is due; else "N M" (new
+# and regressed groups).
+_z_friction_due_r() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  REPLY=''
+  [[ -r $ZSE_FRICTION_CONF && ${$(<"$ZSE_FRICTION_CONF")//[[:space:]]/} == off ]] && return 0
+  [[ -s $ZSE_FRICTION_DIR/groups.json ]] || return 0
+  local lt=$ZSE_FRICTION_DIR/last-triage at nm
+  local -i since
+  if [[ -s $lt ]]; then
+    at=$(<"$lt")
+    since=$(TZ=UTC strftime -r '%Y-%m-%dT%H:%M:%SZ' "${at//[[:space:]]/}" 2>/dev/null) || since=0
+    ((EPOCHSECONDS - since >= ZSE_FRICTION_DAYS * 86400)) || return 0
+  fi
+  nm=$(${ZSE_JQ:-jq} -r --argjson min $ZSE_FRICTION_MIN \
+    '[.[] | select(.count >= $min)] | "\(map(select(.state == "new")) | length) \(map(select(.state == "regressed")) | length)"' \
+    "$ZSE_FRICTION_DIR/groups.json" 2>/dev/null)
+  [[ $nm == <->' '<-> && $nm != '0 0' ]] && REPLY=$nm
+  return 0
+}
+
+# _z_friction_preview — the preview of the weekly row: what the triage does
+# and the top five groups.
+_z_friction_preview() {
+  emulate -L zsh
+  print -r -- "# Weekly friction triage"
+  print
+  print -r -- "Enter: /friction in a session in $ZSE_FRICTION_REPO."
+  print -r -- "It finds the cause of each new or regressed group of failures and"
+  print -r -- "corrections, and proposes one fix at a time (a PR only after your OK)."
+  print
+  local f
+  for f in last-triage last-scan; do
+    if [[ -s $ZSE_FRICTION_DIR/$f ]]; then
+      print -r -- "${f//-/ }: $(<"$ZSE_FRICTION_DIR/$f")"
+    else
+      print -r -- "${f//-/ }: never"
+    fi
+  done
+  print
+  ${ZSE_FRICTION_CMD:-zse-friction} report 2>/dev/null | head -n 6 | cut -c 1-160
+  return 0
+}
+
+# _z_friction_open — start (or switch to) today's triage session.
+_z_friction_open() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  local day=$(strftime '%Y%m%d' $EPOCHSECONDS) name
+  name="code-friction-$day"
+  if ! _z_reg_get "$name" use_case >/dev/null 2>&1; then
+    _z_reg_write "$name" code "$ZSE_FRICTION_REPO" ""
+    _z_reg_set "$name" names 2
+    _z_reg_set "$name" hint "friction-$day"
+    _z_reg_set "$name" prompt /friction
+  fi
+  _z_log info friction "weekly triage: session $name"
+  _zse_switch "$name"
+}
+
 # _z_status_icon NAME USE_CASE [STALE] — the coloured status icon of a
 # review, ticket or project session (grey when STALE is set; `·` when the
 # state is unknown); fails for other use cases.
@@ -3530,6 +3614,10 @@ _zse_pick() {
   fi
   if [[ $key == zse:improver ]]; then
     _z_improver_open
+    return
+  fi
+  if [[ $key == zse:friction ]]; then
+    _z_friction_open
     return
   fi
   if [[ $key == zse:close ]]; then
@@ -4806,9 +4894,11 @@ _zse_switch() {
 # Zellij clients are not in the tree and do not count. A session that is
 # not in the registry has the use case `other`. (2) Removes files older
 # than ZSE_METRICS_MONTHS months (6). (3) When `zse-hib` (#79) is a
-# command: the stale refresh (#49), then `zse-hib tick`; errors are logged,
-# never fatal. Commands: ZSE_PS, ZSE_SYSCTL, ZSE_MEMPRESSURE, ZSE_PMSET,
-# ZSE_HIB (tests stub them).
+# command: the stale refresh (#49), then `zse-hib tick`. (4) When
+# `zse-friction` (#83) is a command: `zse-friction tick` (a transcript scan
+# once a day). Errors are logged, never fatal. Commands: ZSE_PS,
+# ZSE_SYSCTL, ZSE_MEMPRESSURE, ZSE_PMSET, ZSE_HIB, ZSE_FRICTION_CMD (tests
+# stub them).
 typeset -g ZSE_AGENT_DIR="${ZSE_AGENT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/agent}"
 typeset -g ZSE_METRICS_DIR="${ZSE_METRICS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/metrics}"
 typeset -gi ZSE_AGENT_INTERVAL=${ZSE_AGENT_INTERVAL:-300} ZSE_AGENT_MAX=${ZSE_AGENT_MAX:-60}
@@ -4879,6 +4969,7 @@ _z_agent_run() {
   fi
   _z_agent_prune
   _z_agent_hib
+  _z_agent_friction
   return 0
 }
 
@@ -5002,6 +5093,24 @@ _z_agent_hib() {
     _z_log error agent "zse-hib tick failed (exit $rc)" "$out"
   elif [[ -n $out ]]; then
     _z_log debug agent "zse-hib tick" "$out"
+  fi
+  return 0
+}
+
+# _z_agent_friction — the friction collector (#83): `zse-friction tick`
+# scans once a day (it keeps its own last-scan); errors are logged, never
+# fatal. ZSE_FRICTION_CMD: the command (tests stub it).
+_z_agent_friction() {
+  emulate -L zsh
+  local fr=${ZSE_FRICTION_CMD:-zse-friction} out
+  local -i rc
+  whence -- "$fr" >/dev/null 2>&1 || return 0
+  out=$("$fr" tick 2>&1)
+  rc=$?
+  if ((rc)); then
+    _z_log error agent "zse-friction tick failed (exit $rc)" "$out"
+  elif [[ -n $out ]]; then
+    _z_log debug agent "zse-friction tick" "$out"
   fi
   return 0
 }

@@ -982,6 +982,19 @@ sessions: stop them with `zse stop --all` before you change it, and run
     (`--all` on the first run). It proposes changes to the review commands
     and writes `last-check` when it ends, so the row stays until a check
     has finished. `off` in `~/.config/review-plus/improver` hides the row.
+    **Weekly friction triage** (#83): `zse-friction` collects failures
+    and corrections from the transcripts of all Claude sessions (the zse
+    agent scans once a day) and groups them. Seven days after the last
+    triage (`~/.local/state/zse/friction/last-triage`,
+    `ZSE_FRICTION_DAYS`; never triaged: at once), and when there are new
+    or regressed groups with two events or more, the requests view shows
+    a row `⚑ weekly: friction, N new / M regressed groups`. `Enter` opens
+    a code session `code-friction-<date>` in nix-configs
+    (`ZSE_FRICTION_REPO`) whose first prompt is `/friction`: one group at
+    a time, its cause and a proposed fix (a PR only after your OK). The
+    preview shows the top groups. `off` in `~/.config/zse/friction` hides
+    the row. By hand: `zse-friction report`, `zse-friction show SIG`,
+    `zse-friction set SIG fixed|wontfix|watch|new`.
     The preview shows the Slack message and `gh pr view`. `Ctrl-R`
     searches again, `Tab` goes back to the sessions. The results are
     in `~/.cache/zse/requests/` (`last-slack-search`: the time of the last

@@ -41,7 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
-| 83 | 📋 Planned | zse: friction collector and weekly triage (all Claude sessions) | Collect what goes wrong in every Claude session (tool errors, sandbox denials, timeouts, retries, my corrections, Claude's own failure reports), group it by a signature, and triage the groups once a week: root cause, then one fix proposal at a time, as a PR to the repo that owns the cause. Collector: `zse-friction scan`, once a day from the #78 agent, no LLM, local only. Triage: a weekly picker row opens a session with the user skill `/friction`. Reuses the #68 weekly-row pattern and the proposal style of the shared `improve` command; does not replace them. Spec in *zse: friction collector and triage* below. |
+| 83 | 🚧 In progress | zse: friction collector and weekly triage (all Claude sessions) | Built; next: deploy, one day of scans, the first weekly triage. Collect what goes wrong in every Claude session (tool errors, sandbox denials, timeouts, retries, my corrections, Claude's own failure reports), group it by a signature, and triage the groups once a week: root cause, then one fix proposal at a time, as a PR to the repo that owns the cause. Collector: `zse-friction scan`, once a day from the #78 agent, no LLM, local only. Triage: a weekly picker row opens a session with the user skill `/friction`. Reuses the #68 weekly-row pattern and the proposal style of the shared `improve` command; does not replace them. Spec in *zse: friction collector and triage* below. |
 | 82 | 🚧 In progress | Explorations: `/explore` as a user skill, work explorations outside the repo | `/explore` was a project skill, so a session started in another repo (for example `zse -l explore <slug>` in a work repo) had no `/explore` and dropped its arguments. The skill moves to a home-manager file (`~/.claude/skills/explore/`, both hosts), so every session has it. Where the files go: the start repo's `docs/explorations/` when that folder exists (this repo, private DJ topics: unchanged), else `ZSE_EXPLORE_DIR` (default `~/.config/zse/explorations/`, local, untracked). A work topic never lands in this public repo. `zse -l explore` outside such a repo makes no worktree. Built; next: deploy on both hosts and the *Done when* checks. Spec in *Explorations → User skill (roadmap #82)*. |
 | 80 | 🚧 In progress | zse: `oncall` layout, a radar for the on-call engineer (concinnity) | Step 1: `zse -l oncall`, the on-call roles lookup (`ZSE_ONCALL_SCHEDULE`) and the radar tab (`zse-radar`: pages, incidents, firing alerts); next: change feed and health line, then automatic incident choice and muting. One `oncall` session per week, quiet by default: a radar tab with pages and escalations to you, firing alerts, open incidents of all teams and what changed in the last 2 h; the incident tab of #55 with the incident chosen automatically when you are paged into one or lead it; review and request alerts muted while you are on call. Spec in *zse: on-call layout* below. |
 | 79 | 🚧 In progress | zse: automatic hibernation of sessions (concinnity) | Built (one PR): `zse-hib tick` (`home/modules/zse-hib.sh`, run by the #78 agent every 5 min) stops sessions that do not need a running Claude with `zse stop`: an approved review after 1 h, a review that waits for the author (changes requested, nothing new) after 4 h, a done ticket or project at once, an idle session (no client, no transcript write) after 8 h; never a session with a client, a busy Claude or agents, this week's shift / on-call session, or `ZSE_HIB_KEEP`. Stopped reviews and tickets are watched with one GraphQL call per tick (review state file as `zse-ci` writes it; one `zse-notify` alert per news event); a merged or closed PR gives a close row in the picker after 2 h (one y/N for all, the rules of `zse kill`; the agent never kills). `ZSE_HIBERNATE` = `dry` (default) / `on` / `off`; `zse-hib plan`; stops, wakes and dry-run stops in `zse stats`. Next: one week `dry`, compare with `zse log`, then `on`. Open: on-call muting (#80 step 3), the before / after dashboard (#78 part 2). Spec and *As built* in *zse: automatic hibernation* below. |
@@ -778,7 +778,7 @@ A session that waits for input (`input needed`) counts as idle after `ZSE_HIB_ID
 
 ### zse: friction collector and triage (roadmap #83)
 
-> **Planned.** Trigger: a `gh pr create` failed with no output, because Claude had sent
+> **Built (2026-12-17), not deployed yet.** Trigger: a `gh pr create` failed with no output, because Claude had sent
 > its error output to `/dev/null`; the real cause (the base branch of a stacked PR was
 > gone after a merge) showed only on the next try. Such errors repeat across sessions
 > and nobody collects them.
@@ -793,13 +793,20 @@ changes; `review-plus:improve` (#68) has the weekly picker row and proposes one 
 a time. New here: a cheap collector over **all** projects, stable groups with a state,
 and fix targets beyond `AGENTS.md` (sandbox grants, `CLAUDE.md`, skills, zse).
 
-**1. Collector (`home/modules/zse-friction.sh`, bash + jq, no LLM, no network).**
+**1. Collector (`home/modules/zse-friction.sh` and `.jq`, bash + gawk + jq, no LLM, no
+network).**
 
-- `zse-friction scan` reads only the new bytes of `~/.claude/projects/*/*.jsonl`
-  (subagent transcripts included). Offsets per file in `offsets.json`; a file that got
-  shorter is read again from the start. The #78 agent runs it once a day
-  (`last-scan`, `ZSE_FRICTION_SCAN_H`, 24), inside its 60 s limit; a scan that does not
-  finish continues at the next tick from the saved offsets.
+- `zse-friction scan` reads only the new complete lines of every `*.jsonl` under
+  `~/.claude/projects` (subagent transcripts included): one gawk over all files (it
+  leaves out big successful tool results, which carry no event) into one jq. Bytes,
+  lines and a skip flag per file in `offsets.json`; a file that got shorter is read
+  again from the start; a partial last line waits for the next scan. A transcript that
+  has not changed in 90 days is not read on first sight. The #78 agent runs
+  `zse-friction tick`, which scans when `last-scan` is `ZSE_FRICTION_SCAN_H` (24) hours
+  old. A scan stops after `ZSE_FRICTION_MAX` (30) s, inside the agent's 60 s, and the
+  next tick continues from the saved offsets; only a full scan writes `last-scan`.
+  Measured: the first scan of 4.6 GB (3,950 files) took 19 s; a scan with nothing new,
+  under 1 s.
 - Events, one JSON line each:
 
   | Kind | Rule |
@@ -807,17 +814,19 @@ and fix targets beyond `AGENTS.md` (sandbox grants, `CLAUDE.md`, skills, zse).
   | `tool_error` | a `tool_result` with `is_error: true` |
   | `sandbox` | error text matches `Operation not permitted`, `sandbox`, `denied` |
   | `timeout` | `did not complete within`, `moved to the background`, a timed-out MCP call |
-  | `silent` | a write command (`gh pr create`, `git push`, `git commit`, …) that printed nothing and was followed by a check showing it did not happen |
-  | `retry` | the same tool and normalised command again within 5 tool calls after a failure |
-  | `correction` | a user prompt (not a tool result, hook, cron or system message) with `no`, `don't`, `stop`, `wrong`, `again`, or `[Request interrupted by user` |
+  | `silent` | a write command (`gh pr create`, `git push`, `git commit`, …; `-R` and `-C` flags ignored) that failed with no output beyond the exit code, or printed nothing and was run again within 5 tool calls |
+  | `retry` | the same tool and the same first three words of the command (normalised) again within 5 tool calls after a failure |
+  | `correction` | a user prompt under 400 characters (not a tool result, hook, cron or system message) with `no`, `don't`, `stop`, `wrong` or `again` in its first 120 characters, or `[Request interrupted by user` |
   | `self_report` | assistant text with `failed`, `did not work`, `again with`, `I skipped` (low weight) |
 
 - Fields: time, project (the encoded directory name), session ID, kind, signature, tool,
-  command head (80 characters), error text (300 characters), and a reference (file and
-  byte offset) to read the full context.
-- **Signature:** kind, tool, the first two words of the command (`gh pr`), and the error
-  text with numbers, paths, SHAs, UUIDs and URLs (host kept) replaced by placeholders;
-  a short hash of that.
+  command (80 characters), error text (300 characters), and a reference (`<file>:<line>`)
+  to read the full context.
+- **Signature:** kind, tool, the first two words of the command (`gh pr`; `-R` and `-C`
+  flags left out), and the first 160 characters of the error text with numbers, paths,
+  SHAs, UUIDs and URLs (host kept) replaced by placeholders; a short hash of that. For
+  `correction` and `self_report` the signature is the kind and the last tool call before
+  it (tool, first two words); their text is not in it.
 - **Privacy:** files under `~/.local/state/zse/friction/` (mode 600): `events-<YYYY-MM>.jsonl`
   (kept 90 days), `groups.json`, `offsets.json`. Lines that match a credential format are
   dropped. Nothing leaves the machine; this public repo gets no snippet.
@@ -825,14 +834,19 @@ and fix targets beyond `AGENTS.md` (sandbox grants, `CLAUDE.md`, skills, zse).
   itself.
 
 **2. Groups (`groups.json`).** Per signature: count, sessions, projects, first and last
-seen, two sample references, state `new` / `watch` / `fixed` / `wontfix`, PR link, note,
-closed date. A `fixed` or `wontfix` group with new events after its closed date becomes
-`regressed`. `zse-friction report [--json] [--days N]` lists the groups, `new` and
-`regressed` first, then by sessions × count; `zse-friction set SIG STATE [--pr URL]
-[--note TEXT]` changes one.
+seen, three sample references, state `new` / `watch` / `fixed` / `wontfix`, PR link, note,
+closed date. A `fixed` group with new events after its closed date becomes `regressed`;
+a `wontfix` group stays hidden (it is noise by decision). A group whose events aged out
+keeps its state unless it is `new`. `zse-friction report [--json] [--days N] [--all]`
+lists the open groups (not `fixed` or `wontfix`) with `ZSE_FRICTION_MIN` (2) events or
+more, `regressed` first, then `new`, then by sessions × count (`self_report` × 0.25);
+`--all` lists every group. `zse-friction show SIG [N]` prints up to N (3) samples with
+the lines before each; `zse-friction set SIG STATE [--pr URL] [--note TEXT]` changes
+one (a unique prefix of SIG is enough); `zse-friction triaged` writes `last-triage`.
 
 **3. Weekly row.** As #68: the requests view shows `weekly: friction, N new / M regressed
-groups` when `last-triage` is 7 days old (`ZSE_FRICTION_DAYS`) and N + M > 0. Enter opens
+groups` when `last-triage` is 7 days old or missing (`ZSE_FRICTION_DAYS`) and N + M > 0
+(groups with 2 events or more). Enter opens
 a code session in `ZSE_FRICTION_REPO` (default this repo) with the first prompt
 `/friction`; the same day, Enter switches to it again. `~/.config/zse/friction` = `off`
 turns the row off. The preview shows the top five groups.
@@ -851,13 +865,17 @@ turns the row off. The preview shows the top five groups.
 5. A kept fix goes on its own branch with a PR in the target repo, by that repo's rules
    (this repo: SPEC first for a non-trivial change). Upstream: a draft issue text only,
    posted only after the user's OK. Never merge.
-6. `zse-friction set` for each group; write `last-triage` at the end.
+6. `zse-friction set` for each group; `zse-friction triaged` at the end.
 
-**Tests** (`home/modules/zse_friction_test.sh`, fake transcripts in a temp `HOME`): each
-event kind found once; a second scan reads only new lines; a shorter file is read again;
-the signature is the same for two errors that differ only in numbers, paths or SHAs;
-`fixed` → `regressed` on a new event; retention drops old months; a credential-like line
-is dropped; a `/friction` session is skipped.
+**Tests** (`home/modules/zse_friction_test.sh`, 40 checks, fake transcripts in a temp
+`HOME`, a fixed clock): each event kind found once; a second scan reads only new lines;
+a partial last line waits; a shorter file is read again; an old transcript is not
+parsed; the signature is the same for two errors that differ only in numbers, paths or
+SHAs; `fixed` → `regressed` on a new event, `wontfix` hidden; report order and the
+2-event minimum; `show`; retention drops old months; a credential-like line is dropped;
+a `/friction` session is skipped; `tick` scans only when due; the time limit keeps
+`last-scan`. In `zse_test.zsh`: the agent hook (called, failure logged) and the weekly
+row (off, not due, due, nothing open, preview, session and prompt).
 
 **Not in scope (v1):** PRs without a session (a headless `claude -p` triage that opens
 PRs on its own: decide after a month of v1, when the precision of the grouping is
