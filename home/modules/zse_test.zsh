@@ -1074,6 +1074,53 @@ unfunction claude
   rm -rf $d
 }
 
+# Picker preview of a session (#84): labels, aligned fields, times, plain
+# mode.
+() {
+  local d=$(mktemp -d)
+  local ZSE_STATE_DIR=$d/sessions HOME=$d/home FZF_PREVIEW_COLUMNS=60 NO_COLOR=1
+  local -i ZSE_NOW
+  unset ZSE_REG_LOADED
+  mkdir -p $ZSE_STATE_DIR $HOME/repo/.claude/worktrees/pr-7
+  git -C $HOME/repo init -q
+  # 2026-12-17 12:00 UTC is a Thursday.
+  ZSE_NOW=1797508800
+  TZ=UTC _z_when_r 2026-12-17T06:30:00Z; check "when today"     "$REPLY" "today at 06:30"
+  TZ=UTC _z_when_r 2026-12-16T14:10:00Z; check "when yesterday" "$REPLY" "yesterday at 14:10"
+  TZ=UTC _z_when_r 2026-12-14T09:00:00Z; check "when this week" "$REPLY" "Mon at 09:00"
+  TZ=UTC _z_when_r 2026-12-02T09:05:00Z; check "when this year" "$REPLY" "2 Dec at 09:05"
+  TZ=UTC _z_when_r 2025-12-12T09:00:00Z; check "when older"     "$REPLY" "12 Dec 2025"
+  TZ=UTC _z_when_r nonsense;             check "when bad"       "$?:$REPLY" "1:nonsense"
+  {
+    print use_case=review; print dir=$HOME/repo; print pr=7; print repo=r
+    print url=https://github.com/o/r/pull/7; print wt=pr-7; print hint=fix-it
+    print aws_profile=a.read,b.read
+    print title='A very long title that does not fit into the narrow preview of this test'
+    print created=2026-12-17T06:30:00Z; print last_started=2026-12-16T14:10:00Z
+  } >$ZSE_STATE_DIR/rev-r-7-fix-it
+  local -a out=("${(@f)$(TZ=UTC _z_pick_preview rev-r-7-fix-it)}")
+  check "pv labels tight"    "$out[1]" "[rev-r-7-fix-it]  [review] [r#7] [a.read] [b.read] [fix-it]"
+  check "pv labels too wide" "$(FZF_PREVIEW_COLUMNS=40 _z_pv_labels rev-r-7-fix-it)" "[rev-r-7-fix-it] [review] [r#7] [a.read] [b.read] [fix-it]"
+  check "pv title wraps"     "$out[3]" "title:........A very long title that does not fit into the"
+  check "pv title wrap 2"    "$out[4]" "              narrow preview of this test"
+  check "pv url"             "$out[5]" "url:..........r#7"
+  check "pv dir tilde"       "$out[6]" "dir:..........~/repo"
+  check "pv worktree"        "$out[7]" "worktree:......claude/worktrees/pr-7"
+  check "pv no wt"           "$(print -l $out | grep -c '^wt:')" 0
+  check "pv created started" "$out[8]" "created:......today at 06:30 · started yesterday at 14:10"
+  {
+    print use_case=code; print dir=$HOME/repo; print wt=gone
+    print created=2026-12-17T06:30:00Z; print last_started=2026-12-17T06:30:20Z
+  } >$ZSE_STATE_DIR/c
+  out=("${(@f)$(TZ=UTC _z_pick_preview c)}")
+  check "pv labels spread"   "$out[1]" "[c]${(l:50:: :)}[code]"
+  check "pv wt without tree" "$out[4]" "wt:...........gone"
+  check "pv same time once"  "$out[5]" "created:......today at 06:30"
+  check "pv empty fields"    "$(print -l $out | grep -c -e '^aws' -e '^title' -e '^url')" 0
+  check "pv unregistered"    "$(TZ=UTC _z_pick_preview nope | sed -n 3p)" "not registered (started without zse)"
+  rm -rf $d
+}
+
 # Weekly review-improver check (#68): off, first run, not due, due; row,
 # preview and session
 () {
@@ -1545,9 +1592,9 @@ PS
   check "hib stopped badge"  "$([[ $plain == *'⏾ approved 2h'* ]] && print yes)" yes
   check "hib header count"   "$(_z_pick_header | cut -c1-12)" "⏾1 news · En"
   check "hib preview close"  "$(_z_pick_preview zse:close | tail -n 1)" "  tkt-h (merged)"
-  check "hib preview stop"   "$(_z_pick_preview rev-stop | grep -c '^hibernated: approved, 2h ago')" 1
-  check "hib preview would"  "$(_z_pick_preview rev-h | grep -c '^hibernation (dry run): would stop it: approved')" 1
-  check "hib preview idle"   "$(_z_pick_preview keep-h | grep -c '^hibernation (dry run): would stop it: idle')" 1
+  check "hib preview stop"   "$(NO_COLOR=1 _z_pick_preview rev-stop | grep -c '^hibernated:\.*approved, 2h ago')" 1
+  check "hib preview would"  "$(NO_COLOR=1 _z_pick_preview rev-h | grep -c '^would stop:\.*approved (hibernation dry run)')" 1
+  check "hib preview idle"   "$(NO_COLOR=1 _z_pick_preview keep-h | grep -c '^would stop:\.*idle (hibernation dry run)')" 1
   out=$(ZSE_HIBERNATE=off _z_pick_lines --cached)
   check "hib off: no row"    "$(print -r -- $out | grep -c 'zse:close')" 0
   check "hib off: no count"  "$(ZSE_HIBERNATE=off _z_pick_header | cut -c1-5)" "Enter"

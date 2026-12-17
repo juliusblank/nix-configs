@@ -845,7 +845,7 @@ sessions: stop them with `zse stop --all` before you change it, and run
   refuses the current session and a busy one or one with running agents;
   else one confirmation line lists what goes and names a waiting or exited
   Claude, for example `kill tkt-SEC-3045-… (input needed): session,
-  worktree, conversation (2.1M)? [y/N]`; then `zse kill --yes-safe`), the preview shows the registry keys and the worktree.
+  worktree, conversation (2.1M)? [y/N]`; then `zse kill --yes-safe`), the preview shows the session as labels on top (name, use case, PR, AWS profiles, hint), then its fields aligned (`~` for home, times as `today at 06:30`, the PR as a short link, the worktree), then the review, hibernation and stale lines below a rule.
   - Stale: a session whose work is done has its name struck through and
     dimmed, a reason in the STATUS column (`✓ merged`, `⊘ closed`,
     `✓ approved`, `✓ done`, `⊘ canceled`; a review's own badge already

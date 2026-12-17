@@ -2145,30 +2145,215 @@ _z_pick_preview() {
     gh pr view "$n" 2>/dev/null | head -n 60
     return 0
   fi
-  f=$(_z_reg_file "$n")
-  print -r -- "$n"
-  print
-  if [[ -r $f ]]; then
-    grep -E '^(use_case|dir|title|url|ticket|pr|wt|hint|aws_profile|aws_reason|created|last_started)=' "$f" | sed 's/=/: /'
-    local root wt
-    root=$(git -C "$(_z_reg_get "$n" dir)" rev-parse --show-toplevel 2>/dev/null)
-    wt=$(_z_worktree_name "$n")
-    [[ -n $root && -d $root/.claude/worktrees/$wt ]] && print -r -- "worktree: $root/.claude/worktrees/$wt"
+  _z_pv_session "$n"
+}
+
+# ----- Picker preview of a session (roadmap #84) -----
+#
+# Labels on top (name, use case, PR, AWS profiles, hint), then the other
+# registry fields aligned behind dim dots, then the status lines below a
+# rule. Width: FZF_PREVIEW_COLUMNS. NO_COLOR / ZSE_UI=plain: no colours, no
+# link, labels as [text].
+typeset -gi ZSE_PV_KEYW=14
+typeset -g ZSE_PV_DOT=238 ZSE_PV_AWS=ff9900 ZSE_PV_HINT=b4a7d6 ZSE_PV_NAME_FALLBACK=9aa0a6
+
+_z_pv_color() { [[ -z ${NO_COLOR:-} && ${ZSE_UI:-} != plain ]]; }
+
+# _z_rgb_mix_r A B PCT — REPLY "r;g;b": PCT % of A over B (both "r;g;b").
+_z_rgb_mix_r() {
+  local -a a=(${(s:;:)1}) b=(${(s:;:)2}) o
+  local i
+  for i in 1 2 3; do o+=$((b[i] + (a[i] - b[i]) * $3 / 100)); done
+  REPLY=${(j:;:)o}
+}
+# _z_hex_rgb_r RRGGBB — REPLY "r;g;b".
+_z_hex_rgb_r() { REPLY="$((16#${1[1,2]}));$((16#${1[3,4]}));$((16#${1[5,6]}))"; }
+
+# _z_pv_label_r TEXT RGB [BOLD] — REPLY: TEXT as a label (dark background,
+# light text of the same hue); REPLY_W: its width on screen.
+_z_pv_label_r() {
+  local bg fg
+  REPLY_W=$((${(m)#1} + 2))
+  if _z_pv_color && [[ -n $2 ]]; then
+    _z_rgb_mix_r "$2" "$ZSE_TERM_BG" 30; bg=$REPLY
+    _z_rgb_mix_r "$2" "255;255;255" 55; fg=$REPLY
+    REPLY=$'\e'"[${3:+1;}48;2;${bg};38;2;${fg}m $1 "$'\e[0m'
   else
-    print "not registered (started without zse)"
+    REPLY="[$1]"
   fi
-  local hr
+}
+
+# _z_when_r ISO — REPLY: the time as "today at 06:30", "yesterday at
+# 14:10", "Mon at 09:00" (the last 6 days), "12 Dec at 09:00" (this year)
+# or "12 Dec 2025"; local time. ZSE_NOW: the clock (tests). Fails (REPLY =
+# ISO) on a bad date.
+_z_when_r() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  local LC_ALL=C day tday yday hm d
+  local -i t now=${ZSE_NOW:-$EPOCHSECONDS}
+  REPLY=$1
+  TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$1" 2>/dev/null || return 1
+  strftime -s day '%Y-%m-%d' $t
+  strftime -s tday '%Y-%m-%d' $now
+  strftime -s yday '%Y-%m-%d' $((now - 86400))
+  strftime -s hm '%H:%M' $t
+  strftime -s d '%d %b' $t
+  d=${d#0}
+  if [[ $day == $tday ]]; then REPLY="today at $hm"
+  elif [[ $day == $yday ]]; then REPLY="yesterday at $hm"
+  elif ((t < now && now - t < 6 * 86400)); then strftime -s d '%a' $t; REPLY="$d at $hm"
+  elif [[ ${day[1,4]} == ${tday[1,4]} ]]; then REPLY="$d at $hm"
+  else REPLY="$d ${day[1,4]}"; fi
+}
+
+# _z_pv_tilde PATH — PATH with $HOME as ~.
+_z_pv_tilde() { print -r -- "${1/#$HOME/~}"; }
+
+# _z_pv_field KEY VALUE — "KEY:" and dim dots up to column ZSE_PV_KEYW,
+# then VALUE; a long VALUE without escapes wraps under its column.
+_z_pv_field() {
+  emulate -L zsh
+  local key=$1 val=$2 dots line w
+  local -i pad=$((ZSE_PV_KEYW - ${#key} - 1)) width=$((${FZF_PREVIEW_COLUMNS:-80} - 1 - ZSE_PV_KEYW))
+  ((pad < 1)) && pad=1
+  dots=${(l:pad::.:)}
+  _z_pv_color && dots=$'\e'"[38;5;${ZSE_PV_DOT}m${dots}"$'\e[0m'
+  local -a out
+  if [[ $val != *$'\e'* ]] && ((width > 10 && ${(m)#val} > width)); then
+    line=""
+    for w in ${=val}; do
+      if [[ -n $line ]] && ((${(m)#line} + 1 + ${(m)#w} > width)); then
+        out+=$line
+        line=$w
+      else
+        line+=${line:+ }$w
+      fi
+    done
+    [[ -n $line ]] && out+=$line
+  else
+    out=("$val")
+  fi
+  print -r -- "$key:$dots${out[1]}"
+  for line in ${out[2,-1]}; do print -r -- "${(l:ZSE_PV_KEYW:: :)}$line"; done
+}
+
+# _z_pv_labels NAME — the label line, spread over the width.
+_z_pv_labels() {
+  emulate -L zsh
+  local n=$1 uc shade rgb pr repo aws hint a
+  local -a labels widths
+  local -i i total=0 W=$((${FZF_PREVIEW_COLUMNS:-80} - 1))
+  _z_rg "$n" use_case; uc=$REPLY
+  _z_rg "$n" shade; shade=$REPLY
+  rgb=${ZSE_SHADE_RGB[$(_z_color_type "$uc")-${shade:-1}]:-}
+  [[ -z $rgb ]] && { _z_hex_rgb_r $ZSE_PV_NAME_FALLBACK; rgb=$REPLY; }
+  _z_pv_label_r "$n" "$rgb" bold; labels+=$REPLY; widths+=$REPLY_W
+  if [[ -n $uc ]]; then
+    local base=${ZSE_SHADE_RGB[$(_z_color_type "$uc")-1]:-$rgb}
+    _z_pv_label_r "$uc" "$base"; labels+=$REPLY; widths+=$REPLY_W
+  fi
+  _z_rg "$n" pr; pr=$REPLY
+  if [[ -n $pr ]]; then
+    _z_rg "$n" repo; repo=$REPLY
+    if [[ -n $repo ]]; then
+      _z_repo_short_r "$repo"; a="$REPLY#$pr"
+      _z_repo_color_r "$repo"; _z_hex_rgb_r $REPLY
+    else
+      a="#$pr"; _z_hex_rgb_r $ZSE_REPO_COLOR_OTHER
+    fi
+    _z_pv_label_r "$a" "$REPLY"; labels+=$REPLY; widths+=$REPLY_W
+  fi
+  _z_rg "$n" aws_profile; aws=$REPLY
+  _z_hex_rgb_r $ZSE_PV_AWS; rgb=$REPLY
+  for a in ${(s:,:)aws}; do
+    _z_pv_label_r "$a" "$rgb"; labels+=$REPLY; widths+=$REPLY_W
+  done
+  _z_rg "$n" hint; hint=$REPLY
+  if [[ -n $hint ]]; then
+    _z_hex_rgb_r $ZSE_PV_HINT
+    _z_pv_label_r "$hint" "$REPLY"; labels+=$REPLY; widths+=$REPLY_W
+  fi
+  for i in $widths; do total+=i; done
+  local -i n_l=$#labels gap=1 extra=0
+  if ((n_l > 1 && total + n_l - 1 <= W)); then
+    gap=$(((W - total) / (n_l - 1)))
+    extra=$(((W - total) % (n_l - 1)))
+  fi
+  local line=$labels[1]
+  local -i g
+  for ((i = 2; i <= n_l; i++)); do
+    g=$((gap + (i - 1 <= extra)))
+    line+=${(l:g:: :)}$labels[i]
+  done
+  print -r -- "$line"
+}
+
+# _z_pv_session NAME — the preview of a session (see above).
+_z_pv_session() {
+  emulate -L zsh
+  local n=$1 f v dir root wt url t1 t2
+  f=$(_z_reg_file "$n")
+  if [[ ! -r $f ]]; then
+    _z_pv_label_r "$n" ""; print -r -- "$REPLY"
+    print
+    print "not registered (started without zse)"
+  else
+    _z_pv_labels "$n"
+    print
+    _z_rg "$n" title; [[ -n $REPLY ]] && _z_pv_field title "$REPLY"
+    _z_rg "$n" ticket; [[ -n $REPLY ]] && _z_pv_field ticket "$REPLY"
+    _z_rg "$n" url; url=$REPLY
+    if [[ -n $url ]]; then
+      if [[ $url =~ '^https://github\.com/[^/]+/([^/]+)/pull/([0-9]+)' ]]; then
+        v="$match[1]#$match[2]"
+        _z_pv_color && v=$'\e]8;;'"$url"$'\e\\'"$v"$'\e]8;;\e\\'
+        _z_pv_field url "$v"
+      else
+        _z_pv_field url "$url"
+      fi
+    fi
+    _z_rg "$n" dir; dir=$REPLY
+    [[ -n $dir ]] && _z_pv_field dir "$(_z_pv_tilde "$dir")"
+    root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)
+    wt=$(_z_worktree_name "$n")
+    if [[ -n $root && -n $wt && -d $root/.claude/worktrees/$wt ]]; then
+      if [[ ${root:A} == ${dir:A} ]]; then
+        _z_pv_field worktree ".claude/worktrees/$wt"
+      else
+        _z_pv_field worktree "$(_z_pv_tilde "$root/.claude/worktrees/$wt")"
+      fi
+    else
+      _z_rg "$n" wt; [[ -n $REPLY ]] && _z_pv_field wt "$REPLY"
+    fi
+    _z_rg "$n" created; t1=$REPLY
+    _z_rg "$n" last_started; t2=$REPLY
+    if [[ -n $t1 ]]; then
+      _z_when_r "$t1"; v=$REPLY
+      if [[ -n $t2 && $t2 != $t1 ]]; then
+        _z_when_r "$t2"
+        [[ $REPLY != $v ]] && v+=" · started $REPLY"
+      fi
+      _z_pv_field created "$v"
+    elif [[ -n $t2 ]]; then
+      _z_when_r "$t2"; _z_pv_field started "$REPLY"
+    fi
+    _z_rg "$n" aws_reason; [[ -n $REPLY ]] && _z_pv_field aws_reason "$REPLY"
+  fi
+
+  # Status lines, below a rule.
+  local -a st
+  local hr ic col
   hr=$(_z_reg_get "$n" hib_reason 2>/dev/null)
   _z_hib_view
-  if [[ -n $hr || -n ${ZSE_HIB_NEWS[$n]:-} || -n ${ZSE_HIB_WOULD[$n]:-} ]]; then
-    print
-    [[ -n $hr ]] && print -r -- "hibernated: $hr, $(_z_age "$(_z_reg_get "$n" hib_at 2>/dev/null)") ago (Enter starts it again)"
-    [[ -n ${ZSE_HIB_NEWS[$n]:-} ]] && print -r -- "news since the stop: ${ZSE_HIB_NEWS[$n]}"
-    [[ -n ${ZSE_HIB_WOULD[$n]:-} ]] && print -r -- "hibernation (dry run): would stop it: ${ZSE_HIB_WOULD[$n]}"
-  fi
+  [[ -n $hr ]] && st+=("hibernated"$'\t'"$hr, $(_z_age "$(_z_reg_get "$n" hib_at 2>/dev/null)") ago (Enter starts it again)")
+  [[ -n ${ZSE_HIB_NEWS[$n]:-} ]] && st+=("news"$'\t'"since the stop: ${ZSE_HIB_NEWS[$n]}")
+  [[ -n ${ZSE_HIB_WOULD[$n]:-} ]] && st+=("would stop"$'\t'"${ZSE_HIB_WOULD[$n]} (hibernation dry run)")
   if _z_review "$n"; then
-    print
-    print -r -- "review: ${ZSE_REVIEW_MARK[$REPLY]:-?} $REPLY${REPLY_LABEL:+ ($REPLY_LABEL)}${REPLY_SUMMARY:+ · $REPLY_SUMMARY since your last review}${REPLY_AT:+ · checked $(_z_age "$REPLY_AT") ago}"
+    ic=${ZSE_REVIEW_MARK[$REPLY]:-?}
+    col=${ZSE_STATUS_COLOR[rv-$REPLY]:-}
+    _z_pv_color && [[ -n $col ]] && ic="$(_z_hex_fg "$col")$ic"$'\e[0m'
+    st+=("review"$'\t'"$ic $REPLY${REPLY_LABEL:+ ($REPLY_LABEL)}${REPLY_SUMMARY:+ · $REPLY_SUMMARY since your last review}${REPLY_AT:+ · checked $(_z_age "$REPLY_AT") ago}")
   fi
   zmodload -F zsh/datetime b:strftime
   local rc ghat linat when=""
@@ -2177,13 +2362,20 @@ _z_pick_preview() {
     ghat=$(_z_stale_get "$n" gh_at) linat=$(_z_stale_get "$n" lin_at)
     ((${ghat:-0} > ${linat:-0})) && linat=$ghat
     [[ -n $linat ]] && when=" · checked $(_z_age "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' "$linat")") ago"
-    print
     if ((rc == 0)); then
-      print -r -- "stale: $REPLY$when (Ctrl-X kills it)"
+      st+=("stale"$'\t'"$REPLY$when (Ctrl-X kills it)")
     else
-      print -r -- "no activity: $REPLY"
+      st+=("no activity"$'\t'"$REPLY")
     fi
   fi
+  if (($#st)); then
+    local -i rw=$((${FZF_PREVIEW_COLUMNS:-80} - 1))
+    local rule=${(l:rw::─:)}
+    _z_pv_color && rule=$'\e'"[38;5;${ZSE_PV_DOT}m$rule"$'\e[0m'
+    print -r -- "$rule"
+    for v in $st; do _z_pv_field "${v%%$'\t'*}" "${v#*$'\t'}"; done
+  fi
+  return 0
 }
 
 # ----- Review requests (roadmap #47) -----
