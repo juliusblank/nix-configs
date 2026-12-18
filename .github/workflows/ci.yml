@@ -2,9 +2,12 @@
 #
 # Job flow:
 #   changes          — detects which file groups changed (skipped on release branches)
-#   check-flake      — nix flake check + matrix build of both hosts; only when nix files changed.
-#                      On merge to main and same-repo PRs it also signs and pushes each
-#                      closure to the S3 cache (seeds new paths before merge)
+#   eval-hosts       — Linux: nix flake check --no-build --all-systems and the drvPath of
+#                      both hosts; whenever nix files changed (about a minute)
+#   check-flake      — macOS matrix build of both hosts (roadmap #88): on main, on PRs that
+#                      change flake.nix / flake.lock, and on PRs with the label `ci:build`.
+#                      It also signs and pushes each closure to the S3 cache (main and
+#                      same-repo PRs). Adding `ci:build` reruns CI (ci-build-label.yml).
 #   validate-release — tag + changelog checks; only on chore/release-* branches
 #   ci-passed        — fan-in aggregator; always runs; the single required status check
 #
@@ -29,6 +32,7 @@ on:
 permissions:
   id-token: write   # OIDC
   contents: read
+  pull-requests: read # the `ci:build` label, read live so a rerun sees a new label
 
 # A new push to a PR supersedes the running build: cancel it to save macOS minutes.
 # A running build on main is never cancelled; if several merges queue up, GitHub keeps
@@ -46,6 +50,7 @@ jobs:
     if: "!startsWith(github.head_ref, 'chore/release-')"
     outputs:
       nix: ${{ steps.filter.outputs.nix }}
+      macos: ${{ steps.macos.outputs.build }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -60,20 +65,66 @@ jobs:
               - 'home/**'
               - 'overlays/**'
               - '.github/workflows/ci.yml'
+            inputs:
+              - 'flake.nix'
+              - 'flake.lock'
+
+      # macOS runners are short (GitHub cancels a job that gets no runner in about
+      # 15 min), so PRs build on macOS only when the build is likely to differ from
+      # the local `just build`: input updates, or on request (roadmap #88).
+      - name: Decide on the macOS build
+        id: macos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          INPUTS: ${{ steps.filter.outputs.inputs }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          build=false
+          if [[ $EVENT != pull_request || $INPUTS == true ]]; then
+            build=true
+          elif gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx 'ci:build'; then
+            build=true
+          fi
+          echo "macOS build: $build"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
 
   # Build both macOS hosts in parallel matrix jobs — cuts wall-clock roughly in half
-  # vs. sequential builds. `nix flake check --no-build` runs on the serenity leg only,
-  # since evaluation is identical across hosts. Skipped when no nix-relevant files
-  # changed, and skipped entirely on release branches (changes job is skipped there).
+  # vs. sequential builds. Runs only when `changes` says so (main, input updates, the
+  # `ci:build` label); evaluation runs in eval-hosts. Skipped entirely on release
+  # branches (changes job is skipped there).
   #
   # The same leg then pushes its closure to the S3 cache, so the closure is built once
   # (a separate push job rebuilt it on a fresh runner). The build needs no AWS
   # credentials: the cache bucket is public-read. Credentials are fetched only right
   # before the push, so the 1h OIDC session cannot expire during a long build.
+  eval-hosts:
+    name: Evaluate hosts
+    needs: changes
+    if: needs.changes.outputs.nix == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      # --all-systems: also the aarch64-darwin outputs; --no-build: nothing is built,
+      # so a darwin derivation evaluates on Linux (the configs use no IFD).
+      - name: Nix flake check
+        run: nix flake check --no-build --all-systems
+      - name: Evaluate both hosts
+        run: |
+          for host in serenity concinnity; do
+            nix eval --option allow-import-from-derivation false --raw \
+              ".#darwinConfigurations.$host.config.system.build.toplevel.drvPath"
+            echo "  <- $host"
+          done
+
   check-flake:
     name: Build (${{ matrix.host }})
     needs: changes
-    if: needs.changes.outputs.nix == 'true'
+    if: needs.changes.outputs.nix == 'true' && needs.changes.outputs.macos == 'true'
     runs-on: macos-26
     env:
       PUSH_CACHE: >-
@@ -98,11 +149,6 @@ jobs:
             experimental-features = nix-command flakes
             substituters = https://cache.nixos.org https://juliusblank-nix-cache.s3.eu-central-1.amazonaws.com
             trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= juliusblank-nix-cache:4dcYEtIVp1o7kLv6cGGYoMTMhg83XmSjfNA9l+In+SI=
-
-      # Flake check is host-agnostic; run once (serenity leg) to save minutes.
-      - name: Nix flake check
-        if: matrix.host == 'serenity'
-        run: nix flake check --no-build
 
       - name: Build ${{ matrix.host }}
         run: nix build .#darwinConfigurations.${{ matrix.host }}.system
@@ -179,7 +225,7 @@ jobs:
   # `check-flake` is a matrix; its result aggregates ("failure" if any leg fails).
   ci-passed:
     name: CI passed
-    needs: [changes, check-flake, validate-release]
+    needs: [changes, eval-hosts, check-flake, validate-release]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -187,6 +233,7 @@ jobs:
         run: |
           results=(
             "${{ needs.changes.result }}"
+            "${{ needs.eval-hosts.result }}"
             "${{ needs.check-flake.result }}"
             "${{ needs.validate-release.result }}"
           )
@@ -194,6 +241,7 @@ jobs:
             if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
               echo "A required job failed or was cancelled"
               echo "  changes:          ${{ needs.changes.result }}"
+              echo "  eval-hosts:       ${{ needs.eval-hosts.result }}"
               echo "  check-flake:      ${{ needs.check-flake.result }}"
               echo "  validate-release: ${{ needs.validate-release.result }}"
               exit 1

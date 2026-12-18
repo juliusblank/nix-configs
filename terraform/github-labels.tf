@@ -4,6 +4,8 @@
 #     of the repo does this PR change" at a glance.
 #   - type (`type:*`): applied by the same labeler from the branch prefix
 #     (`feat/`, `fix/`, …), i.e. the conventional-commit type of the PR.
+#   - on demand (`ci:build`): set by hand; starts the macOS host build on a PR
+#     (`.github/workflows/ci-build-label.yml`, roadmap #88).
 #   - status (`status:*`): set by hand. They are not in `.github/labeler.yml`, so
 #     the labeler's `sync-labels` never removes them.
 #   - issue labels (`upstream-watch`): on issues only, never on PRs. Read by
@@ -69,6 +71,11 @@ locals {
     "type:ci" = {
       color       = "f9d0c4"
       description = "CI change (ci/ branch)"
+    }
+
+    "ci:build" = {
+      color       = "0052cc"
+      description = "Build both hosts on macOS in CI for this PR (set by hand)"
     }
 
     "status:evaluation" = {

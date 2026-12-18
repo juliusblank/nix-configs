@@ -42,7 +42,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 | # | Status | Item | Notes |
 |---|---|---|---|
 | 89 | 📋 Planned | zse: a ticket session started in the wrong repo moves to the ticket's repo (concinnity) | #85 covers only a start outside a git repo. A ticket session started inside a repo stays there, even when the ticket's work is in another repo, and Claude cannot change it from inside the session. New: zse always reads the ticket's repo (linked PRs; else a guess by the same Claude call, chosen from the local checkouts) and compares it with the current repo. A linked repo wins at once; a guess is offered first in a short list. `-C DIR` still wins over all. Spec in *zse: ticket session in the ticket's repo (roadmap #89)*. |
-| 88 | 📋 Planned | CI: macOS host builds only on `main`, input updates and on demand | GitHub has too few macOS arm64 runners: since November, jobs wait 5–10 min for a runner, and GitHub cancels a job that gets no runner in 15 min ("not acquired … even after multiple attempts"; [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291), no ETA). This hits `macos-15` and `macos-26` alike; 51 of our build jobs in Dec 8–18 were cancelled this way. A PR build mostly repeats the local `just build <host>` that every deploy needs. New: PRs build on macOS only when `flake.lock` or `flake.nix` changed, or with the label `ci:build`; all other PRs get a Linux job that evaluates both hosts. `main` always builds and fills the S3 cache. Spec in *CI: macOS builds on demand (roadmap #88)*. |
+| 88 | 🚧 In progress | CI: macOS host builds only on `main`, input updates and on demand | GitHub has too few macOS arm64 runners: since November, jobs wait 5–10 min for a runner, and GitHub cancels a job that gets no runner in 15 min ("not acquired … even after multiple attempts"; [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291), no ETA). This hits `macos-15` and `macos-26` alike; 51 of our build jobs in Dec 8–18 were cancelled this way. A PR build mostly repeats the local `just build <host>` that every deploy needs. New: PRs build on macOS only when `flake.lock` or `flake.nix` changed, or with the label `ci:build`; every run with Nix changes gets a Linux job that evaluates both hosts. `main` always builds and fills the S3 cache. Built; next: `tofu apply` for the label, then the *Done when* checks. Spec in *CI: macOS builds on demand (roadmap #88)*. |
 | 87 | 🚧 In progress | AWS: one MFA session cache item, and aws-mcp fails visibly (concinnity) | Built; next: deploy. `aws-mcp` timed out (`CONNECT_TIMEOUT`, 30 s) in every session with an AWS profile. Cause: `op-credential-process` read its 1Password cache with `op item get TITLE`; with two items of that title the lookup failed, read as "no cache", and created one more copy (44 in the vault). So every lookup called GetSessionToken. The proxy gets new credentials for each request, two at once at start, with the same TOTP code; AWS refused the second (AccessDenied), and the proxy hung. Fix: the script lists the cache items, uses the newest by ID, archives older copies, refreshes under a lock (one GetSessionToken for parallel callers), and stops with an error when `op` fails, never creates then. `aws-mcp` gets the credentials once before the proxy starts and exits with the error when that fails. The 43 copies are archived (done). Tests: `hosts/concinnity/op-credential-process_test.sh` (stubs only). |
 | 86 | 🚧 In progress | zse: PR conflict check in the background agent (concinnity) | Built; next: deploy. A Claude cron job checked my open PRs for merge conflicts, but it ran only while its session was open, and it was deleted. The zse agent now does it: every 30 min one GitHub search for my open PRs, and one sticky alert (`zse-notify`) for each PR that starts to conflict; a click opens the PR's zse session. See *zse: PR conflict check (roadmap #86)*. |
 | 85 | 🚧 In progress | zse: a ticket session starts in the ticket's repo (concinnity) | Built; next: deploy. A ticket session started outside a git repo (for example from `~`) started in that folder, and `claude --worktree` failed. Now zse finds the repo from the PRs linked to the Linear issue (the same Claude call as the hint) and starts in `~/github/<owner>/<repo>`; else it offers a list of the repos under `~/github` (fzf); without a terminal it stops with an error. New option `-C DIR` sets the start folder of a new session. A ticket session never starts outside a git repo. |
@@ -1022,28 +1022,37 @@ help; `timeout-minutes` counts only after a runner starts the job.
 |---|---|
 | Push to `main` | Always; it also pushes the closure to the S3 cache. |
 | PR that changes `flake.lock` or `flake.nix` (input updates, Dependabot) | Always. |
-| PR with the label `ci:build` | Always; adding the label starts CI (`labeled` event). |
-| Any other PR that changes Nix files | No. A Linux job evaluates both hosts instead. |
+| PR with the label `ci:build` | Always; adding the label reruns the PR's CI. |
+| Any other PR that changes Nix files | No; only the Linux evaluation (below). |
 | PR without Nix changes | No change: no build, no evaluation. |
 
-**Linux evaluation job** (`eval-hosts`, `ubuntu-latest`): `nix flake check --no-build`
-(moved from the serenity leg) and the `drvPath` of
+**Linux evaluation job** (`eval-hosts`, `ubuntu-latest`), on every run with Nix
+changes: `nix flake check --no-build --all-systems` (moved from the serenity leg) and the
+`drvPath` of
 `darwinConfigurations.<host>.config.system.build.toplevel` for both hosts. It catches
 evaluation errors (syntax, a wrong option, a missing attribute) in about a minute. It
 does not catch build errors (a failing derivation, a package not in the cache that fails
-to build, a wrong hash). Before the implementation: check that both hosts evaluate on
-Linux (no import-from-derivation of a darwin-only derivation); if one does not, that
-host is evaluated on macOS only.
+to build, a wrong hash). Both hosts evaluate with `allow-import-from-derivation = false`
+(checked), so nothing darwin-only must build during evaluation.
+
+**The label.** CI does not trigger on `labeled`: every label that the PR labeler adds
+would start a run, cancel the real one (`concurrency`), and a run with all jobs skipped
+would still report the required `CI passed` for the same commit. Instead
+`.github/workflows/ci-build-label.yml` runs on `labeled`; for `ci:build` it waits for the
+PR head's latest CI run and reruns it (`actions: write`). The `changes` job reads the
+labels live from the API (`pull-requests: read`), not from the event, so the rerun sees
+the new label. A fork PR's token is read-only, so there the label has no effect until
+the next push.
 
 **Decisions:**
-- The automatic case uses the paths filter of the `changes` job, not the `deps` label:
-  the labeler can run after CI started.
+- The automatic case uses the paths filter of the `changes` job (`inputs`), not the
+  `deps` label: the labeler can run after CI started.
 - One label, `ci:build`, for both hosts: most changes are in the shared `home/`, and the
   slow part is getting a runner, not the build. The label is declared in
   `terraform/github-labels.tf` (`tofu apply` by the user) and is not in
   `.github/labeler.yml`, so `sync-labels` never removes it.
-- `ci-passed` stays the only required check; it passes when the macOS build is skipped
-  and the Linux evaluation passed.
+- `ci-passed` stays the only required check; it now also needs `eval-hosts`, and it
+  passes when the macOS build is skipped.
 - A PR without a macOS build pushes nothing to the S3 cache, so the first `main` build
   after the merge builds more. Accepted.
 - The local `just check` and `just build <host>` before every deploy stay required
