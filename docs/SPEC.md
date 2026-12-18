@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 88 | 📋 Planned | CI: macOS host builds only on `main`, input updates and on demand | GitHub has too few macOS arm64 runners: since November, jobs wait 5–10 min for a runner, and GitHub cancels a job that gets no runner in 15 min ("not acquired … even after multiple attempts"; [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291), no ETA). This hits `macos-15` and `macos-26` alike; 51 of our build jobs in Dec 8–18 were cancelled this way. A PR build mostly repeats the local `just build <host>` that every deploy needs. New: PRs build on macOS only when `flake.lock` or `flake.nix` changed, or with the label `ci:build`; all other PRs get a Linux job that evaluates both hosts. `main` always builds and fills the S3 cache. Spec in *CI: macOS builds on demand (roadmap #88)*. |
 | 87 | 🚧 In progress | AWS: one MFA session cache item, and aws-mcp fails visibly (concinnity) | Built; next: deploy. `aws-mcp` timed out (`CONNECT_TIMEOUT`, 30 s) in every session with an AWS profile. Cause: `op-credential-process` read its 1Password cache with `op item get TITLE`; with two items of that title the lookup failed, read as "no cache", and created one more copy (44 in the vault). So every lookup called GetSessionToken. The proxy gets new credentials for each request, two at once at start, with the same TOTP code; AWS refused the second (AccessDenied), and the proxy hung. Fix: the script lists the cache items, uses the newest by ID, archives older copies, refreshes under a lock (one GetSessionToken for parallel callers), and stops with an error when `op` fails, never creates then. `aws-mcp` gets the credentials once before the proxy starts and exits with the error when that fails. The 43 copies are archived (done). Tests: `hosts/concinnity/op-credential-process_test.sh` (stubs only). |
 | 86 | 🚧 In progress | zse: PR conflict check in the background agent (concinnity) | Built; next: deploy. A Claude cron job checked my open PRs for merge conflicts, but it ran only while its session was open, and it was deleted. The zse agent now does it: every 30 min one GitHub search for my open PRs, and one sticky alert (`zse-notify`) for each PR that starts to conflict; a click opens the PR's zse session. See *zse: PR conflict check (roadmap #86)*. |
 | 85 | 🚧 In progress | zse: a ticket session starts in the ticket's repo (concinnity) | Built; next: deploy. A ticket session started outside a git repo (for example from `~`) started in that folder, and `claude --worktree` failed. Now zse finds the repo from the PRs linked to the Linear issue (the same Claude call as the hint) and starts in `~/github/<owner>/<repo>`; else it offers a list of the repos under `~/github` (fzf); without a terminal it stops with an error. New option `-C DIR` sets the start folder of a new session. A ticket session never starts outside a git repo. |
@@ -957,10 +958,61 @@ title, and the status lines.
 
 - **OpenTofu** manages: GitHub repo settings, ruleset `main` (PR + CI required; Copilot code review on demand only, via Reviewers → Copilot), PR scope labels, OIDC federation, S3 cache bucket, S3 backup bucket (restic, `terraform/s3-backup.tf`), S3 state bucket, DynamoDB lock table, CI OIDC role + policies, `nix-configs-infra` IAM user + managed policies (including `nix-configs-infra-backup-access` for the backup bucket) (switched from Terraform due to BSL 1.1 license)
 - **S3 backend** for OpenTofu state (versioned, locked via DynamoDB) — bucket and table are themselves managed by tofu; bootstrap with `just setup-terraform-backend` then `just tf-import-backend`
-- **GitHub Actions** for CI: path-aware jobs (`dorny/paths-filter`) — `check-flake` (macos-26, `nix flake check` + parallel matrix build of serenity and concinnity) only runs when nix files change; `validate-release` runs on release branches; `ci-passed` fan-in is the single required status check; each `check-flake` leg pushes its closure to S3 on same-repo PRs and on merge to main (see [docs/ci.md](ci.md))
+- **GitHub Actions** for CI: path-aware jobs (`dorny/paths-filter`) — `check-flake` (macos-26; from roadmap #88 on PRs only for input updates or the `ci:build` label, `nix flake check` + parallel matrix build of serenity and concinnity) only runs when nix files change; `validate-release` runs on release branches; `ci-passed` fan-in is the single required status check; each `check-flake` leg pushes its closure to S3 on same-repo PRs and on merge to main (see [docs/ci.md](ci.md))
 - **PR labels** are declared in `terraform/github-labels.tf` and applied by `.github/workflows/pr-labeler.yml` from the rules in `.github/labeler.yml`: **scope** by file path (`infra` = `terraform/**`, `ci` = `.github/**`, `host:serenity`, `host:concinnity`, `home`, `flake`, `deps` (also Dependabot branches), `docs`, `devshell`), **type** by branch prefix (`type:feat` / `fix` / `docs` / `chore` / `ci`), and **status** by hand (`status:evaluation`, `status:blocked`; not in the labeler config, so `sync-labels` keeps them). GitHub's default labels are not managed.
 - **S3 binary cache** for nix store paths (signed, used by serenity + CI; concinnity sets no substituters) — active; serenity configured with **`nix.settings`** substituters and trusted public key; CI pushes closures on every PR CI run (same-repo) and on every merge to main, so paths introduced by a PR are warm before the merge build
 
+
+### CI: macOS builds on demand (roadmap #88)
+
+**Problem.** GitHub-hosted macOS arm64 runners are short (a notice on every macOS job:
+"Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer
+queue times"). About a quarter of our build jobs wait 5–10 min for a runner, and GitHub
+cancels a job that gets no runner in about 15 min, with zero steps run. A rerun often
+fails again. `macos-15` and `macos-26` share the shortage, so a change of image does not
+help; `timeout-minutes` counts only after a runner starts the job.
+
+**When the macOS build (`check-flake`) runs:**
+
+| Case | macOS build |
+|---|---|
+| Push to `main` | Always; it also pushes the closure to the S3 cache. |
+| PR that changes `flake.lock` or `flake.nix` (input updates, Dependabot) | Always. |
+| PR with the label `ci:build` | Always; adding the label starts CI (`labeled` event). |
+| Any other PR that changes Nix files | No. A Linux job evaluates both hosts instead. |
+| PR without Nix changes | No change: no build, no evaluation. |
+
+**Linux evaluation job** (`eval-hosts`, `ubuntu-latest`): `nix flake check --no-build`
+(moved from the serenity leg) and the `drvPath` of
+`darwinConfigurations.<host>.config.system.build.toplevel` for both hosts. It catches
+evaluation errors (syntax, a wrong option, a missing attribute) in about a minute. It
+does not catch build errors (a failing derivation, a package not in the cache that fails
+to build, a wrong hash). Before the implementation: check that both hosts evaluate on
+Linux (no import-from-derivation of a darwin-only derivation); if one does not, that
+host is evaluated on macOS only.
+
+**Decisions:**
+- The automatic case uses the paths filter of the `changes` job, not the `deps` label:
+  the labeler can run after CI started.
+- One label, `ci:build`, for both hosts: most changes are in the shared `home/`, and the
+  slow part is getting a runner, not the build. The label is declared in
+  `terraform/github-labels.tf` (`tofu apply` by the user) and is not in
+  `.github/labeler.yml`, so `sync-labels` never removes it.
+- `ci-passed` stays the only required check; it passes when the macOS build is skipped
+  and the Linux evaluation passed.
+- A PR without a macOS build pushes nothing to the S3 cache, so the first `main` build
+  after the merge builds more. Accepted.
+- The local `just check` and `just build <host>` before every deploy stay required
+  (`CLAUDE.md`). A build error that the evaluation misses shows on `main` at the latest.
+
+**Not in this row:** automatic rerun of jobs cancelled with zero steps (a `workflow_run`
+workflow with a retry cap; it needs `actions: write`): a follow-up if `main` builds still
+need manual reruns often.
+
+**Done when:** a PR that changes only `home/` passes CI without a macOS job; a PR that
+changes `flake.lock`, and a PR with `ci:build`, run both macOS builds; adding the label
+to an open PR starts them; a push to `main` builds and pushes the cache; `docs/ci.md`
+shows the new job graph.
 
 ### CI roles (roadmap #76)
 
