@@ -51,7 +51,8 @@ REQ_DIR=${ZSE_REQ_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/requests}
 work=${ZSE_WORK_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/work.zsh}
 WORK_VARS=(ZSE_REQ_SH_CHANNEL ZSE_SH_SLACK_QUERIES ZSE_SH_TEAM_SLACK_IDS ZSE_SH_DONE_EMOJI
   ZSE_SH_INC_TEAMS ZSE_SH_ALERT_PRIORITY ZSE_SH_URGENT_RE ZSE_SH_INHOURS_MIN
-  ZSE_SH_LINEAR_TEAM ZSE_SH_LINEAR_VIEW ZSE_SH_TRIAGE_LABELS ZSE_SH_POLL ZSE_SH_POLL_INC)
+  ZSE_SH_LINEAR_TEAM ZSE_SH_LINEAR_VIEW ZSE_SH_TRIAGE_LABELS ZSE_SH_POLL ZSE_SH_POLL_INC
+  ZSE_SH_REQ_PAGES ZSE_SH_CLAUDE_TIMEOUT)
 if [[ -r $work ]]; then
   # The maps that the work file fills are declared first: an assignment
   # to an undeclared map stops the file. Arrays come out one item per line.
@@ -66,8 +67,13 @@ if [[ -r $work ]]; then
 fi
 
 # Slack: the support channel (as in the requests view) and the searches for
-# the user-group mentions, one per line (Slack search syntax).
+# the user-group mentions, one per line: `<!subteam^<group ID>>`, or Slack
+# search filters.
 SH_CHANNEL=${ZSE_REQ_SH_CHANNEL:-} SLACK_QUERIES=${ZSE_SH_SLACK_QUERIES:-}
+# Result pages per Slack search (20 messages each; the week of a busy
+# channel needs more than 3) and the time limit of one claude -p call (a
+# full week with threads took 4.5 min on 2026-12-18).
+REQ_PAGES=${ZSE_SH_REQ_PAGES:-10} CLAUDE_TIMEOUT=${ZSE_SH_CLAUDE_TIMEOUT:-600}
 # Slack user IDs of the team (a thread reply from one of them closes a
 # request; empty: a reply from anyone but the poster) and the reactions
 # that close a request.
@@ -150,7 +156,7 @@ claude_call() {
     cd "$HOME" || exit 1
     unset DELIVERY_SESSION ZSE_USE_CASE CLAUDECODE CLAUDE_CODE_ENTRYPOINT \
       CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION
-    MAX_MCP_OUTPUT_TOKENS=60000 "$TIMEOUT" 180 claude -p --model haiku --allowedTools "$1" --output-format text "$2" </dev/null 2>/dev/null
+    MAX_MCP_OUTPUT_TOKENS=60000 "$TIMEOUT" "$CLAUDE_TIMEOUT" claude -p --model haiku --allowedTools "$1" --output-format text "$2" </dev/null 2>/dev/null
   )
 }
 
@@ -189,10 +195,18 @@ req_queries() {
 req_prompt() {
   local q qs="" after
   after=$(TZ=UTC printf '%(%Y-%m-%d)T' $(($(week0 "$1") - 86400)))
-  while IFS= read -r q; do qs+="   - $q after:$after"$'\n'; done < <(req_queries)
+  # A user group (`<!subteam^ID>`) is a keyword: the search tool has no
+  # filter for it (an `@group` filter is ignored and finds every message).
+  while IFS= read -r q; do
+    if [[ $q == '<!subteam^'* ]]; then
+      qs+="   - filters \`after:$after\`, keywords \`[\"$q\"]\`"$'\n'
+    else
+      qs+="   - filters \`$q after:$after\`, no keywords"$'\n'
+    fi
+  done < <(req_queries)
   cat <<EOF
 $READONLY
-1. Run each of these searches with the Slack search tool (sort "timestamp", include_bots true, include_context false). When a result gives a cursor, run the same search with it, at most 3 pages per search:
+1. Run each of these searches with the Slack search tool, with the filters and keywords exactly as given (sort "timestamp", include_bots true, include_context false, empty natural_language_query). When a result gives a cursor, run the same search with it, until the result says "End of results", at most $REQ_PAGES pages per search:
 ${qs}2. For each message found that has thread replies, read its thread once with the thread tool.
 Then reply with one line of compact JSON and nothing else:
 {"items":[<each message found, once, as {"ts":"<message ts>","channel":"<channel name>","from":"<author name>","from_id":"<author user id>","bot":<true for a bot message>,"text":"<the message text, at most 300 characters>","permalink":"<permalink>","reactions":[<reaction names>],"reply_user_ids":[<user ids of the thread replies>]}>]}
@@ -250,7 +264,8 @@ src_due() {
 fetch() {
   local src=$1 tools prompt key out json lock="$D/$1.lock" t
   mkdir -p "$D"
-  [[ -d $lock && -n $(find "$lock" -maxdepth 0 -mmin +5 2>/dev/null) ]] && rm -rf "$lock"
+  # A lock older than the call limit is left over from a run that died.
+  [[ -d $lock && -n $(find "$lock" -maxdepth 0 -mmin +$((CLAUDE_TIMEOUT / 60 + 1)) 2>/dev/null) ]] && rm -rf "$lock"
   mkdir "$lock" 2>/dev/null || return 0
   t=$(now)
   now >"$D/$src.at"

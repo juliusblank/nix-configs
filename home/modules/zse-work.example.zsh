@@ -108,9 +108,15 @@ ZSE_SHIFT_HANDOVER_CHANNEL='#example-team'
 
 # The support pane (zse-sh). All optional: without them it shows your
 # pages and all open incidents. Slack searches for the requests to the
-# support-hero and release-manager user groups (Slack search syntax), one
-# per item; the support channel (ZSE_REQ_SH_CHANNEL above) is searched too.
-ZSE_SH_SLACK_QUERIES=('@example-support' '@example-release')
+# support-hero and release-manager user groups, one per item: a user group
+# as `<!subteam^<group ID>>` (the ID is in a message that mentions the
+# group; an `@group` filter finds every message), or Slack search filters.
+# The support channel (ZSE_REQ_SH_CHANNEL above) is searched too.
+ZSE_SH_SLACK_QUERIES=('<!subteam^S0EXAMPLE1>' '<!subteam^S0EXAMPLE2>')
+# Result pages per search (20 messages each; default 10) and the time limit
+# of one claude -p call in seconds (default 600).
+#ZSE_SH_REQ_PAGES=10
+#ZSE_SH_CLAUDE_TIMEOUT=600
 # A thread reply from one of these Slack user IDs closes a request (empty:
 # a reply from anyone but the poster), and so do these reactions.
 ZSE_SH_TEAM_SLACK_IDS=(U0EXAMPLE1 U0EXAMPLE2)
