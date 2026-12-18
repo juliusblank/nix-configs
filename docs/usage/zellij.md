@@ -17,7 +17,18 @@ Session names follow `<type>-<repo>-<id>-<hint>` (ASCII, at most 40 chars):
 | explore | `exp-<slug>` | `.claude/worktrees/<slug>` (repo store only) | `explore/<slug>` (repo store only) |
 | shift | `shift-<ISO year>w<ISO week>` | — (`$ZSE_SHIFT_REPO`) | — |
 | oncall | `oncall-<ISO year>w<ISO week>` | — (`$HOME`) | — |
-| code, daily | `<dir name>` | — | — |
+| code | `<dir name>` | `.claude/worktrees/<name>` in a main checkout (#90) | none at the start (detached); Claude makes it |
+| daily | `<dir name>` | — | — |
+
+**Code sessions in a worktree (#90).** A new `code` session started in a repo's
+main checkout (also the picker's weekly rows) does not work there: zse fetches
+origin and creates `.claude/worktrees/<name>`, detached at `origin/<default>`,
+and starts Claude in it. Claude makes the topic branch there (`git switch -c`).
+So no session changes the branch or the files of the main checkout under other
+sessions. A failed fetch stops the start. Started in a linked worktree or
+outside git, or with `-r` (resume), the session starts where it is.
+`zse kill` removes the worktree unless it has uncommitted changes or commits on
+no remote branch. `ZSE_CODE_WORKTREE=off` turns this off.
 
 `<repo>` is a short name: a map in `home/modules/zellij.nix` (`zseRepoShort`,
 only `nix-configs` → `nix`) plus the work repos in the work file

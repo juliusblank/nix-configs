@@ -719,6 +719,60 @@ _z_branch_worktree() {
   _z_ok "✓ $branch created from $base ($(git -C "$dir" rev-parse --short HEAD))"
 }
 
+# _z_main_root DIR — the main checkout of DIR's repo (also when DIR is in a
+# linked worktree); fails outside a git repo.
+_z_main_root() {
+  emulate -L zsh
+  local common
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  [[ $common == */.git ]] || return 1
+  print -r -- "${common%/.git}"
+}
+
+# _z_code_worktree_r DIR NAME — REPLY: the start folder of a new code session
+# (roadmap #90). DIR in a repo's main checkout: a worktree
+# `.claude/worktrees/NAME`, detached at the fetched origin default branch
+# (reused when it exists); Claude makes the topic branch in it. DIR already
+# in a linked worktree, or outside a git repo: DIR itself. Fails, with no
+# worktree, when the fetch or the default branch fails.
+_z_code_worktree_r() {
+  emulate -L zsh
+  local dir="$1" wt="$2" root top base wdir
+  REPLY=$dir
+  root=$(_z_main_root "$dir") || return 0
+  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)
+  [[ $top == $root ]] || return 0
+  wdir="$root/.claude/worktrees/$wt"
+  if [[ -e $wdir/.git ]]; then
+    REPLY=$wdir
+    return 0
+  fi
+  _z_info "fetching origin in $root …"
+  if ! git -C "$root" fetch --quiet origin; then
+    _z_err "✗ git fetch origin failed in $root — not creating $wdir from a stale base. Start it with -C DIR in a worktree, or retry."
+    return 1
+  fi
+  if ! base=$(_z_default_branch "$root"); then
+    _z_err "✗ cannot resolve origin's default branch in $root (origin/HEAD unset, gh failed)."
+    return 1
+  fi
+  mkdir -p "${wdir:h}"
+  git -C "$root" worktree add --quiet --detach "$wdir" "$base" >/dev/null || return 1
+  _z_ok "✓ worktree ${wdir/#$HOME/~} at $base (detached; Claude makes the topic branch)"
+  REPLY=$wdir
+}
+
+# _z_code_reg NAME REPO — register a picker-started code session (weekly
+# rows) in its own worktree of REPO (roadmap #90).
+_z_code_reg() {
+  emulate -L zsh
+  REPLY=$2
+  [[ ${ZSE_CODE_WORKTREE:-on} == on ]] && { _z_code_worktree_r "$2" "$1" || return 1; }
+  _z_reg_write "$1" code "$REPLY" ""
+  [[ $REPLY != $2 ]] && _z_reg_set "$1" wt "$1"
+  return 0
+}
+
 # _z_ticket_worktree ROOT ID — the ticket's worktree `.claude/worktrees/ID`:
 # the tktl-eng-delivery plugin's `scripts/worktree.sh` when the plugin is
 # installed (one implementation with the project session's ticket sessions),
@@ -3598,7 +3652,7 @@ _z_manual_open() {
   print -r -- $EPOCHSECONDS >"$ZSE_MANUAL_SEEN"
   name="code-nix-picker-rules-$day"
   if ! _z_reg_get "$name" use_case >/dev/null 2>&1; then
-    _z_reg_write "$name" code "$ZSE_MANUAL_REPO" ""
+    _z_code_reg "$name" "$ZSE_MANUAL_REPO" || return 1
     _z_reg_set "$name" names 2
     _z_reg_set "$name" hint "picker-rules-$day"
     _z_reg_set "$name" prompt "Read $report: PRs I reviewed by pasting their URL, because the zse requests view did not list them. For each one, check why the request rules in home/modules/zse.zsh (ZSE_REQ_QUERY, ZSE_REQ_BOT_OWNERS, ZSE_REQ_DAYS, the Slack queries) left it out, using gh for the current PR data. Then propose rule changes (or say none are needed, for example for a one-off), with the trade-off of each (more noise in the list). Outline the plan and wait for my go-ahead before you edit files."
@@ -3676,7 +3730,7 @@ _z_improver_open() {
   [[ $REPLY == first ]] && prompt+=" --all"
   name="code-review-improver-$day"
   if ! _z_reg_get "$name" use_case >/dev/null 2>&1; then
-    _z_reg_write "$name" code "$ZSE_IMPROVER_REPO" ""
+    _z_code_reg "$name" "$ZSE_IMPROVER_REPO" || return 1
     _z_reg_set "$name" names 2
     _z_reg_set "$name" hint "review-improver-$day"
     _z_reg_set "$name" prompt "$prompt"
@@ -3753,7 +3807,7 @@ _z_friction_open() {
   local day=$(strftime '%Y%m%d' $EPOCHSECONDS) name
   name="code-friction-$day"
   if ! _z_reg_get "$name" use_case >/dev/null 2>&1; then
-    _z_reg_write "$name" code "$ZSE_FRICTION_REPO" ""
+    _z_code_reg "$name" "$ZSE_FRICTION_REPO" || return 1
     _z_reg_set "$name" names 2
     _z_reg_set "$name" hint "friction-$day"
     _z_reg_set "$name" prompt /friction
@@ -4330,6 +4384,15 @@ _zse_start() {
     esac
   fi
 
+  # Code: a new session starts in its own detached worktree (roadmap #90),
+  # so it never changes the main checkout under other sessions. Not when it
+  # resumes a conversation (Claude finds it by the start folder).
+  if [[ $use_case == code && -z $reg_uc && -z $resume && ${ZSE_CODE_WORKTREE:-on} == on ]]; then
+    _z_code_worktree_r "$dir" "$wt" || return 1
+    [[ $REPLY != $dir ]] && meta[wt]=$wt
+    dir=$REPLY
+  fi
+
   if [[ -n $resume ]]; then
     local cwd=$dir
     [[ $use_case == (ticket|explore) && -n $root ]] && cwd="$root/.claude/worktrees/$wt"
@@ -4639,7 +4702,8 @@ _zse_kill() {
   reg_dir=$(_z_reg_get "$name" dir 2>/dev/null)
   uc=$(_z_reg_get "$name" use_case 2>/dev/null)
   [[ $uc == review* ]] && review=--review
-  root=$(git -C "${reg_dir:-$PWD}" rev-parse --show-toplevel 2>/dev/null)
+  # The main checkout, also when the session starts in its worktree (#90).
+  root=$(_z_main_root "${reg_dir:-$PWD}")
   [[ -n $root ]] && worktree="$root/.claude/worktrees/$(_z_worktree_name "$name")"
 
   # `review-<repo>-pr<n>` and `review-doc-<repo>-pr<n>` share the `pr-<n>`
@@ -4649,7 +4713,7 @@ _zse_kill() {
     for other in $(_z_reg_names); do
       [[ $other == $name ]] && continue
       other_dir=$(_z_reg_get "$other" dir 2>/dev/null)
-      other_root=$(git -C "${other_dir:-/nonexistent}" rev-parse --show-toplevel 2>/dev/null)
+      other_root=$(_z_main_root "${other_dir:-/nonexistent}")
       if [[ -n $other_root \
         && "$other_root/.claude/worktrees/$(_z_worktree_name "$other")" == $worktree ]]; then
         _z_warn -1 "keeping worktree $worktree — session '$other' also uses it."

@@ -29,6 +29,8 @@ ZSE_ONCALL_SCHEDULE=SCHEDULE3
 WORK
 ZSE_TEST_SRC="${0:A:h}/zse.zsh"
 source "$ZSE_TEST_SRC"
+# No `git fetch` of a real remote: only the #90 block turns code worktrees on.
+ZSE_CODE_WORKTREE=off
 zmodload zsh/datetime
 
 typeset -i fails=0
@@ -1809,6 +1811,50 @@ PS
   fi
   unfunction _t_nokey
   rm -rf $ZSE_REQ_DIR $d
+}
+
+# Code sessions in a worktree (#90): a new code session in a main checkout
+# starts in `.claude/worktrees/<name>`, detached at the fetched origin
+# default branch; the main checkout keeps its branch; a linked worktree or a
+# folder outside git starts as-is; a failed fetch stops with no worktree;
+# a picker row registers the worktree; kill removes a clean one and keeps one
+# with a local commit.
+() {
+  local t=${$(mktemp -d):A} launched="" ZSE_CODE_WORKTREE=on
+  git -c init.defaultBranch=main init -q --bare "$t/remote.git"
+  git -c init.defaultBranch=main init -q "$t/repo"
+  git -C "$t/repo" config user.email t@t; git -C "$t/repo" config user.name t
+  git -C "$t/repo" config commit.gpgsign false
+  git -C "$t/repo" commit -q --allow-empty -m base
+  git -C "$t/repo" remote add origin "$t/remote.git"
+  git -C "$t/repo" push -q origin main 2>/dev/null
+  git -C "$t/repo" remote set-head origin main
+  git -C "$t/repo" switch -q -c feature
+  mkdir -p "$t/plain"
+  _z_launch() { launched="$3"; }
+  _t_code() { # _t_code DIR NAME — launch dir|wt key|main checkout branch
+    (cd -q "$1" && ZSE_AWS_CONFIG=$t/none ZSE_AWS_RULES=$t/none _zse_start -l code "$2" >/dev/null 2>&1 </dev/null
+     print -r -- "$launched|$(_z_reg_get "$2" wt 2>/dev/null)|$(git -C "$t/repo" branch --show-current)")
+  }
+  local w="$t/repo/.claude/worktrees/code-a"
+  check "code wt start"      "$(_t_code "$t/repo" code-a)" "$w|code-a|feature"
+  check "code wt detached"   "$(git -C "$w" rev-parse --abbrev-ref HEAD)|$(git -C "$w" rev-parse HEAD)" \
+    "HEAD|$(git -C "$t/repo" rev-parse origin/main)"
+  check "code in worktree"   "$(_t_code "$w" code-b)" "$w||feature"
+  check "code outside git"   "$(_t_code "$t/plain" code-c)" "$t/plain||feature"
+  git -C "$t/repo" remote set-url origin "$t/missing.git"
+  check "code fetch fails"   "$(_t_code "$t/repo" code-d)|$([[ -e $t/repo/.claude/worktrees/code-d ]] && print wt)" "||feature|"
+  git -C "$t/repo" remote set-url origin "$t/remote.git"
+  _z_code_reg code-e "$t/repo" >/dev/null 2>&1
+  check "code picker row"    "$(_z_reg_get code-e dir)|$(_z_reg_get code-e wt)" "$t/repo/.claude/worktrees/code-e|code-e"
+  _zse_kill --yes-safe code-e >/dev/null 2>&1
+  check "code kill clean"    "$([[ -e $t/repo/.claude/worktrees/code-e ]] && print kept || print removed)" removed
+  (cd -q "$w" && git switch -q -c fix/x && git commit -q --allow-empty -m one)
+  _zse_kill --yes-safe code-a >/dev/null 2>&1
+  check "code kill commit"   "$([[ -e $w ]] && print kept || print removed)" kept
+  rm -rf "$ZSE_STATE_DIR"/code-{a,b,c,d,e} "$t"
+  unfunction _z_launch _t_code
+  source "$ZSE_TEST_SRC"
 }
 
 rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
