@@ -1,6 +1,49 @@
 # Changelog
 
 Generated from conventional commit messages via [git-cliff](https://github.com/orhun/git-cliff).
+## v2026.12.2 — 2026-12-18
+
+### Bug Fixes
+- **concinnity:** update only used marketplaces, in parallel (#336)
+- **home:** zse picker shows oncall sessions in the shifts group (#338)
+- **home:** zse-agent sets a UTF-8 locale (#345)
+- **home:** zse sessions view shows no dry-run badge for the idle rule (#79) (#346)
+- **home:** zse picker keys work again after a reload (#348)
+- **home:** zse ticket sessions start in the ticket's repo (#85) (#355)
+
+### CI/CD
+- bump cachix/install-nix-action (#245)
+
+### Chores
+- **changelog:** update CHANGELOG.md for v2026.12.1 (#328)
+- stop tracking the Claude Code scheduler lock (#343)
+
+### Documentation
+- **spec:** incident tab in the zse shift layout (#55) (#324)
+- **spec:** plan zse usage stats (#78) and automatic hibernation (#79) (#327)
+- **spec:** plan the zse on-call layout with a radar tab (#80) (#334)
+- **spec:** roadmap row 77, rex instead of Zellij (idea) (#323)
+- **spec:** roadmap row 82, /explore as a user skill (#350)
+- **spec:** roadmap row 83, friction collector and weekly triage (#352)
+
+### Features
+- **home:** zse shift layout with roles, release pane and cover requests (#55) (#269)
+- **darwin:** AltTab window switcher on both hosts (#329)
+- **home:** AWS account groups, role underline and careful mark in the status line (#75) (#330)
+- **home:** zse shift incident tab (#55, step 2) (#331)
+- **darwin:** AltTab on Cmd-Tab, Alt-Tab stays with AeroSpace (#335)
+- **home:** zse on-call radar tab (#80, step 1) (#337)
+- **home:** AeroSpace layout for three screens and workspace 7 (#339)
+- **home:** alerter package and zse-notify (#79) (#340)
+- **home:** zse agent tick and resource stats (#78, part 1) (#342)
+- **home:** zse automatic hibernation (#79) (#344)
+- **darwin:** start AltTab at login with a launchd agent (#349)
+- **home:** zse shift handover tab (#55, step 4) (#333)
+- **home:** zse shift support tab (#55, step 3) (#332)
+- **home:** /explore as a user skill with a local store (#82) (#351)
+- **home:** zse-friction collector and weekly /friction triage (#83) (#353)
+- **home:** zse picker preview with labels, aligned fields, readable times (#84) (#354)
+- **home:** zse agent checks my open PRs for merge conflicts (#86) (#356)
 ## v2026.12.1 — 2026-12-15
 
 ### Bug Fixes
