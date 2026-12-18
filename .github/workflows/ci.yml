@@ -221,7 +221,7 @@ jobs:
           echo "==> All release checks passed for ${tag}"
 
   # Fan-in aggregator — always runs, always the required status check.
-  # Passes if every job that ran succeeded; skipped jobs count as passing.
+  # Passes only when every job succeeded or was skipped (any other result fails).
   # `check-flake` is a matrix; its result aggregates ("failure" if any leg fails).
   ci-passed:
     name: CI passed
@@ -229,25 +229,22 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
+      # Allow-list, not a deny-list: only success and skipped pass. A macOS job
+      # that never gets a runner ends as `abandoned` (GitHub cancels it after
+      # ~15 min, roadmap #88); a check for failure/cancelled let that pass.
       - name: Check all jobs passed or were skipped
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          EVAL_HOSTS: ${{ needs.eval-hosts.result }}
+          CHECK_FLAKE: ${{ needs.check-flake.result }}
+          VALIDATE_RELEASE: ${{ needs.validate-release.result }}
         run: |
-          results=(
-            "${{ needs.changes.result }}"
-            "${{ needs.eval-hosts.result }}"
-            "${{ needs.check-flake.result }}"
-            "${{ needs.validate-release.result }}"
-          )
-          for result in "${results[@]}"; do
-            if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
-              echo "A required job failed or was cancelled"
-              echo "  changes:          ${{ needs.changes.result }}"
-              echo "  eval-hosts:       ${{ needs.eval-hosts.result }}"
-              echo "  check-flake:      ${{ needs.check-flake.result }}"
-              echo "  validate-release: ${{ needs.validate-release.result }}"
+          printf '  %-17s %s\n' changes: "$CHANGES" eval-hosts: "$EVAL_HOSTS" \
+            check-flake: "$CHECK_FLAKE" validate-release: "$VALIDATE_RELEASE"
+          for result in "$CHANGES" "$EVAL_HOSTS" "$CHECK_FLAKE" "$VALIDATE_RELEASE"; do
+            if [[ $result != success && $result != skipped ]]; then
+              echo "A required job did not pass (result: $result)"
               exit 1
             fi
           done
-          echo "  changes:          ${{ needs.changes.result }}"
-          echo "  check-flake:      ${{ needs.check-flake.result }}"
-          echo "  validate-release: ${{ needs.validate-release.result }}"
           echo "All checks passed or were skipped"
