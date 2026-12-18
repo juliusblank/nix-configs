@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 90 | 📋 Planned | zse: every session that works on code starts in its own worktree (concinnity) | A `code` session starts in the repo's main checkout. A Claude session there switched the main checkout to a new branch while I and other sessions used it (`git pull` failed with unstaged changes). Only `ticket`, `explore` and `review` sessions get a worktree today. New: a new `code` session (also the ones the picker's weekly rows start) gets a detached worktree `.claude/worktrees/<name>` at the fetched default branch, and Claude makes the topic branch there with `git switch -c`; `zse kill` removes the worktree when it is safe (#49 rules). The global Claude rule "never switch or commit in the main checkout" (in `~/.claude/CLAUDE.md`, added 2026-12-18) stays for sessions zse did not start. Spec in *zse: code sessions in a worktree (roadmap #90)*. |
 | 89 | 📋 Planned | zse: a ticket session started in the wrong repo moves to the ticket's repo (concinnity) | #85 covers only a start outside a git repo. A ticket session started inside a repo stays there, even when the ticket's work is in another repo, and Claude cannot change it from inside the session. New: zse always reads the ticket's repo (linked PRs; else a guess by the same Claude call, chosen from the local checkouts) and compares it with the current repo. A linked repo wins at once; a guess is offered first in a short list. `-C DIR` still wins over all. Spec in *zse: ticket session in the ticket's repo (roadmap #89)*. |
 | 88 | 🚧 In progress | CI: macOS host builds only on `main`, input updates and on demand | GitHub has too few macOS arm64 runners: since November, jobs wait 5–10 min for a runner, and GitHub cancels a job that gets no runner in 15 min ("not acquired … even after multiple attempts"; [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291), no ETA). This hits `macos-15` and `macos-26` alike; 51 of our build jobs in Dec 8–18 were cancelled this way. A PR build mostly repeats the local `just build <host>` that every deploy needs. New: PRs build on macOS only when `flake.lock` or `flake.nix` changed, or with the label `ci:build`; every run with Nix changes gets a Linux job that evaluates both hosts. `main` always builds and fills the S3 cache. Built; next: `tofu apply` for the label, then the *Done when* checks. Spec in *CI: macOS builds on demand (roadmap #88)*. |
 | 87 | 🚧 In progress | AWS: one MFA session cache item, and aws-mcp fails visibly (concinnity) | Built; next: deploy. `aws-mcp` timed out (`CONNECT_TIMEOUT`, 30 s) in every session with an AWS profile. Cause: `op-credential-process` read its 1Password cache with `op item get TITLE`; with two items of that title the lookup failed, read as "no cache", and created one more copy (44 in the vault). So every lookup called GetSessionToken. The proxy gets new credentials for each request, two at once at start, with the same TOTP code; AWS refused the second (AccessDenied), and the proxy hung. Fix: the script lists the cache items, uses the newest by ID, archives older copies, refreshes under a lock (one GetSessionToken for parallel callers), and stops with an error when `op` fails, never creates then. `aws-mcp` gets the credentials once before the proxy starts and exits with the error when that fails. The 43 copies are archived (done). Tests: `hosts/concinnity/op-credential-process_test.sh` (stubs only). |
@@ -783,6 +784,52 @@ A session that waits for input (`input needed`) counts as idle after `ZSE_HIB_ID
 **Tests:** `zse_radar_test.sh` with a stubbed `claude` and `gh`, temp dirs, a fake clock and a temp work file: block order and colours, the "changed just before" mark, one alert per page, the tab name, `L`, the automatic incident choice, muting on and off. `just check`, `just build concinnity`.
 
 **Steps (PRs):** 1. use case, roles lookup, radar with pages, incidents and firing alerts (done; the layout already has the incident tab of #55 with the manual choice; page alerts go through `zse-notify` and `alerter`, see #79); 2. change feed and the "changed just before" mark, health line; 3. automatic incident choice and muting.
+
+### zse: code sessions in a worktree (roadmap #90)
+
+**Problem.** Many Claude sessions work in the same repos at the same time. A `code`
+session starts in the main checkout (`~/github/<owner>/<repo>`), so a branch switch or a
+commit there changes the files under every other session and under my own shell. This
+happened on 2026-12-18: a weekly picker session switched `nix-configs` to a new branch,
+and my `git pull` failed. Today only `ticket`, `explore` and `review` sessions get a
+worktree (`.claude/worktrees/<name>`).
+
+**Which sessions.** Every new session whose use case works on code in a git repo:
+`code`, and the code sessions that the picker's weekly rows register directly (the
+manual-request report, the friction triage, the review improver). Not: `review` (already
+a detached worktree at the PR head), `ticket` and `explore` (already a branch worktree),
+`shift` and `oncall` (no repo), and any session whose start folder is not in a git repo
+(it starts there, as today).
+
+**Worktree.** zse calls a new helper `_z_code_worktree ROOT NAME` before `claude`
+starts: `git fetch origin`, then `git worktree add --detach
+ROOT/.claude/worktrees/<name> origin/<default>` (the existing helpers `_z_default_branch`
+and the fetch check of `_z_branch_worktree`; a failed fetch stops the start, so no
+worktree comes from a stale base). The session's registry `dir` is the worktree, and
+`wt` holds its name. A worktree that exists already is reused as-is (a restart).
+
+**Branch.** Detached at the start, because a `code` session does not know its topic
+yet. Claude makes the topic branch inside the worktree with `git switch -c
+<type>/<topic>` (the global Claude rule says so). A second topic in the same session
+gets its own new worktree from the main checkout, by the same rule. zse never makes a
+`wip/` branch, so no branch is left that nobody named.
+
+**Clean-up.** `zse kill NAME` and the stale-session clean-up (#49) remove the worktree
+with `_z_cleanup_worktree`, which keeps it when it has uncommitted changes or commits on
+no remote branch. A detached worktree with no own commits is removed.
+
+**First prompt.** Unchanged. The worktree path is the session's working directory, so
+Claude sees it in its environment.
+
+**Not in this row:** moving existing `code` sessions (they keep their folder until they
+are killed); a check that warns when the main checkout is not on its default branch
+(could be a later status line).
+
+**Done when:** a new `code` session in a git repo starts in
+`.claude/worktrees/<name>`, detached at the fetched default branch; the main checkout's
+branch and files do not change; a picker weekly row starts in a worktree; `zse kill`
+removes a clean worktree and keeps one with unpushed commits; a session outside a git
+repo starts as today; `zse_test.zsh` covers each case with a stub `git fetch`.
 
 ### zse: ticket session in the ticket's repo (roadmap #89)
 
