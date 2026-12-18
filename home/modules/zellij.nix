@@ -64,7 +64,8 @@ let
   /**
     `zse-agent` — one run of the zse background agent (`zse agent tick`,
     roadmap #78): resource samples for `zse stats`, then the hook for
-    automatic hibernation (`zse-hib tick`, #79). The launchd agent below
+    automatic hibernation (`zse-hib tick`, #79), the friction collector
+    (#83) and the PR conflict check (#86). The launchd agent below
     runs it every 5 min. `ZSE_ZSH` is the zsh that runs the tick under
     `timeout`.
   */

@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 86 | 🚧 In progress | zse: PR conflict check in the background agent (concinnity) | Built; next: deploy. A Claude cron job checked my open PRs for merge conflicts, but it ran only while its session was open, and it was deleted. The zse agent now does it: every 30 min one GitHub search for my open PRs, and one sticky alert (`zse-notify`) for each PR that starts to conflict; a click opens the PR's zse session. See *zse: PR conflict check (roadmap #86)*. |
 | 85 | 🚧 In progress | zse: a ticket session starts in the ticket's repo (concinnity) | Built; next: deploy. A ticket session started outside a git repo (for example from `~`) started in that folder, and `claude --worktree` failed. Now zse finds the repo from the PRs linked to the Linear issue (the same Claude call as the hint) and starts in `~/github/<owner>/<repo>`; else it offers a list of the repos under `~/github` (fzf); without a terminal it stops with an error. New option `-C DIR` sets the start folder of a new session. A ticket session never starts outside a git repo. |
 | 84 | 🚧 In progress | zse: picker preview with labels, aligned fields and readable times (concinnity) | Built; next: deploy. The preview of a session in `zse pick` is a plain `key: value` dump (full paths, ISO times, empty fields). New: a top line of coloured labels (name, use case, PR, AWS profile, hint), the other fields aligned behind dim dot leaders, `~` for the home folder, times as `today at 06:30`, a short clickable PR link, and the status lines (review, hibernation, stale) below a rule. Spec in *zse: picker preview* below. |
 | 83 | 🚧 In progress | zse: friction collector and weekly triage (all Claude sessions) | Built; next: deploy, one day of scans, the first weekly triage. Collect what goes wrong in every Claude session (tool errors, sandbox denials, timeouts, retries, my corrections, Claude's own failure reports), group it by a signature, and triage the groups once a week: root cause, then one fix proposal at a time, as a PR to the repo that owns the cause. Collector: `zse-friction scan`, once a day from the #78 agent, no LLM, local only. Triage: a weekly picker row opens a session with the user skill `/friction`. Reuses the #68 weekly-row pattern and the proposal style of the shared `improve` command; does not replace them. Spec in *zse: friction collector and triage* below. |
@@ -777,6 +778,33 @@ A session that waits for input (`input needed`) counts as idle after `ZSE_HIB_ID
 **Tests:** `zse_radar_test.sh` with a stubbed `claude` and `gh`, temp dirs, a fake clock and a temp work file: block order and colours, the "changed just before" mark, one alert per page, the tab name, `L`, the automatic incident choice, muting on and off. `just check`, `just build concinnity`.
 
 **Steps (PRs):** 1. use case, roles lookup, radar with pages, incidents and firing alerts (done; the layout already has the incident tab of #55 with the manual choice; page alerts go through `zse-notify` and `alerter`, see #79); 2. change feed and the "changed just before" mark, health line; 3. automatic incident choice and muting.
+
+### zse: PR conflict check (roadmap #86)
+
+> **Built (2026-12-18), not deployed yet.**
+
+**Problem:** a PR of mine gets merge conflicts when another PR merges first (for example roadmap rows on lines next to
+each other). I see it only when I open the PR. A Claude cron job checked for conflicts, but it ran only while its
+session was open.
+
+**Design:** `_z_agent_conflicts` in `zse.zsh`, called at the end of each agent tick (`zse agent tick`, every 5 min):
+
+- At most every `ZSE_CONFLICT_CHECK_S` seconds (default 1800; `0` turns it off). The time of the last check is in
+  `~/.local/state/zse/agent/conflicts-at`.
+- One GraphQL search (`gh api graphql`, 20 s limit) for `ZSE_CONFLICT_QUERY` (default
+  `is:pr is:open author:@me archived:false`, all repos), with `url` and `mergeable` of each PR.
+- `~/.local/state/zse/agent/conflicts` holds the URLs known to conflict. A PR that is `CONFLICTING` and not in the
+  file gives an alert. A PR alerts again only after it was `MERGEABLE` in between. `UNKNOWN` (GitHub has not computed
+  it yet) changes nothing.
+- One sticky `zse-notify` alert per tick. With one new PR, a click runs `zse switch` to the zse session of that PR
+  (registry keys `owner`, `repo`, `pr`), when there is one. With more, the alert lists them.
+- A failed search goes to `zse log` (area `agent`, warn) and runs again at the next tick. It never fails the tick.
+
+**Not in scope:** fixing the conflict. The alert only tells me; a rebase stays a manual step (or a request to Claude).
+
+**Tests:** a block in `zse_test.zsh` with a stubbed `gh` and `zse-notify` and temp state: the query, the alert with
+the session, the interval, no second alert, `UNKNOWN`, the alert again after `MERGEABLE`, two PRs in one alert, a
+failed search, off. `just check`, `just build concinnity`.
 
 ### zse: friction collector and triage (roadmap #83)
 

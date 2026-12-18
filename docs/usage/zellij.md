@@ -1109,7 +1109,10 @@ sessions: stop them with `zse stop --all` before you change it, and run
   one JSON line to `~/.local/state/zse/metrics/res-<YYYY-MM>.jsonl` and
   removes files older than 6 months. Then, when a `zse-hib` command
   exists (automatic hibernation, roadmap #79), it runs the stale refresh
-  and `zse-hib tick`. One run at a time (a lock in
+  and `zse-hib tick`. Every 30 min (`ZSE_CONFLICT_CHECK_S`, `0` = off)
+  it also checks my open PRs for merge conflicts (roadmap #86): one
+  GitHub search (`ZSE_CONFLICT_QUERY`), and one sticky alert for each PR
+  that starts to conflict; a click opens the PR's zse session. One run at a time (a lock in
   `~/.local/state/zse/agent/`); a run longer than 60 s
   (`ZSE_AGENT_MAX`) is stopped; on battery below 20 %
   (`ZSE_AGENT_MIN_BATT`) a run does nothing. Problems go to `zse log`

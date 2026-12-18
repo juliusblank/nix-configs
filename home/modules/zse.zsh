@@ -5162,6 +5162,8 @@ typeset -g ZSE_AGENT_DIR="${ZSE_AGENT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}
 typeset -g ZSE_METRICS_DIR="${ZSE_METRICS_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/metrics}"
 typeset -gi ZSE_AGENT_INTERVAL=${ZSE_AGENT_INTERVAL:-300} ZSE_AGENT_MAX=${ZSE_AGENT_MAX:-60}
 typeset -gi ZSE_AGENT_MIN_BATT=${ZSE_AGENT_MIN_BATT:-20} ZSE_METRICS_MONTHS=${ZSE_METRICS_MONTHS:-6}
+typeset -gi ZSE_CONFLICT_CHECK_S=${ZSE_CONFLICT_CHECK_S:-1800}
+typeset -g ZSE_CONFLICT_QUERY="${ZSE_CONFLICT_QUERY:-is:pr is:open author:@me archived:false}"
 
 # zse agent tick — one run (see above). Returns 0 when another run holds
 # the lock.
@@ -5229,6 +5231,7 @@ _z_agent_run() {
   _z_agent_prune
   _z_agent_hib
   _z_agent_friction
+  _z_agent_conflicts
   return 0
 }
 
@@ -5371,6 +5374,70 @@ _z_agent_friction() {
   elif [[ -n $out ]]; then
     _z_log debug agent "zse-friction tick" "$out"
   fi
+  return 0
+}
+
+# _z_agent_conflicts — the PR conflict check (#86): every
+# ZSE_CONFLICT_CHECK_S seconds (default 1800; 0 = off), one GraphQL search
+# for ZSE_CONFLICT_QUERY (default: my open PRs in every repo). A PR that is
+# CONFLICTING and was not before gives one sticky zse-notify alert; a click
+# switches to its zse session when the registry has one (owner, repo, pr).
+# $ZSE_AGENT_DIR/conflicts holds the URLs known to conflict, so a PR alerts
+# again only after it was mergeable in between. UNKNOWN (GitHub has not
+# computed it yet) changes nothing. A failed search is logged and retried
+# at the next tick. ZSE_GH, ZSE_NOTIFY: tests stub them.
+_z_agent_conflicts() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  ((ZSE_CONFLICT_CHECK_S > 0)) || return 0
+  local at="$ZSE_AGENT_DIR/conflicts-at" known="$ZSE_AGENT_DIR/conflicts"
+  local out l url state n k sess msg errf
+  local -a f keep new old
+  local -i last=0
+  [[ -r $at ]] && last=$(<$at)
+  ((EPOCHSECONDS - last >= ZSE_CONFLICT_CHECK_S)) || return 0
+  errf=$(mktemp "${TMPDIR:-/tmp}/zse-conflicts.XXXXXX") || return 0
+  out=$(${ZSE_TIMEOUT:-timeout} 20 ${ZSE_GH:-gh} api graphql -f q="$ZSE_CONFLICT_QUERY" -f query='
+    query($q: String!) {
+      search(query: $q, type: ISSUE, first: 100) {
+        nodes { ... on PullRequest { url mergeable } }
+      }
+    }' --jq '.data.search.nodes[] | select(.url) | "\(.url)\t\(.mergeable)"' 2>$errf)
+  if (($?)); then
+    _z_log warn agent "PR conflict check failed" "$(<$errf)"
+    rm -f -- "$errf"
+    return 0
+  fi
+  rm -f -- "$errf"
+  print -r -- $EPOCHSECONDS >|$at
+  [[ -r $known ]] && old=(${(f)"$(<$known)"})
+  for l in ${(f)out}; do
+    url=${l%%$'\t'*} state=${l#*$'\t'}
+    case $state in
+      CONFLICTING) keep+=($url); ((${old[(Ie)$url]})) || new+=($url) ;;
+      UNKNOWN) ((${old[(Ie)$url]})) && keep+=($url) ;;
+    esac
+  done
+  print -rl -- $keep >|$known
+  ((${#new})) || return 0
+  _z_log info agent "PRs with new merge conflicts" "${(F)new}"
+  # One alert per tick; with one PR, a click opens its session.
+  if ((${#new} == 1)); then
+    f=("${(@s:/:)new[1]}")  # https: '' github.com OWNER REPO pull N
+    msg="$f[4]/$f[5]#$f[7] has merge conflicts"
+    _z_reg_load
+    for k in ${(k)ZSE_REG[(I)*:pr]}; do
+      n=${k%:pr}
+      [[ $ZSE_REG[$k] == $f[7] && $ZSE_REG[${n}:repo] == $f[5] \
+        && ${ZSE_REG[${n}:owner]:-$f[4]} == $f[4] ]] && { sess=$n; break; }
+    done
+  else
+    f=(${${new[@]#https://github.com/}/\/pull\//#})
+    msg="${#new} PRs have merge conflicts: ${(j:, :)f}"
+  fi
+  ${ZSE_NOTIFY:-zse-notify} --sticky ${sess:+--session} ${sess:+$sess} \
+    --title "zse: PR conflict" --message "$msg" >/dev/null 2>&1 \
+    || _z_log warn agent "zse-notify failed for the PR conflict alert"
   return 0
 }
 
