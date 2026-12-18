@@ -265,6 +265,11 @@ in
         || echo "Warning: GitHub GPG key import failed — will retry on next deploy"
     '';
 
+    # `/explore` as a user skill (SPEC row 82): every Claude session on both
+    # hosts has it, not only sessions started in this repo. The skill picks
+    # the store per run (docs/explorations/ of the repo, else a local folder).
+    file.".claude/skills/explore".source = ./claude-skills/explore;
+
     stateVersion = "25.05";
   };
 }

@@ -3923,13 +3923,37 @@ _zse_start() {
     fi
   fi
 
+  # Explore store (#82): a repo store when the start repo has
+  # docs/explorations/ (worktree on `explore/<slug>`, as before), else a local
+  # store outside every repo (ZSE_EXPLORE_DIR): no worktree, no branch. A
+  # registered session keeps its store.
+  if [[ $use_case == explore ]]; then
+    local store
+    store=$(_z_reg_get "$name" store 2>/dev/null) || store=""
+    if [[ -z $store ]]; then
+      local xroot
+      if xroot=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) && [[ -d $xroot/docs/explorations ]]; then
+        store=repo
+      elif [[ -n $reg_uc ]]; then
+        store=repo  # registered before #82: keep its worktree
+      else
+        store=local
+      fi
+    fi
+    meta[store]=$store
+    if [[ $store == local ]]; then
+      unset 'meta[wt]'
+      [[ -z $reg_uc ]] && _z_info "exploration '${meta[slug]}' uses the local store ${ZSE_EXPLORE_DIR:-~/.config/zse/explorations} (no docs/explorations/ in $dir)."
+    fi
+  fi
+
   # Ticket / explore / review: create or reuse the worktree before claude
   # starts (`claude --worktree` reuses it as-is). A new branch starts at the
   # fetched origin default branch: ticket `<prefix>/<ID>`
   # (`_z_ticket_worktree`), explore `explore/<slug>`; a review worktree is
   # detached at the PR head (`_z_review_worktree`). Skipped outside a git repo.
   local root wt=${meta[wt]:-$(_z_worktree_name "$name")}
-  if [[ $use_case == (ticket|explore|review) ]] && root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
+  if [[ $use_case == (ticket|explore|review) && ${meta[store]:-} != local ]] && root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null); then
     case $use_case in
       ticket) _z_ticket_worktree "$root" "$wt" || return 1 ;;
       explore) _z_branch_worktree "$root" "$wt" "explore/$wt" || return 1 ;;
@@ -5468,6 +5492,9 @@ _zse() {
 
 # The work settings (see "Work settings" at the top) win over the defaults.
 [[ -r $ZSE_WORK_CONFIG ]] && source "$ZSE_WORK_CONFIG"
+# The explore panes (and the /explore skill in them) read the local store from
+# the environment (#82).
+[[ -n ${ZSE_EXPLORE_DIR:-} ]] && export ZSE_EXPLORE_DIR
 
 if (( $+functions[compdef] )); then
   compdef _zse zse

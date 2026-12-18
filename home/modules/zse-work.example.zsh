@@ -159,3 +159,9 @@ ZSE_HIB_IDLE_MIN=480      # no client, Claude idle / exited / waiting, no transc
 ZSE_HIB_CLOSE_MIN=120     # merged / closed PR: the close row in the picker
 # Sessions that are never stopped (names or globs).
 ZSE_HIB_KEEP=(daily-tasks 'proj-*')
+
+# --- Explorations (SPEC row 82) ---
+# The local store of /explore: explorations started outside a repo with
+# docs/explorations/. Default ~/.config/zse/explorations; another folder also
+# needs a sandbox grant in hosts/concinnity/home.nix.
+# ZSE_EXPLORE_DIR=~/.config/zse/explorations

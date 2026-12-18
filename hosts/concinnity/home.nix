@@ -489,8 +489,9 @@ in
   # scan of the bypasses in the transcripts):
   # - `filesystem.allowWrite`: the caches of prek (pre-commit hook on
   #   `git commit`), zse, gh (run logs) and review-plus, the state of zse and
-  #   review-plus (the review log of the improver), and the Claude temp dir of
-  #   other sessions (`/tmp/claude-<uid>`).
+  #   review-plus (the review log of the improver), the local store of
+  #   `/explore` (row 82), and the Claude temp dir of other sessions
+  #   (`/tmp/claude-<uid>`).
   # - `network.allowUnixSockets`: the 1Password SSH agent (git over SSH from a
   #   script or a compound command; 1Password asks to approve each use), the
   #   1Password desktop socket (`aws-vault` with the `op-desktop` backend; 1Password
@@ -552,6 +553,10 @@ in
             "aws-serverless@claude-plugins-official" = true;
             "deploy-on-aws@claude-plugins-official" = true;
           };
+          # The local store of /explore (SPEC row 82): Claude's file tools may
+          # edit there without a prompt. `jq *` replaces arrays: this is the only
+          # entry, keep it complete here.
+          permissions.additionalDirectories = [ "~/.config/zse/explorations" ];
           sandbox = {
             allowUnsandboxedCommands = false;
             excludedCommands = [
@@ -575,6 +580,8 @@ in
               "~/.cache/gh"
               "~/.cache/review-plus"
               "~/.local/state/review-plus"
+              # The local store of /explore (SPEC row 82).
+              "~/.config/zse/explorations"
               "/private/tmp/claude-502"
             ];
             network.allowUnixSockets = [

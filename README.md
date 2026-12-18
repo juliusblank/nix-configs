@@ -240,6 +240,7 @@ just backup-check        # verify backup integrity (10 % sample)
 ├── justfile               # all task recipes
 ├── home/
 │   ├── common.nix         # shared tools + shell config (all hosts)
+│   ├── claude-skills/     # user skills for Claude Code (explore), installed to ~/.claude/skills
 │   ├── darwin.nix         # macOS-specific home additions
 │   ├── ghostty.nix        # Ghostty terminal config (imported by darwin.nix)
 │   └── modules/
@@ -293,7 +294,7 @@ just backup-check        # verify backup integrity (10 % sample)
     ├── ci.md              # CI job graph
     ├── remote-ssh-auth.md # remote SSH auth + signing options (open)
     ├── harmonic-dj.md     # Harmonic DJ research, test run, backup handoff
-    ├── explorations/      # goal-first private explorations (/explore skill)
+    ├── explorations/      # goal-first private explorations of this repo (/explore skill, repo store)
     └── usage/
         ├── nix-system.md
         ├── infra.md       # OpenTofu day-to-day workflow

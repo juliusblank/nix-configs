@@ -41,7 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
-| 82 | 📋 Planned | Explorations: `/explore` as a user skill, work explorations outside the repo | `/explore` was a project skill, so a session started in another repo (for example `zse -l explore <slug>` in a work repo) had no `/explore` and dropped its arguments. The skill moves to a home-manager file (`~/.claude/skills/explore/`, both hosts), so every session has it. Where the files go: the start repo's `docs/explorations/` when that folder exists (this repo, private DJ topics: unchanged), else `ZSE_EXPLORE_DIR` (default `~/.config/zse/explorations/`, local, untracked). A work topic never lands in this public repo. `zse -l explore` outside such a repo makes no worktree. Spec in *Explorations → User skill (roadmap #82)*. |
+| 82 | 🚧 In progress | Explorations: `/explore` as a user skill, work explorations outside the repo | `/explore` was a project skill, so a session started in another repo (for example `zse -l explore <slug>` in a work repo) had no `/explore` and dropped its arguments. The skill moves to a home-manager file (`~/.claude/skills/explore/`, both hosts), so every session has it. Where the files go: the start repo's `docs/explorations/` when that folder exists (this repo, private DJ topics: unchanged), else `ZSE_EXPLORE_DIR` (default `~/.config/zse/explorations/`, local, untracked). A work topic never lands in this public repo. `zse -l explore` outside such a repo makes no worktree. Built; next: deploy on both hosts and the *Done when* checks. Spec in *Explorations → User skill (roadmap #82)*. |
 | 80 | 🚧 In progress | zse: `oncall` layout, a radar for the on-call engineer (concinnity) | Step 1: `zse -l oncall`, the on-call roles lookup (`ZSE_ONCALL_SCHEDULE`) and the radar tab (`zse-radar`: pages, incidents, firing alerts); next: change feed and health line, then automatic incident choice and muting. One `oncall` session per week, quiet by default: a radar tab with pages and escalations to you, firing alerts, open incidents of all teams and what changed in the last 2 h; the incident tab of #55 with the incident chosen automatically when you are paged into one or lead it; review and request alerts muted while you are on call. Spec in *zse: on-call layout* below. |
 | 79 | 🚧 In progress | zse: automatic hibernation of sessions (concinnity) | Built (one PR): `zse-hib tick` (`home/modules/zse-hib.sh`, run by the #78 agent every 5 min) stops sessions that do not need a running Claude with `zse stop`: an approved review after 1 h, a review that waits for the author (changes requested, nothing new) after 4 h, a done ticket or project at once, an idle session (no client, no transcript write) after 8 h; never a session with a client, a busy Claude or agents, this week's shift / on-call session, or `ZSE_HIB_KEEP`. Stopped reviews and tickets are watched with one GraphQL call per tick (review state file as `zse-ci` writes it; one `zse-notify` alert per news event); a merged or closed PR gives a close row in the picker after 2 h (one y/N for all, the rules of `zse kill`; the agent never kills). `ZSE_HIBERNATE` = `dry` (default) / `on` / `off`; `zse-hib plan`; stops, wakes and dry-run stops in `zse stats`. Next: one week `dry`, compare with `zse log`, then `on`. Open: on-call muting (#80 step 3), the before / after dashboard (#78 part 2). Spec and *As built* in *zse: automatic hibernation* below. |
 | 78 | 🚧 In progress | zse: `zse stats`, resource and token usage per session and use case (concinnity) | Part 1 (done): the launchd agent `zse-agent` runs `zse agent tick` every 5 min (lock, 60 s limit, nothing on battery below 20 %); each tick writes memory and CPU per zse session (whole process tree) and the system values to `~/.local/state/zse/metrics/res-<YYYY-MM>.jsonl` (6 months), then calls the #79 hook (`zse-hib tick` when it exists, after the stale refresh); `zse stats [--days N] [--by use-case|session] [--json]` shows them. Part 1b (done): the Claude Code status line of each zse session (row 75) ends with that session's own resources from the newest sample, `󰍛 1.4G · cpu 7% · mcp 3`; amber above `ZSE_MEM_WARN_MB` (1500), red above `ZSE_MEM_HIGH_MB` (3000); empty when the sample is older than 15 min, outside Zellij, or the session is not in the sample (one `tail -n 1` and one `jq`, no `ps`). Next: tokens and estimated cost per session and use case from the Claude transcripts; review and ticket times, cache hit rate; the HTML dashboard and the weekly line in the picker. Local only. Spec in *zse: usage and resource stats* below. |
@@ -1218,7 +1218,7 @@ orphaned deps.
 ## Claude Configuration
 
 - `CLAUDE.md` at the repo root: conventions, nix style guide, commit style, and repo-specific instructions for Claude Code sessions
-- Claude Code **user** settings (plugins, marketplaces, sandbox, status line) are declared in `hosts/concinnity/home.nix` and deep-merged into `~/.claude/settings.json` at activation (rows 28, 33, 75). The repo itself holds only project skills (`.claude/skills/`, for example `explore`); there is no committed `.claude/settings.json`
+- Claude Code **user** settings (plugins, marketplaces, sandbox, status line) are declared in `hosts/concinnity/home.nix` and deep-merged into `~/.claude/settings.json` at activation (rows 28, 33, 75). The repo holds no project skill; user skills it installs live in `home/claude-skills/` (for example `explore`, row 82); there is no committed `.claude/settings.json`
 - **Cursor:** `.cursor/rules/nix-configs.mdc` (`alwaysApply: true`) instructs agents to read `docs/SPEC.md` and follow `CLAUDE.md` so editor-based sessions match the same rules without duplicating long policy
 - Goal: eliminate the manual onboarding that happens at the start of each session
 - Conventions enforced via `CLAUDE.md`: spec-first workflow, conventional commits, always format after nix edits, safety rules around deployment
@@ -1547,23 +1547,24 @@ Score each approach 1–3 per criterion; select the top two (max three):
 
 ### Tooling
 
-- **Skill `/explore`** (`.claude/skills/explore/SKILL.md`, a repo skill — only active
-  inside this repo): modes `new`, `iterate`, `status`, `close`. It runs the interview,
+- **Skill `/explore`** (`home/claude-skills/explore/SKILL.md`, a user skill that
+  home-manager installs to `~/.claude/skills/explore/` on both hosts; row 82): modes
+  `new`, `iterate`, `status`, `close`. It runs the interview,
   the scrutiny (own docs, then web search), the scoring and the consequence checklist,
   and keeps the exploration file and index up to date.
 - **zse use case `explore`** (`zse -l explore <slug>`): session `exp-<slug>`;
-  worktree `.claude/worktrees/<slug>` on branch `explore/<slug>` (no conflicts with
-  other sessions; the branch is the PR branch). Panes: claude (`--own`,
+  repo store: worktree `.claude/worktrees/<slug>` on branch `explore/<slug>` (no
+  conflicts with other sessions; the branch is the PR branch); local store: no
+  worktree (row 82). Panes: claude (`--own`,
   `ZSE_USE_CASE=explore`, `/explore status <slug>` sent on the first start) · the
   exploration file, re-rendered periodically · shell (one-time `EXPLORE` banner).
-- **Separation work / private:** the skill and the explorations live only in this repo;
-  the work marketplaces (`jbl-personal`, `taktile-skills`) are not involved. The layout
-  is installed on both hosts but is useless without the repo skill. (Planned: row 82
-  below makes the skill a user skill and keeps work explorations out of this repo.)
+- **Separation work / private:** the skill lives in this repo and is installed by
+  home-manager; the work marketplaces are not involved. Work explorations go to the
+  local store, never into this repo (row 82).
 
 ### User skill (roadmap #82)
 
-> **Planned.** Trigger: a work topic started with `zse -l explore <slug>` in a work repo
+> **Built (2026-12-17), not deployed yet.** Trigger: a work topic started with `zse -l explore <slug>` in a work repo
 > got `Unknown command: /explore`, because the skill was a project skill of this repo.
 > Starting the session in this repo instead would have put a work topic into a public repo.
 
@@ -1580,21 +1581,25 @@ in this repo as today; work topics stay on the machine, outside every repo.
      → files there, as today: index `README.md`, a roadmap row per active exploration,
      consequences applied to the spec and roadmap.
    - **Local store:** otherwise → `${ZSE_EXPLORE_DIR:-$HOME/.config/zse/explorations}/`
-     with `<slug>.md` and the index `README.md` (the skill creates the folder). No roadmap
+     with `<slug>.md` and the index `README.md` (the skill creates the folder). On
+     concinnity, the Claude sandbox (`filesystem.allowWrite`) and
+     `permissions.additionalDirectories` cover the default folder; another
+     `ZSE_EXPLORE_DIR` needs its own grant. No roadmap
      row and no spec edits; consequences go to the exploration files and their open
      questions only. Same file template and sections as the repo store.
    - The skill never writes an exploration into a repo that has no `docs/explorations/`.
 3. **zse.** `ZSE_EXPLORE_DIR` may be set in the work file; zse exports it into the panes.
    `zse -l explore <slug>`: when the start repo has `docs/explorations/`, the worktree on
    `explore/<slug>` as today; else no worktree and no branch, the session starts in the
-   start directory, and the registry stores `store=local`. `zse-explore` (the exploration
+   start directory, and the registry stores `store=local` (a new repo-store session:
+   `store=repo`; a session registered before #82 keeps its worktree). `zse-explore` (the exploration
    pane) reads the file from the store of the session; the banner names the store.
-4. **Tests** (`zse_test.zsh`, fake `HOME`, no real repo): explore in a repo with
-   `docs/explorations/` → worktree and repo store; in a repo without it → no worktree,
-   local store, pane path under the fake `ZSE_EXPLORE_DIR`; `zse kill` of a local-store
-   session leaves the exploration file.
-5. **Docs:** this section and *Tooling*, *Claude Configuration* (the repo then holds no
-   project skill), `docs/usage/zellij.md` (explore), README tree.
+4. **Tests** (`zse_test.zsh`, temporary repos, worktree and launch stubbed): a repo
+   with `docs/explorations/` → repo store and the `explore/<slug>` worktree; a repo
+   without it, and a directory outside any repo → local store, no worktree, no `wt`
+   key; a session registered before #82 → keeps its worktree.
+5. **Docs:** this section and *Tooling*, *Claude Configuration*, `docs/usage/zellij.md`
+   (explore), `zse-work.example.zsh`, README tree.
 
 **Not in scope:** moving the existing DJ explorations; backup or sync of the local store;
 the work marketplaces.

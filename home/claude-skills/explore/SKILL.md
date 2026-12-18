@@ -1,14 +1,34 @@
 ---
 name: explore
-description: Goal-first tracking of private, exploration-heavy topics in this repo. Use when the user wants to start, continue, review or close an exploration ("/explore new|iterate|status|close <slug>"), or brings a new idea to research. Runs the interview, scrutiny and verdict, approach scoring, iteration with budget, and applies consequences. Files live in docs/explorations/.
+description: Goal-first tracking of private, exploration-heavy topics. Use when the user wants to start, continue, review or close an exploration ("/explore new|iterate|status|close <slug>"), or brings a new idea to research. Runs the interview, scrutiny and verdict, approach scoring, iteration with budget, and applies consequences. Files live in the repo's docs/explorations/ when it has one, else in a local store outside every repo.
 argument-hint: "new <idea> | iterate <slug> | status [slug] | close <slug>"
 ---
 
 # /explore — explorations
 
-The rules are in `docs/SPEC.md` → **Explorations** (read it first; it wins over this file).
-Files: `docs/explorations/<slug>.md` (copy `docs/explorations/_template.md`) and the
-index `docs/explorations/README.md`.
+A user skill, installed by home-manager from `juliusblank/nix-configs`
+(`home/claude-skills/explore/`). The full rules are in that repo's `docs/SPEC.md` →
+**Explorations**; in that repo, read them first (they win over this file).
+
+## Store (decide first, every run)
+
+1. `root=$(git rev-parse --show-toplevel)`. If that works and `$root/docs/explorations/`
+   exists → **repo store**: files in that folder.
+2. Else → **local store**: `${ZSE_EXPLORE_DIR:-$HOME/.config/zse/explorations}` (create
+   it if missing). Outside every repo, never committed.
+3. Never write an exploration into a repo that has no `docs/explorations/`.
+4. Print `store: <path>` as the first line of your output, so the user sees where the
+   files go.
+
+In the store: `<slug>.md` per exploration (copy `_template.md` from the store; in the
+local store, if it has none, use the sections below) and the index `README.md`
+(slug, status, one-line goal, last update).
+
+File sections: Header (status, dates, budget) · Brief · Scrutiny and verdict · Goal,
+non-goals, definition of done · Approach backlog (scored) · Iterations (question →
+approaches → criteria → results → conclusions → consequences applied) · Decisions ·
+Open questions · Summary (when closed). Status values: `triage` → `active` → `done` |
+`deferred` | `discarded`.
 
 ## General rules
 
@@ -21,10 +41,13 @@ index `docs/explorations/README.md`.
   and run the end-of-budget review (below) instead of continuing.
 - **Keep the file current.** Update the exploration file and the index (status, last
   update) at the end of every mode. Concise and precise; detail goes into linked notes.
-- **Repo workflow applies** (`CLAUDE.md`): work on the exploration's branch
-  `explore/<slug>` (the zse `explore` worktree), conventional commits
+- **Repo store: repo workflow applies** (`CLAUDE.md`): work on the exploration's
+  branch `explore/<slug>` (the zse `explore` worktree), conventional commits
   (`docs(explore): …`), PR, never merge yourself, ask before changes outside
   `docs/explorations/` and the spec / roadmap lines the consequences touch.
+- **Local store: no git, no roadmap, no spec.** Consequences go only to the files in
+  the store. Ask before you change any file outside it, including files of the repo
+  you are started in.
 
 ## new <idea>
 
@@ -39,8 +62,8 @@ index `docs/explorations/README.md`.
    write a short file with status `deferred` / `discarded`, or point to what to reuse.
 5. **Pursue** → sharpen goal, non-goals and definition of done with the user until the
    outcome is concrete enough to recognise "done" (avoid overshooting). Seed the
-   approach backlog and open questions. Status `active`. Add a roadmap row if the user
-   agrees.
+   approach backlog and open questions. Status `active`. Repo store: add a roadmap row
+   if the user agrees.
 
 ## iterate <slug>
 
@@ -57,8 +80,8 @@ index `docs/explorations/README.md`.
    - goal and definition of done: still right? update;
    - open questions: mark answered ones done, add new ones;
    - backlog: drop or re-score approaches the answer affects;
-   - spec / roadmap / other explorations / linked notes: apply the change (ask first
-     for files outside `docs/explorations/`);
+   - spec / roadmap (repo store only) / other explorations / linked notes: apply the
+     change (ask first for files outside the store);
    - record each applied consequence in the iteration ("Consequences applied").
 8. **Goal check**: reached → suggest `close`; no longer worth it → suggest `discard`;
    else name the next question.
@@ -81,4 +104,4 @@ When an iteration's budget is used: stop and decide with the user — **answered
 Goal reached or discarded: write the **Summary** — outcome (against the definition of
 done), key decisions, learnings, artifacts (files, PRs), follow-ups (as new explorations
 or roadmap rows, if the user wants). Set status `done` or `discarded`, update the index
-and the roadmap row.
+and (repo store) the roadmap row.
