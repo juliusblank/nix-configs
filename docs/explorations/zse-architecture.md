@@ -15,6 +15,8 @@
 - **Goal** — zse is easy and safe to change, and is structured like an open-source tool: a generic **core** with
   optional **extensions**, and my work-specific parts as a separate pack on top. Good docs and a clear contribution
   path, even if nobody else contributes yet.
+  zse alone (core and generic extensions) is fully usable on my personal machine (serenity); the work pack is added
+  only on the work machine (concinnity).
 - **Non-goals / scope** — no new features while the architecture changes; no change in behaviour that I can see.
   The bash helpers (`zse-*.sh`, `zse-*.jq`) count as part of zse.
 - **Context** (measured 2026-12-18, main `e5159c1`):
@@ -64,6 +66,8 @@
 - **Non-goals** — the migration itself (planned as roadmap rows after the decision); new features.
 - **Done when**
   - the core / extension / work-pack boundary is written down, with each current section mapped to one of them;
+  - serenity runs zse with no work config and no work code and loses nothing it needs; only the concinnity host
+    config adds the work pack;
   - the extension mechanism is chosen (how an extension adds picker rows, preview, agent hooks, layouts, settings),
     including where the work pack lives and how it is installed without a private input in this public flake;
   - the repo decision is made (stay here as a package, or a separate repo; when);
@@ -102,6 +106,8 @@ pack?** It shapes every other decision (extension mechanism, repo, prototype cho
 
 - 2026-12-18 — Go as the target language — one fast binary, built-in exec and JSON (no `jq` glue), easy Nix build,
   typed tests; Haskell scored lower for glue-heavy code, slow compiles and fewer readers.
+- 2026-12-18 — zse alone is fully usable on serenity; the work pack is added only on concinnity — the core must
+  not need any work value or work code.
 - 2026-12-18 — treat zse like an open-source tool with core, extensions and a separate work pack — makes it usable
   for others with different opinions and keeps work-specific parts out of the public repo.
 
@@ -109,8 +115,10 @@ pack?** It shapes every other decision (extension mechanism, repo, prototype cho
 
 - [ ] Which sections are core, extension, work pack? (first iteration)
 - [ ] Extension mechanism: external executables, compile-time packages, or both?
-- [ ] Where does the work pack live (private repo, work flake, local only), and how is it installed on the work
-  machine without a private input in this public flake?
+- [ ] Where does the work pack live (private repo, work flake, local only), and how does only the concinnity config
+  install it without a private input that breaks the public flake (for example for serenity or CI)?
+- [ ] Which current zse features does serenity use today, and which are missing or broken there without the work
+  file?
 - [ ] Stay in this repo as a package first, or a separate repo now? What triggers the move?
 - [ ] Is the Zellij layer (#77) part of the core design now (multiplexer interface), or later?
 - [ ] Is fzf kept for the picker, or does the core get its own TUI later?
