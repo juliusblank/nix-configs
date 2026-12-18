@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 89 | 📋 Planned | zse: a ticket session started in the wrong repo moves to the ticket's repo (concinnity) | #85 covers only a start outside a git repo. A ticket session started inside a repo stays there, even when the ticket's work is in another repo, and Claude cannot change it from inside the session. New: zse always reads the ticket's repo (linked PRs; else a guess by the same Claude call, chosen from the local checkouts) and compares it with the current repo. A linked repo wins at once; a guess is offered first in a short list. `-C DIR` still wins over all. Spec in *zse: ticket session in the ticket's repo (roadmap #89)*. |
 | 88 | 📋 Planned | CI: macOS host builds only on `main`, input updates and on demand | GitHub has too few macOS arm64 runners: since November, jobs wait 5–10 min for a runner, and GitHub cancels a job that gets no runner in 15 min ("not acquired … even after multiple attempts"; [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291), no ETA). This hits `macos-15` and `macos-26` alike; 51 of our build jobs in Dec 8–18 were cancelled this way. A PR build mostly repeats the local `just build <host>` that every deploy needs. New: PRs build on macOS only when `flake.lock` or `flake.nix` changed, or with the label `ci:build`; all other PRs get a Linux job that evaluates both hosts. `main` always builds and fills the S3 cache. Spec in *CI: macOS builds on demand (roadmap #88)*. |
 | 87 | 🚧 In progress | AWS: one MFA session cache item, and aws-mcp fails visibly (concinnity) | Built; next: deploy. `aws-mcp` timed out (`CONNECT_TIMEOUT`, 30 s) in every session with an AWS profile. Cause: `op-credential-process` read its 1Password cache with `op item get TITLE`; with two items of that title the lookup failed, read as "no cache", and created one more copy (44 in the vault). So every lookup called GetSessionToken. The proxy gets new credentials for each request, two at once at start, with the same TOTP code; AWS refused the second (AccessDenied), and the proxy hung. Fix: the script lists the cache items, uses the newest by ID, archives older copies, refreshes under a lock (one GetSessionToken for parallel callers), and stops with an error when `op` fails, never creates then. `aws-mcp` gets the credentials once before the proxy starts and exits with the error when that fails. The 43 copies are archived (done). Tests: `hosts/concinnity/op-credential-process_test.sh` (stubs only). |
 | 86 | 🚧 In progress | zse: PR conflict check in the background agent (concinnity) | Built; next: deploy. A Claude cron job checked my open PRs for merge conflicts, but it ran only while its session was open, and it was deleted. The zse agent now does it: every 30 min one GitHub search for my open PRs, and one sticky alert (`zse-notify`) for each PR that starts to conflict; a click opens the PR's zse session. See *zse: PR conflict check (roadmap #86)*. |
@@ -780,6 +781,49 @@ A session that waits for input (`input needed`) counts as idle after `ZSE_HIB_ID
 **Tests:** `zse_radar_test.sh` with a stubbed `claude` and `gh`, temp dirs, a fake clock and a temp work file: block order and colours, the "changed just before" mark, one alert per page, the tab name, `L`, the automatic incident choice, muting on and off. `just check`, `just build concinnity`.
 
 **Steps (PRs):** 1. use case, roles lookup, radar with pages, incidents and firing alerts (done; the layout already has the incident tab of #55 with the manual choice; page alerts go through `zse-notify` and `alerter`, see #79); 2. change feed and the "changed just before" mark, health line; 3. automatic incident choice and muting.
+
+### zse: ticket session in the ticket's repo (roadmap #89)
+
+**Problem.** Roadmap #85 finds the ticket's repo only when `zse … <TICKET-ID>` starts
+outside a git repo. Started inside a repo (for example from the last session's
+checkout), the session starts there even when the ticket's work is in another repo.
+Claude then reports that it cannot make the change from this worktree, and the session
+must be started again with `-C DIR`.
+
+**Repo of the ticket.** `_z_ticket_info` runs for every new ticket session without
+`-C` (today it is skipped when `-H HINT` is given inside a repo; about 10 s). Line 3 of
+its reply changes to one of:
+- `LINKED owner/name`: the repo of the PRs or branches linked to the issue;
+- `GUESS owner/name`: no linked PR; the repo that the issue text, team or project
+  points to. The prompt lists the local checkouts (`owner/name` under
+  `ZSE_GITHUB_DIR`, default `~/github`) and allows only one of them;
+- `NONE`.
+
+**Current repo.** `owner/name` of the start folder's git repo: from the path under
+`ZSE_GITHUB_DIR`, else from the `origin` URL. A worktree counts as its main repo.
+
+**Start folder:**
+
+| Case | Start folder |
+|---|---|
+| `-C DIR` given | `DIR`, no check. |
+| Ticket repo = current repo, or `NONE` inside a repo | The current folder (as today). |
+| `LINKED`, another repo, checked out | The linked repo; an info line says so (`starting in ~/github/o/r (the repo of its linked PRs), not in o2/r2`). |
+| `LINKED`, not checked out | In a terminal: the #85 list, with the current repo first. Without a terminal: the current repo, with a warning. |
+| `GUESS`, another repo | In a terminal: a short list (fzf): the guess, the current repo, then the other checkouts; Enter takes the guess. Without a terminal: the current repo, with a warning that names the guess. |
+| Outside a git repo | As #85; a `GUESS` is the first entry of the list. |
+
+**Decisions:**
+- A linked PR is strong evidence, so zse does not ask. A guess is weak, so zse asks,
+  with the guess as the default.
+- No change for an existing session: `zse NAME` attaches as today; the check runs only
+  when a new session is made.
+- The guess comes from the same Claude call; no second call.
+
+**Done when:** a ticket with a linked PR in repo A, started from a checkout of repo B,
+starts in A; a ticket without a linked PR, started from B, offers the guessed repo first;
+`-C DIR` still wins; started from A it starts in A with no question; `zse_test.zsh`
+covers each row of the table with a stub Claude reply.
 
 ### zse: PR conflict check (roadmap #86)
 
