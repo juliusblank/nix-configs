@@ -791,6 +791,39 @@ unfunction claude
   source "$ZSE_TEST_SRC"
 }
 
+# Ticket start folder (#85): outside a git repo, the repo of the linked
+# PRs; else an error without a terminal; -C DIR; a ticket never starts
+# outside a git repo.
+() {
+  local d; d=$(mktemp -d); d=${d:A}
+  local ZSE_STATE_DIR=$d/sessions ZSE_GITHUB_DIR=$d/gh launched=""
+  unset ZSE_REG_LOADED
+  mkdir -p $ZSE_STATE_DIR $d/gh/acme/web $d/gh/acme/api $d/plain
+  git -C $d/gh/acme/web init -q; git -C $d/gh/acme/api init -q
+  _z_launch() { launched="$1|$3"; }
+  _z_ticket_worktree() { :; }
+  local _t_out=$'Delete the redirect\ndelete-redirect\nacme/web'
+  _z_claude_p() { print -r -- "$_t_out"; }
+  _t_tk() {
+    (cd "$1" && shift && ZSE_AWS_CONFIG=$d/none ZSE_AWS_RULES=$d/none _zse_start "$@" 2>&1 </dev/null
+     print -r -- "|$launched")
+  }
+  check "ticket info repo"   "$(_z_ticket_info ABC-1 2>/dev/null; print -r -- "$REPLY|$REPLY_HINT|$REPLY_REPO")" "Delete the redirect|delete-redirect|acme/web"
+  check "ticket linked repo" "$(_t_tk $d/plain -l ticket ABC-1 | tail -n 1)" "|tkt-ABC-1-delete-redirect|$d/gh/acme/web"
+  _t_out=$'Other\nother\nNONE'
+  check "ticket no repo"     "$(_t_tk $d/plain -l ticket -t x ABC-2 | grep -v reading | head -n 1)" "zse: ABC-2: not in a git repo, and no checkout found for the ticket. Start it from the repo, or use -C DIR."
+  _t_out=$'Other\nother\nacme/gone'
+  check "ticket repo absent" "$(_t_tk $d/plain -l ticket -t x ABC-3 | grep -v reading | head -n 1)" "zse: ABC-3: not in a git repo, and no checkout found for the ticket (acme/gone). Start it from the repo, or use -C DIR."
+  check "ticket -C"          "$(_t_tk $d/plain -l ticket -t x -C $d/gh/acme/api ABC-4 | tail -n 1)" "|tkt-ABC-4-x|$d/gh/acme/api"
+  check "ticket in repo"     "$(_t_tk $d/gh/acme/api -l ticket -t y ABC-5 | tail -n 1)" "|tkt-ABC-5-y|$d/gh/acme/api"
+  check "-C missing dir"     "$(_t_tk $d/plain -l code -C $d/nope c1 | head -n 1)" "zse: -C $d/nope: no such directory."
+  check "ticket -C no repo"  "$(_t_tk $d/gh -l ticket -t z -C $d/plain ABC-6 | head -n 1)" "zse: a ticket session needs a git repo, but $d/plain is not one. Start it from the repo, or use -C DIR."
+  check "code -C"            "$(_t_tk $d/gh -l code -C $d/plain c2)" "|c2|$d/plain"
+  unfunction _z_launch _z_ticket_worktree _z_claude_p _t_tk
+  source "$ZSE_TEST_SRC"
+  rm -rf $d
+}
+
 # Speed (#53): the cached sessions view uses no `claude agents` call and
 # stays under 0.3 s with 30 sessions; a fetch shows its sources as searching
 () {

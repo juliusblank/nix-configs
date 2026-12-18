@@ -182,6 +182,14 @@ the same itself on `$ZSE_BRANCH_USER/<ID>`. A failed fetch stops the start
 which reuses the worktree and resumes the ticket's own conversation. Later,
 `zse <ID>` (or `zse -l ticket <ID>`) finds the session by its ticket ID.
 
+The session starts in the current git repo. Outside a git repo (for example
+in `~`), zse takes the repo of the PRs or branches linked to the Linear
+issue (from the same Claude call as the hint) and starts in
+`~/github/<owner>/<repo>` (`ZSE_GITHUB_DIR`). When no linked repo is checked
+out, it shows a list of the repos under `~/github` to pick one; without a
+terminal it stops with an error. `-C DIR` sets the folder. A ticket session
+never starts outside a git repo.
+
 ### review
 
 A short-lived PR review with its own conversation (`--own`). On the first
@@ -679,7 +687,7 @@ are stubs; a temp HOME and state dir; no real notification).
 ## CLI — `zse`
 
 ```
-zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-r ID] [NAME]
+zse [-l USE_CASE] [-a AWS_PROFILE[,…]] [-t HINT] [-r ID] [-C DIR] [NAME]
                                             start NAME, or attach if it runs
 zse [-l project] --join LINK [SLUG]         new project session that joins a running project
 zse ls                                      list registered and running sessions
@@ -758,6 +766,8 @@ sessions: stop them with `zse stop --all` before you change it, and run
     session starts in the background and `zse` switches to it.
   - An old EXITED session from before serialization was turned off is
     deleted first, so it does not come back with its old layout.
+  - `-C DIR` (new sessions only): the start folder instead of the current
+    one. A registered session keeps its own folder.
   - `-r ID` (new sessions only): the session resumes the existing Claude
     conversation ID (from `/status`, or `sessionId` in `claude agents
     --json`) instead of starting its own; zse stores it as `conv`. The
