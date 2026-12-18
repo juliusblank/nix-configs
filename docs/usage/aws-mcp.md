@@ -106,6 +106,14 @@ default browser (macOS asks to confirm).
 - `aws-mcp-config: no mfa_serial …`: `~/.aws/config` has no `mfa_serial` in a read profile; write `credential-process` instead.
 - A new account is missing: `~/.aws/config` changed, so the next start
   regenerates; reconnect with `/mcp`.
+- `aws-mcp` fails at start with `aws-mcp: no credentials for …`: the
+  credential check before the proxy start failed (1Password, YubiKey or STS).
+  The message shows the error. Before roadmap #87 the proxy hung instead, and
+  Claude showed only `CONNECT_TIMEOUT` after 30 s. If the MFA session must be
+  refreshed, touch the YubiKey when it rings, then reconnect.
+- AccessDenied on `GetSessionToken`: the TOTP code was used already in this
+  30 s window. Check that the vault has only one `session-<item>` cache item
+  (`op-credential-process` archives older copies at its next refresh).
 - The proxy reads its profile list at start: after a change of the session's
   profiles, reconnect with `/mcp`.
 - A role link opens Firefox without a container: the role is not in

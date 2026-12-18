@@ -145,92 +145,23 @@ in
       # Code sandbox (tested). Also puts `node` on the global PATH (row 43).
       google-chrome
       nodejs_22
-      # credential_process wrapper for granted — fetches IAM keys from 1Password,
-      # calls GetSessionToken with YubiKey MFA, caches session in 1Password.
+      # credential_process wrapper for granted and the AWS MCP — fetches IAM keys
+      # from 1Password, calls GetSessionToken with YubiKey MFA, caches the session
+      # in 1Password (one item, found by title, read and written by ID; a lock
+      # around the refresh). Tests: hosts/concinnity/op-credential-process_test.sh.
       # Usage:  credential_process = op-credential-process op://vault/item arn:aws:iam::…:mfa/user
-      (writeShellScriptBin "op-credential-process" ''
-        set -euo pipefail
-        OP="${_1password-cli}/bin/op"
-        YKMAN="${ykman}/bin/ykman"
-        AWS="${awscli2}/bin/aws"
-        JQ="${jq}/bin/jq"
-
-        item="$1"
-        mfa_serial="''${2:-}"
-
-        # Without MFA serial, return raw IAM keys from 1Password.
-        if [ -z "$mfa_serial" ]; then
-          ak=$($OP read "''${item}/access_key_id")
-          sk=$($OP read "''${item}/secret_access_key")
-          printf '{"Version":1,"AccessKeyId":"%s","SecretAccessKey":"%s"}' "$ak" "$sk"
-          exit 0
-        fi
-
-        # Derive vault and cache item name from the op:// URI.
-        vault=$(echo "$item" | sed 's|op://\([^/]*\)/.*|\1|')
-        item_name=$(echo "$item" | sed 's|op://[^/]*/||')
-        cache_item="session-''${item_name}"
-
-        # Helper: extract a field from op item JSON by label.
-        _op_field() { echo "$1" | $JQ -r --arg l "$2" '.fields[] | select(.label==$l) | .value // empty'; }
-
-        # Check 1Password cache: single op call, extract all fields with jq.
-        cached=$($OP item get "$cache_item" --vault "$vault" --format json 2>/dev/null || true)
-        if [ -n "$cached" ]; then
-          expiration=$(_op_field "$cached" "Expiration")
-          if [ -n "$expiration" ]; then
-            exp_epoch=$(date -d "$expiration" "+%s" 2>/dev/null \
-                     || date -jf "%Y-%m-%dT%H:%M:%S%z" "$expiration" "+%s" 2>/dev/null \
-                     || echo 0)
-            now_epoch=$(date "+%s")
-            if [ "$now_epoch" -lt "$((exp_epoch - 300))" ]; then
-              $JQ -n \
-                --arg ak "$(_op_field "$cached" "AccessKeyId")" \
-                --arg sk "$(_op_field "$cached" "SecretAccessKey")" \
-                --arg st "$(_op_field "$cached" "SessionToken")" \
-                --arg ex "$expiration" \
-                '{Version:1,AccessKeyId:$ak,SecretAccessKey:$sk,SessionToken:$st,Expiration:$ex}'
-              exit 0
-            fi
-          fi
-        fi
-
-        # Fetch raw IAM keys from 1Password (single call).
-        raw=$($OP item get "$item_name" --vault "$vault" --format json)
-        ak=$(_op_field "$raw" "access_key_id")
-        sk=$(_op_field "$raw" "secret_access_key")
-
-        # Generate TOTP from YubiKey.
-        totp=$($YKMAN oath accounts code --single "$mfa_serial")
-
-        # Call GetSessionToken with MFA.
-        unset AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE AWS_CREDENTIAL_EXPIRATION 2>/dev/null || true
-        session=$(AWS_ACCESS_KEY_ID="$ak" AWS_SECRET_ACCESS_KEY="$sk" \
-          $AWS sts get-session-token \
-            --serial-number "$mfa_serial" \
-            --token-code "$totp" \
-            --output json)
-
-        s_ak=$(echo "$session" | $JQ -r '.Credentials.AccessKeyId')
-        s_sk=$(echo "$session" | $JQ -r '.Credentials.SecretAccessKey')
-        s_st=$(echo "$session" | $JQ -r '.Credentials.SessionToken')
-        s_ex=$(echo "$session" | $JQ -r '.Credentials.Expiration')
-
-        # Cache in 1Password.
-        if [ -n "$cached" ]; then
-          $OP item edit "$cache_item" --vault "$vault" \
-            "AccessKeyId[text]=$s_ak" "SecretAccessKey[password]=$s_sk" \
-            "SessionToken[password]=$s_st" "Expiration[text]=$s_ex" >/dev/null
-        else
-          $OP item create --vault "$vault" --category "API Credential" \
-            --title "$cache_item" \
-            "AccessKeyId[text]=$s_ak" "SecretAccessKey[password]=$s_sk" \
-            "SessionToken[password]=$s_st" "Expiration[text]=$s_ex" >/dev/null
-        fi
-
-        $JQ -n --arg ak "$s_ak" --arg sk "$s_sk" --arg st "$s_st" --arg ex "$s_ex" \
-          '{Version:1,AccessKeyId:$ak,SecretAccessKey:$sk,SessionToken:$st,Expiration:$ex}'
-      '')
+      (writeShellApplication {
+        name = "op-credential-process";
+        runtimeInputs = [
+          _1password-cli
+          ykman
+          awscli2
+          jq
+          coreutils
+          findutils
+        ];
+        text = builtins.readFile ./op-credential-process.sh;
+      })
     ];
   };
 

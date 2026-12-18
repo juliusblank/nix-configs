@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 87 | 🚧 In progress | AWS: one MFA session cache item, and aws-mcp fails visibly (concinnity) | Built; next: deploy. `aws-mcp` timed out (`CONNECT_TIMEOUT`, 30 s) in every session with an AWS profile. Cause: `op-credential-process` read its 1Password cache with `op item get TITLE`; with two items of that title the lookup failed, read as "no cache", and created one more copy (44 in the vault). So every lookup called GetSessionToken. The proxy gets new credentials for each request, two at once at start, with the same TOTP code; AWS refused the second (AccessDenied), and the proxy hung. Fix: the script lists the cache items, uses the newest by ID, archives older copies, refreshes under a lock (one GetSessionToken for parallel callers), and stops with an error when `op` fails, never creates then. `aws-mcp` gets the credentials once before the proxy starts and exits with the error when that fails. The 43 copies are archived (done). Tests: `hosts/concinnity/op-credential-process_test.sh` (stubs only). |
 | 86 | 🚧 In progress | zse: PR conflict check in the background agent (concinnity) | Built; next: deploy. A Claude cron job checked my open PRs for merge conflicts, but it ran only while its session was open, and it was deleted. The zse agent now does it: every 30 min one GitHub search for my open PRs, and one sticky alert (`zse-notify`) for each PR that starts to conflict; a click opens the PR's zse session. See *zse: PR conflict check (roadmap #86)*. |
 | 85 | 🚧 In progress | zse: a ticket session starts in the ticket's repo (concinnity) | Built; next: deploy. A ticket session started outside a git repo (for example from `~`) started in that folder, and `claude --worktree` failed. Now zse finds the repo from the PRs linked to the Linear issue (the same Claude call as the hint) and starts in `~/github/<owner>/<repo>`; else it offers a list of the repos under `~/github` (fzf); without a terminal it stops with an error. New option `-C DIR` sets the start folder of a new session. A ticket session never starts outside a git repo. |
 | 84 | 🚧 In progress | zse: picker preview with labels, aligned fields and readable times (concinnity) | Built; next: deploy. The preview of a session in `zse pick` is a plain `key: value` dump (full paths, ISO times, empty fields). New: a top line of coloured labels (name, use case, PR, AWS profile, hint), the other fields aligned behind dim dot leaders, `~` for the home folder, times as `today at 06:30`, a short clickable PR link, and the status lines (review, hibernation, stale) below a rule. Spec in *zse: picker preview* below. |
@@ -1122,7 +1123,10 @@ granted shell wrapper), parses output and exports env vars; used for profiles th
 1. Fetches IAM access keys from 1Password via `op read`
 2. Generates TOTP from YubiKey via `ykman oath accounts code`
 3. Calls `aws sts get-session-token` with MFA
-4. Caches the session credentials as a 1Password item (`session-<item-name>` in the same vault)
+4. Caches the session credentials as a 1Password item (`session-<item-name>` in the same vault).
+   The item is found by title and then read and edited by ID; older copies are archived. A refresh
+   holds a lock, so parallel callers make one GetSessionToken call: AWS refuses a TOTP code that was
+   used already (roadmap #87). When `op` fails, the script stops with an error and creates nothing.
 5. Returns `credential_process` JSON to the AWS SDK
 
 One YubiKey touch per session (typically 12h); subsequent role assumptions use the cached session.
