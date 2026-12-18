@@ -1437,13 +1437,74 @@ $ans" | _z_shift_roles_parse 2026-12-01T10:00:00Z)
   rm -rf $d
 }
 
+# PR conflict check (#86): fake gh and zse-notify; temp state; no network.
+() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  local d=$(mktemp -d)
+  local ZSE_STATE_DIR=$d/sessions ZSE_AGENT_DIR=$d/agent ZSE_LOG=$d/zse.log
+  local ZSE_GH=_t_cgh ZSE_NOTIFY=_t_cn ZSE_TIMEOUT=_t_cto
+  local -i ZSE_CONFLICT_CHECK_S=1800 _t_cgh_rc=0
+  local _t_prs=""
+  mkdir -p $ZSE_STATE_DIR $ZSE_AGENT_DIR
+  unset ZSE_REG_LOADED
+  print -l use_case=review owner=o repo=r pr=7 >$ZSE_STATE_DIR/review-r-pr7
+  _t_cto() { shift; "$@"; }
+  _t_cgh() { print -r -- "gh $*" >>$d/gh; ((_t_cgh_rc)) && { print -u2 boom; return $_t_cgh_rc; }; [[ -n $_t_prs ]] && print -r -- "$_t_prs"; return 0; }
+  _t_cn() { print -r -- "notify $*" >>$d/calls; }
+  _t_prs=$'https://github.com/o/r/pull/7\tCONFLICTING\nhttps://github.com/o/r/pull/8\tMERGEABLE'
+
+  _z_agent_conflicts
+  check "conflict query"     "$(command grep -c 'q=is:pr is:open author:@me' $d/gh)" 1
+  check "conflict alert"     "$(<$d/calls)" "notify --sticky --session review-r-pr7 --title zse: PR conflict --message o/r#7 has merge conflicts"
+  check "conflict known"     "$(<$ZSE_AGENT_DIR/conflicts)" "https://github.com/o/r/pull/7"
+
+  # Within 30 min: no query.
+  _z_agent_conflicts
+  check "conflict interval"  "$(command grep -c '^gh ' $d/gh)" 1
+
+  # Still conflicting: no second alert. UNKNOWN keeps it known.
+  rm -f $d/calls; print 0 >$ZSE_AGENT_DIR/conflicts-at
+  _z_agent_conflicts
+  check "conflict no repeat" "$([[ -e $d/calls ]] && print called || print none)" none
+  _t_prs=$'https://github.com/o/r/pull/7\tUNKNOWN'
+  print 0 >$ZSE_AGENT_DIR/conflicts-at
+  _z_agent_conflicts
+  check "conflict unknown"   "$(<$ZSE_AGENT_DIR/conflicts)" "https://github.com/o/r/pull/7"
+
+  # Mergeable, then conflicting again: a new alert. Two new PRs: one
+  # alert without a session.
+  _t_prs=$'https://github.com/o/r/pull/7\tMERGEABLE'
+  print 0 >$ZSE_AGENT_DIR/conflicts-at
+  _z_agent_conflicts
+  check "conflict cleared"   "$(<$ZSE_AGENT_DIR/conflicts)" ""
+  _t_prs=$'https://github.com/o/r/pull/7\tCONFLICTING\nhttps://github.com/x/y/pull/3\tCONFLICTING'
+  print 0 >$ZSE_AGENT_DIR/conflicts-at
+  _z_agent_conflicts
+  check "conflict two"       "$(<$d/calls)" "notify --sticky --title zse: PR conflict --message 2 PRs have merge conflicts: o/r#7, x/y#3"
+
+  # gh fails: logged, the stamp stays, the next tick tries again.
+  rm -f $d/calls; print 0 >$ZSE_AGENT_DIR/conflicts-at; _t_cgh_rc=1
+  _z_agent_conflicts
+  check "conflict gh fail"   "$(command grep -c 'WARN agent .*PR conflict check failed' $ZSE_LOG)" 1
+  check "conflict retry"     "$(<$ZSE_AGENT_DIR/conflicts-at)" 0
+
+  # Off.
+  _t_cgh_rc=0; rm -f $d/gh
+  ZSE_CONFLICT_CHECK_S=0 _z_agent_conflicts
+  check "conflict off"       "$([[ -e $d/gh ]] && print called || print none)" none
+  unfunction _t_cto _t_cgh _t_cn
+  unset ZSE_REG_LOADED
+  rm -rf $d
+}
+
 # Background agent and resource stats (#78): fake ps, sysctl,
 # memory_pressure and pmset; temp state dirs; no launchd, no real zse-hib.
 () {
   local d=$(mktemp -d) out f
   local ZSE_STATE_DIR=$d/sessions ZSE_METRICS_DIR=$d/metrics ZSE_AGENT_DIR=$d/agent ZSE_LOG=$d/zse.log
   local ZSE_PS=_t_ps ZSE_SYSCTL=_t_sysctl ZSE_MEMPRESSURE=_t_mp ZSE_PMSET=_t_pmset ZSE_HIB=_t_hib ZSE_SOURCE=
-  local ZSE_FRICTION_CMD=_t_fr
+  local ZSE_FRICTION_CMD=_t_fr ZSE_CONFLICT_CHECK_S=0
   local -i _t_fr_rc=0
   local _t_batt="Now drawing from 'AC Power'"$'\n'" -InternalBattery-0 (id=1)	10%; charging"
   local -i _t_hib_rc=0
