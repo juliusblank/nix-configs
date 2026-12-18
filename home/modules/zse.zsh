@@ -2492,6 +2492,9 @@ typeset -gi ZSE_REQ_MIN_AGE=${ZSE_REQ_MIN_AGE:-20}
 # ZSE_REQ_RETRY_MAX seconds (ZSE_REQ_RETRY=0: none).
 typeset -gi ZSE_REQ_RETRY=${ZSE_REQ_RETRY:-1} ZSE_REQ_RETRY_MAX=${ZSE_REQ_RETRY_MAX:-120}
 typeset -gi ZSE_REQ_SLACK_TIMEOUT=${ZSE_REQ_SLACK_TIMEOUT:-300}
+# Hours without a good Slack search (and a failed last run) before the
+# agent alerts once (_z_agent_slack_down); 0 = off.
+typeset -gi ZSE_REQ_SLACK_ALERT_H=${ZSE_REQ_SLACK_ALERT_H:-24}
 # The Slack and Linear search (claude -p, Haiku, only the tools below). The
 # model only runs the calls: zse reads the raw tool results from the
 # stream-json output and finds the PR links itself (_z_req_slack_parse).
@@ -2502,11 +2505,13 @@ typeset -g ZSE_REQ_SLACK_TOOLS=mcp__claude_ai_Slack__slack_search_public_and_pri
 typeset -g ZSE_REQ_LINEAR_SEARCH=${ZSE_REQ_LINEAR_SEARCH:-'is:pr archived:false'}
 typeset -g ZSE_REQ_SLACK_PROMPT='Make these tool calls, one after the other, and nothing else. Do not summarise, filter or repeat the results.
 1. Read my own Slack profile with the Slack profile tool (no user ID).
-2. Run each of these Slack searches with the Slack search tool. When a result gives a cursor for the next page, run the same query again with that cursor, until the result says "End of results":
+2. Run each of these Slack searches with the Slack search tool, with the filters and keywords exactly as given, an empty natural_language_query and include_context false. When a result gives a cursor for the next page, run the same search again with that cursor, until the result says "End of results":
 QUERIES
 3. Get my Linear notifications with the notifications tool, limit 50. While hasNextPage is true and the last notification was created on or after BEFORE, get the next page with the cursor.
 After the last call, reply DONE.'
-# The queries that the search must run (prefixes of the Slack queries);
+# The searches that must run: one Slack filter each (the tool's `filters`
+# field, with `after:` added), keywords `github` and `pull`; `@me` is no
+# filter of the search tool, so it becomes the keyword `<@<your user ID>>`.
 # _z_req_slack_queries adds `in:<ZSE_REQ_SH_CHANNEL> `.
 typeset -ga ZSE_REQ_SLACK_QUERIES=('is:dm ' 'to:me ' '@me ')
 
@@ -2952,11 +2957,21 @@ _z_req_slack_parse() {
         | {use: ($uses[.tool_use_id] // {name: "", input: {}}), body: (.content | body)}] as $res
     | ([$res[] | select(.use.name | test("slack_read_user_profile")) | .body | cap("User ID: (?<id>[A-Z0-9]+)").id
         | select(. != null)] | first) as $me
-    | [$res[] | select(.use.name | test("slack_search")) | {q: (.use.input.query // ""), r: (.body | fromjson? // {})}] as $searches
+    # The search tool takes `filters` and `keywords` (since 2026-12); `query` is the old form.
+    | [$res[] | select(.use.name | test("slack_search"))
+        | {q: (.use.input.query // ([.use.input.filters // "", (.use.input.keywords // [] | join(" "))] | join(" "))),
+           r: (.body | fromjson? // {})}] as $searches
     | [$uses[] | .input.cursor? | select(. != null)] as $cursors
     | ([$searches[] | .r.pagination_info? // "" | cap("cursor `(?<c>[^`]+)`").c | select(. != null)
         | select(. as $c | $cursors | index($c) | not)] | length) as $missing_pages
-    | ([$queries | split("\n")[] | . as $p | select([$searches[] | .q | startswith($p)] | any | not)]) as $missing_queries
+    # A search counts when its filter is one word of the query, in any order;
+    # `@me` also counts as the keyword `<@<my ID>>`.
+    | ([$queries | split("\n")[] | . as $p | ($p | rtrimstr(" ")) as $w
+        | select([$searches[] | .q | split(" ") | (index($w) != null)
+            or ($w == "@me" and $me != null and index("<@" + $me + ">") != null)] | any | not)]) as $missing_queries
+    # Claude Code saves a large tool result to a file: its messages are not in the stream.
+    | ([$res[] | select(.use.name | test("slack_search")) | select(.body | startswith("<persisted-output>"))]
+        | length) as $persisted
     | [$searches[] | (.r.results? // "") | split("\n### Result ")[1:][]
         | cap("\nChannel: (?<chan>[^\n]*)") as $c
         | cap("\nFrom: (?<name>[^\n]*?)(?: <[^>\n]*>)? \\(ID: (?<id>[A-Z0-9]+)\\)(?<rest>[^\n]*)") as $f
@@ -2979,6 +2994,7 @@ _z_req_slack_parse() {
     | {error: (if $me == null then "no Slack profile"
                elif ($missing_queries | length) > 0 then "missing searches: " + ($missing_queries | join(", "))
                elif $missing_pages > 0 then "\($missing_pages) Slack result pages not fetched"
+               elif $persisted > 0 then "\($persisted) Slack result pages too large (saved to a file)"
                elif ([$res[] | select(.use.name | test("get_notifications"))] | length) == 0 then "no Linear notifications"
                else null end),
        items: ($slack | group_by([.url, .via]) | map(if .[0].via == "sh" then .[] else min_by(.at) end)),
@@ -3019,7 +3035,13 @@ _z_req_slack() {
   since=$((now - ZSE_REQ_DAYS * 86400))
   local p qs=() reply
   _z_req_slack_queries
-  for q in $reply; do qs+=("   - \`${q}github.com/ pull after:BEFORE\`"); done
+  for q in $reply; do
+    if [[ $q == '@me ' ]]; then
+      qs+=("   - filters \`after:BEFORE\`, keywords \`[\"github\", \"pull\", \"<@MY_ID>\"]\` (MY_ID: my User ID from step 1)")
+    else
+      qs+=("   - filters \`${q}after:BEFORE\`, keywords \`[\"github\", \"pull\"]\`")
+    fi
+  done
   p=${ZSE_REQ_SLACK_PROMPT//QUERIES/${(pj:\n:)qs}}
   p=${p//BEFORE/$(TZ=UTC strftime '%Y-%m-%d' $((since - 86400)))}
   out=$(
@@ -5232,6 +5254,7 @@ _z_agent_run() {
   _z_agent_hib
   _z_agent_friction
   _z_agent_conflicts
+  _z_agent_slack_down
   return 0
 }
 
@@ -5438,6 +5461,32 @@ _z_agent_conflicts() {
   ${ZSE_NOTIFY:-zse-notify} --sticky ${sess:+--session} ${sess:+$sess} \
     --title "zse: PR conflict" --message "$msg" >/dev/null 2>&1 \
     || _z_log warn agent "zse-notify failed for the PR conflict alert"
+  return 0
+}
+
+# _z_agent_slack_down — one zse-notify banner when the Slack request
+# source has had no good run for ZSE_REQ_SLACK_ALERT_H hours (default 24;
+# 0 = off) and its last run failed (slack.error). The source runs only while
+# the requests view is open, so an old last-slack-search alone is no
+# outage. One alert per outage: $ZSE_AGENT_DIR/slack-down holds the time of
+# the last good run that the alert was for. ZSE_NOTIFY: tests stub it.
+_z_agent_slack_down() {
+  emulate -L zsh
+  zmodload -F zsh/datetime b:strftime p:EPOCHSECONDS
+  ((ZSE_REQ_SLACK_ALERT_H > 0)) && ((${ZSE_REQ_SOURCES[(Ie)slack]})) || return 0
+  local errf=$ZSE_REQ_DIR/slack.error state=$ZSE_AGENT_DIR/slack-down why since
+  [[ -r $errf ]] || return 0
+  local -i last=0
+  [[ -r $ZSE_REQ_DIR/last-slack-search ]] && last=$(<$ZSE_REQ_DIR/last-slack-search)
+  ((EPOCHSECONDS - last >= ZSE_REQ_SLACK_ALERT_H * 3600)) || return 0
+  [[ -r $state && $(<$state) == $last ]] && return 0
+  print -r -- $last >|$state
+  why=${${(f)"$(<$errf)"}[2]}
+  ((last)) && since="since $(strftime '%a %H:%M' $last)" || since="no good run yet"
+  _z_log warn agent "Slack requests down ($since): $why"
+  ${ZSE_NOTIFY:-zse-notify} --title "zse: Slack requests down" \
+    --message "No Slack review requests $since: $why" >/dev/null 2>&1 \
+    || _z_log warn agent "zse-notify failed for the Slack alert"
   return 0
 }
 

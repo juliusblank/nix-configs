@@ -469,12 +469,13 @@ Context after:
   > not this one <https://github.com/o/r99/pull/99|ctx>
 "
 }
-# _t_search QUERY CURSOR PAGINATION MSG… — a Slack search call
+# _t_search FILTERS CURSOR PAGINATION MSG… — a Slack search call
 _t_search() {
   local q=$1 c=$2 pag=$3 body="# Search Results for: $1" i=0 input
   shift 3
   for m; do body+=$'\n### Result '"$((++i)) of $#"$'\n'"$m"$'\n---\n'; done
-  input=$(${ZSE_JQ:-jq} -nc --arg q "$q" --arg c "$c" '{query: $q} + (if $c == "" then {} else {cursor: $c} end)')
+  input=$(${ZSE_JQ:-jq} -nc --arg q "$q" --arg c "$c" '(if ($q | startswith("@me ")) then {filters: ($q | ltrimstr("@me ")), keywords: ["github", "pull", "<@U1>"]}
+    else {filters: $q, keywords: ["github", "pull"]} end) + {natural_language_query: "", include_context: false} + (if $c == "" then {} else {cursor: $c} end)')
   _t_call mcp__claude_ai_Slack__slack_search_public_and_private "$input" \
     "$(${ZSE_JQ:-jq} -nc --arg r "$body" --arg p "$pag" '{results: $r, pagination_info: $p}')"
 }
@@ -484,11 +485,11 @@ ZSE_REQ_DAYS=$(( (EPOCHSECONDS - $(TZ=UTC strftime -r '%Y-%m-%d' 2026-11-22)) / 
 _t_stream() {
   local end='End of results - No more pages available.' w="after:$(TZ=UTC strftime '%Y-%m-%d' $((EPOCHSECONDS - (ZSE_REQ_DAYS + 1) * 86400)))"
   _t_call mcp__claude_ai_Slack__slack_read_user_profile '{}' $'User ID: U1\nUsername: me'
-  _t_search "is:dm github.com/ pull $w" "" 'For the next page of results use cursor `C2`' \
+  _t_search "is:dm $w" "" 'For the next page of results use cursor `C2`' \
     "$(_t_msg DM Theo U2 2026-11-26T10:00:00Z 'stamp? <https://github.com/o/r1/pull/1/files#diff|github.com/o/r1/pull/1/files>')" \
     "$(_t_msg DM Me U1 2026-11-26T10:00:00Z 'mine <https://github.com/o/r11/pull/11|x>')" \
     "$(_t_msg DM Botty U3 2026-11-26T10:00:00Z 'digest <https://github.com/o/r12/pull/12|x>' bot)"
-  _t_search "is:dm github.com/ pull $w" C2 "$end" \
+  _t_search "is:dm $w" C2 "$end" \
     "$(_t_msg DM Bo U4 2026-11-25T10:00:00Z 'closed one <https://github.com/o/r5/pull/5|x>')" \
     "$(_t_msg DM Bot U5 2026-11-25T10:00:00Z 'my own <https://github.com/o/r7/pull/7|x>')" \
     "$(_t_msg DM Cy U6 $old_iso 'old <https://github.com/o/r6/pull/6|x>')" \
@@ -496,11 +497,11 @@ _t_stream() {
 > • <https://github.com/o/ws/pull/31|a>
 > • <https://github.com/o/ws/pull/26/changes|b>
 > • <https://github.com/o/ws/pull/32/changes#diff-b2|c> and <https://github.com/o/ws/issues/9|d>')"
-  _t_search "to:me github.com/ pull $w" "" "$end"
-  _t_search "@me github.com/ pull $w" "" "$end" \
+  _t_search "to:me $w" "" "$end"
+  _t_search "@me $w" "" "$end" \
     "$(_t_msg '#proj-x' Ann U8 2026-11-25T10:00:00Z 'review please <@U1|me> <https://github.com/o/r4/pull/4|x>')" \
     "$(_t_msg '#proj-y' Ann U8 2026-11-25T10:00:00Z 'group mention <!subteam^S1> <https://github.com/o/r13/pull/13|x>')"
-  _t_search "in:#support github.com/ pull $w" "" "$end" \
+  _t_search "in:#support $w" "" "$end" \
     "$(_t_msg '#support' Dan U10 2026-11-24T10:00:00Z 'SH: review? <https://github.com/o/r8/pull/8|x>')" \
     "$(_t_msg '#support' Eve U11 2026-11-25T10:00:00Z 'SH: not my shift <https://github.com/o/r9/pull/9|x>')" \
     "$(_t_msg '#support' Fay U12 2026-11-23T10:00:00Z 'SH: before my shift <https://github.com/o/r12/pull/12|x>')" \
@@ -546,7 +547,12 @@ check "slack parse text"  "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.items[0]
 check "slack parse at"    "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -r '.items[0].at')" 2026-11-26T10:00:00Z
 check "linear parse"      "$(print -r -- "$parsed" | ${ZSE_JQ:-jq} -c '[.linear[] | [.title, .from]]')" '[["Ten","Kim Lee"]]'
 check "slack page missing" "$(_t_stream | ${ZSE_JQ:-jq} -c 'select(.message.content[0].input.cursor? != "C2")' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "1 Slack result pages not fetched"
-check "slack query missing" "$(_t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.query? // "") | startswith("to:me") | not)' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "missing searches: to:me "
+check "slack query missing" "$(_t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.filters? // "") | startswith("to:me") | not)' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "missing searches: to:me "
+check "slack old query" "$(_t_stream | ${ZSE_JQ:-jq} -c '(.message.content[0] | select(.input.filters?) | .input) |= {query: ((if (.keywords | index("<@U1>")) then "@me " else "" end) + (.filters | sub("after:"; "github.com/ pull after:")))} + (if .cursor then {cursor} else {} end)' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" null
+check "slack filter order" "$(_t_stream | ${ZSE_JQ:-jq} -c '(.message.content[0].input | select(.filters?) | .filters) |= (split(" ") | reverse | join(" "))' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" null
+check "slack mention missing" "$(_t_stream | ${ZSE_JQ:-jq} -c '(.message.content[0].input | select(.keywords?) | .keywords) |= map(select(. != "<@U1>"))' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "missing searches: @me "
+check "slack persisted" "$(_t_stream | ${ZSE_JQ:-jq} -c '(select(.type == "user") | .message.content[0] | select(.content | tostring | contains("Ann")) | .content) |= "<persisted-output> Output too large (51.7KB)."' | _z_req_slack_parse | ${ZSE_JQ:-jq} -r .error)" "1 Slack result pages too large (saved to a file)"
+check "slack prompt filters" "$(_z_req_slack_queries; [[ $ZSE_REQ_SLACK_PROMPT == *'filters and keywords exactly'* ]] && print 1)" 1
 rm -f "$ZSE_REQ_DIR"/*.json(N) "$ZSE_REQ_DIR"/*.error(N)
 _z_req_fetch slack
 check "slack urls"        "$(${ZSE_JQ:-jq} -r '[.[].url] | join(",")' "$ZSE_REQ_DIR/slack.json")" "https://github.com/o/r1/pull/1,https://github.com/o/r10/pull/10,https://github.com/o/r12/pull/12,https://github.com/o/r4/pull/4,https://github.com/o/r8/pull/8"
@@ -572,7 +578,7 @@ plain=${${lines[6]#*$'\t'}//$'\e'\[[0-9;]#m/}
 check "slack reviewed"    "$([[ $plain == *"☑ reviewed $(_z_age 2026-11-26T12:00:00Z) ago"* ]] && print 1)" 1
 check "slack preview via" "$(_z_pick_preview https://github.com/o/r4/pull/4 | head -n 1)" "@ · Ann · 2026-11-25 10:00: review please <@U1|me> https://github.com/o/r4/pull/4"
 # A failed search keeps the earlier entries and gives the reason
-claude() { _t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.query? // "") | startswith("to:me") | not)'; }
+claude() { _t_stream | ${ZSE_JQ:-jq} -c 'select((.message.content[0].input.filters? // "") | startswith("to:me") | not)'; }
 _z_req_fetch slack
 check "slack keeps old"   "$(${ZSE_JQ:-jq} length "$ZSE_REQ_DIR/slack.json")" 5
 check "slack why"         "$(<$ZSE_REQ_DIR/slack.why)" "missing searches: to:me "
@@ -1434,6 +1440,35 @@ $ans" | _z_shift_roles_parse 2026-12-01T10:00:00Z)
   check "ls panel too narrow" "$(COLUMNS=70 _z_ls_panel; print $?)" 1
   unfunction zellij
   unset ZSE_REG_LOADED
+  rm -rf $d
+}
+
+# Slack outage alert: fake zse-notify, temp state, fixed times.
+() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  local d=$(mktemp -d)
+  local ZSE_REQ_DIR=$d/req ZSE_AGENT_DIR=$d/agent ZSE_LOG=$d/zse.log ZSE_NOTIFY=_t_sn
+  local -a ZSE_REQ_SOURCES=(github slack)
+  local -i ZSE_REQ_SLACK_ALERT_H=24
+  mkdir -p $ZSE_REQ_DIR $ZSE_AGENT_DIR
+  _t_sn() { print -r -- "notify $*" >>$d/calls; }
+  print $((EPOCHSECONDS - 2 * 3600)) >$ZSE_REQ_DIR/last-slack-search
+  print -l 10:00 'missing searches: @me ' >$ZSE_REQ_DIR/slack.error
+  _z_agent_slack_down
+  check "slack down young"  "$([[ -e $d/calls ]] && print called || print none)" none
+  print $((EPOCHSECONDS - 30 * 3600)) >$ZSE_REQ_DIR/last-slack-search
+  rm $ZSE_REQ_DIR/slack.error
+  _z_agent_slack_down
+  check "slack down no err" "$([[ -e $d/calls ]] && print called || print none)" none
+  print -l 10:00 'missing searches: @me ' >$ZSE_REQ_DIR/slack.error
+  _z_agent_slack_down
+  check "slack down alert"  "$([[ $(<$d/calls) == *'--title zse: Slack requests down'*'missing searches: @me'* ]] && print 1)" 1
+  _z_agent_slack_down
+  check "slack down once"   "$(wc -l <$d/calls | tr -d ' ')" 1
+  ZSE_REQ_SLACK_ALERT_H=0 rm -f $ZSE_AGENT_DIR/slack-down
+  ZSE_REQ_SLACK_ALERT_H=0 _z_agent_slack_down
+  check "slack down off"    "$(wc -l <$d/calls | tr -d ' ')" 1
   rm -rf $d
 }
 
