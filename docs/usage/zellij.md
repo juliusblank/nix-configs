@@ -564,7 +564,9 @@ support Claude pane (drafts only; locked when you are not SH); `v`, `y`,
 | `ZSE_REL_INFRA_TZ`, `_INFRA_HOURS`, `_INFRA_FRI` | the same | infra deploy window |
 | `ZSE_REL_FREEZE_FROM`, `ZSE_REL_FREEZE_TO` | empty (none) | infra freeze, inclusive dates |
 | `ZSE_REQ_SH_CHANNEL` | empty | the support channel (also the requests view) |
-| `ZSE_SH_SLACK_QUERIES` | empty | Slack searches for the SH requests (the user groups), one per item |
+| `ZSE_SH_SLACK_QUERIES` | empty | Slack searches for the SH requests, one per item: a user group as `<!subteam^<group ID>>` (sent as a keyword; the search tool has no user-group filter), else Slack search filters |
+| `ZSE_SH_REQ_PAGES` | 10 | Result pages per Slack search (20 messages each), until the week start |
+| `ZSE_SH_CLAUDE_TIMEOUT` | 600 | Seconds for one `claude -p` call of the support pane |
 | `ZSE_SH_TEAM_SLACK_IDS`, `ZSE_SH_DONE_EMOJI` | empty, `white_check_mark` | a thread reply from these users or these reactions close a request |
 | `ZSE_SH_INC_TEAMS` | empty (all) | incident.io team IDs for the incident rows |
 | `ZSE_SH_ALERT_PRIORITY` | empty (off) | the alert priority ID of an Urgent alert |

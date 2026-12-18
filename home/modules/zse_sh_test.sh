@@ -21,7 +21,7 @@ export ZSE_WORK_CONFIG=$tmp/work.zsh
 cat >"$ZSE_WORK_CONFIG" <<'WORK'
 ZSE_REPO_SHORT[example-services]=svc
 ZSE_REQ_SH_CHANNEL='#support'
-ZSE_SH_SLACK_QUERIES=('@example-support' '@example-release')
+ZSE_SH_SLACK_QUERIES=('<!subteam^S0EXAMPLE1>' 'in:#example-ops')
 ZSE_SH_TEAM_SLACK_IDS=(UTEAM1 UTEAM2)
 ZSE_SH_DONE_EMOJI=(white_check_mark example-done)
 ZSE_SH_INC_TEAMS=(TEAMA TEAMB)
@@ -74,7 +74,7 @@ ZSE_NOW=$(ep 2026-12-01T10:00:00Z) # Tuesday
 
 # ----- Work file -----
 check "work channel"      "$SH_CHANNEL" "#support"
-check "work queries"      "$(req_queries | paste -sd'|' -)" "@example-support|@example-release|in:#support"
+check "work queries"      "$(req_queries | paste -sd'|' -)" "<!subteam^S0EXAMPLE1>|in:#example-ops|in:#support"
 check "work arrays"       "$TEAM_IDS/$DONE_EMOJI" $'UTEAM1\nUTEAM2/white_check_mark\nexample-done'
 check "work labels"       "$(jq -c .labels <<<"$(cfg_json)")" '["CI Flake","AWS Cost","Type: Request"]'
 check "work done"         "$(jq -c .done <<<"$(cfg_json)")" '["white_check_mark","example-done"]'
@@ -88,7 +88,10 @@ check "inc prompt missed" "$(grep -c 'created_after "2026-11-30T00:00:00Z"' <<<"
 check "inc prompt alert"  "$(grep -c 'priority \["PRIOURGENT"\]' <<<"$p")" 1
 check "inc prompt ro"     "$(grep -c 'Never acknowledge' <<<"$p")" 1
 p=$(req_prompt "$ZSE_NOW")
-check "req prompt"        "$(grep -c -- '- in:#support after:2026-11-29' <<<"$p")" 1
+check "req prompt"        "$(grep -c -- '- filters `in:#support after:2026-11-29`, no keywords' <<<"$p")" 1
+check "req prompt group"  "$(grep -c -- '- filters `after:2026-11-29`, keywords `\["<!subteam^S0EXAMPLE1>"\]`' <<<"$p")" 1
+check "req prompt filter" "$(grep -c -- '- filters `in:#example-ops after:2026-11-29`, no keywords' <<<"$p")" 1
+check "req prompt pages"  "$(grep -c -- 'at most 10 pages per search' <<<"$p")" 1
 
 # ----- Fetch: the stub answers, the cache, the allow-lists -----
 cat >"$tmp/answer.inc" <<'JSON'
