@@ -960,6 +960,10 @@ sessions: stop them with `zse stop --all` before you change it, and run
     for when the limit resets (if within `ZSE_REQ_RETRY_MAX` seconds,
     120; the reason then says `rate limit, retry 10:24:05`) and searches
     that source not before it; `ZSE_REQ_RETRY=0` turns the retry off.
+    When the Slack source has had no good run for `ZSE_REQ_SLACK_ALERT_H`
+    hours (24; 0 = off) and its last run failed, the agent (`zse agent
+    tick`) shows one banner per outage, `zse: Slack requests down`, with
+    the reason.
     PRs that belong together stay together (both views): a stack (a PR
     based on another listed PR's branch) shows as one block, base first,
     the PRs above it indented with `├` / `└`; PRs with the same ticket ID
