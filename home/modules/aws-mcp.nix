@@ -1,3 +1,4 @@
+# Test of the ci:build label (roadmap #88); this PR is not merged.
 {
   config,
   lib,
