@@ -3,10 +3,16 @@
 # Labels are declared in terraform/github-labels.tf; path → label mapping lives
 # in .github/labeler.yml. `sync-labels: true` removes labels that no longer
 # apply after a PR's file list changes, so stale labels don't pile up.
+#
+# Trigger: `pull_request`, not `pull_request_target`. Since 2026-12-03 GitHub
+# blocks `pull_request_target` on public repos without an Actions policy (every
+# run ended in `startup_failure`). All PRs here come from branches of this repo,
+# so `pull_request` gets a write token. Dependabot PRs get a read-only token and
+# stay unlabelled (continue-on-error below).
 name: PR labeler
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
