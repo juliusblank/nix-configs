@@ -142,6 +142,7 @@ let
       pkgs.coreutils
       pkgs.gnugrep
       pkgs.gnused
+      pkgs.awscli2
       awsMcpConfig
     ];
     text = ''
@@ -188,6 +189,15 @@ let
       # credentials from the environment.
       unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_SESSION_EXPIRATION AWS_CREDENTIAL_EXPIRATION
       export AWS_CONFIG_FILE=$cfg AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_MCP_PROXY_PROFILES="''${list[*]}"
+      # Get the credentials once before the proxy starts: the proxy asks for new
+      # ones for each request (two at once at the start) and hangs, with no reply
+      # to initialize, when the credential_process fails. One lookup here also
+      # refreshes the MFA session (one YubiKey touch) for the requests after it.
+      if ! err=$(timeout "''${AWS_MCP_PREFLIGHT_S:-25}" aws configure export-credentials \
+        --profile "''${list[0]}" --format process 2>&1 >/dev/null); then
+        echo "aws-mcp: no credentials for ''${list[0]}: ''${err:-timeout}" >&2
+        exit 1
+      fi
       exec "''${cmd[@]}"
     '';
   };
