@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 84 | 🚧 In progress | zse: picker preview with labels, aligned fields and readable times (concinnity) | Built; next: deploy. The preview of a session in `zse pick` is a plain `key: value` dump (full paths, ISO times, empty fields). New: a top line of coloured labels (name, use case, PR, AWS profile, hint), the other fields aligned behind dim dot leaders, `~` for the home folder, times as `today at 06:30`, a short clickable PR link, and the status lines (review, hibernation, stale) below a rule. Spec in *zse: picker preview* below. |
 | 83 | 🚧 In progress | zse: friction collector and weekly triage (all Claude sessions) | Built; next: deploy, one day of scans, the first weekly triage. Collect what goes wrong in every Claude session (tool errors, sandbox denials, timeouts, retries, my corrections, Claude's own failure reports), group it by a signature, and triage the groups once a week: root cause, then one fix proposal at a time, as a PR to the repo that owns the cause. Collector: `zse-friction scan`, once a day from the #78 agent, no LLM, local only. Triage: a weekly picker row opens a session with the user skill `/friction`. Reuses the #68 weekly-row pattern and the proposal style of the shared `improve` command; does not replace them. Spec in *zse: friction collector and triage* below. |
 | 82 | 🚧 In progress | Explorations: `/explore` as a user skill, work explorations outside the repo | `/explore` was a project skill, so a session started in another repo (for example `zse -l explore <slug>` in a work repo) had no `/explore` and dropped its arguments. The skill moves to a home-manager file (`~/.claude/skills/explore/`, both hosts), so every session has it. Where the files go: the start repo's `docs/explorations/` when that folder exists (this repo, private DJ topics: unchanged), else `ZSE_EXPLORE_DIR` (default `~/.config/zse/explorations/`, local, untracked). A work topic never lands in this public repo. `zse -l explore` outside such a repo makes no worktree. Built; next: deploy on both hosts and the *Done when* checks. Spec in *Explorations → User skill (roadmap #82)*. |
 | 80 | 🚧 In progress | zse: `oncall` layout, a radar for the on-call engineer (concinnity) | Step 1: `zse -l oncall`, the on-call roles lookup (`ZSE_ONCALL_SCHEDULE`) and the radar tab (`zse-radar`: pages, incidents, firing alerts); next: change feed and health line, then automatic incident choice and muting. One `oncall` session per week, quiet by default: a radar tab with pages and escalations to you, firing alerts, open incidents of all teams and what changed in the last 2 h; the incident tab of #55 with the incident chosen automatically when you are paged into one or lead it; review and request alerts muted while you are on call. Spec in *zse: on-call layout* below. |
@@ -884,6 +885,43 @@ known); a dashboard; data from other machines.
 **Done when:** tests, `just lint`, `just check` and `just build concinnity` pass; after a
 deploy and one day, `zse-friction report` lists groups from at least two projects; the
 first weekly triage ends with every new group in a state.
+### zse: picker preview (roadmap #84)
+
+> **Built (2026-12-17), not deployed yet.** The preview pane of `zse pick` (`_z_pick_preview`) shows a session as
+> `key: value` lines from the registry: full paths, ISO times, empty fields, and `wt`
+> next to the same `worktree`.
+
+**Layout** (width `FZF_PREVIEW_COLUMNS`):
+
+1. **Labels**, one line: the session name, then `use_case`, `pr` (`#8267`),
+   `aws_profile` (one label per profile) and `hint`, spread evenly over the width (one
+   space apart when they do not fit). A label is ` text ` on a dark background with a
+   light text colour of the same hue: the name and `use_case` take the session's shade
+   (`ZSE_SHADE_RGB`); `pr`, `aws_profile` and `hint` each have one fixed, quieter hue.
+   Empty fields get no label.
+2. **Fields**, one per line, the value in one column for all: `key:` then dim grey dots
+   up to that column (`dir:..........~/github/o/r`). Order: `title`, `ticket`, `url`,
+   `dir`, `worktree`, `created`, `aws_reason`. `$HOME` is `~` in every path. `url` of a
+   GitHub PR is an OSC 8 link with the text `<repo>#<n>`. `worktree` is shown relative to
+   `dir` (`.claude/worktrees/pr-8267`); `wt` is shown only when there is no worktree
+   line. `created` has `· started <time>` when `last_started` is another time. A long
+   value wraps under its own column.
+3. **Status**, below a dim rule, in the same aligned form: `hibernated`, `news`,
+   `would stop`, `review`, `stale` / `no activity`, the review icon in the colour of the
+   list.
+
+**Times:** `today at 06:30`, `yesterday at 14:10`, `Mon at 09:00` (the last 6 days),
+`12 Dec at 09:00` (this year), `12 Dec 2025` (older); local time. One helper,
+`_z_when_r`, for every time in the preview.
+
+**Plain mode:** with `NO_COLOR` or `ZSE_UI=plain`: no colours and no link, labels as
+`[text]`, the dots stay.
+
+**Tests** (`zse_test.zsh`, `NO_COLOR`): the label line (order, empty fields left out,
+spread to the width, one space when too wide), the aligned fields and `~`, the PR link
+text, `worktree` relative and `wt` hidden, `created` with and without `started`, the
+times of `_z_when_r` (today, yesterday, this week, this year, older), wrap of a long
+title, and the status lines.
 
 ## Infrastructure
 
