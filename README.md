@@ -240,7 +240,7 @@ just backup-check        # verify backup integrity (10 % sample)
 ├── justfile               # all task recipes
 ├── home/
 │   ├── common.nix         # shared tools + shell config (all hosts)
-│   ├── claude-skills/     # user skills for Claude Code (explore), installed to ~/.claude/skills
+│   ├── claude-skills/     # user skills for Claude Code (explore, friction), installed to ~/.claude/skills
 │   ├── darwin.nix         # macOS-specific home additions
 │   ├── ghostty.nix        # Ghostty terminal config (imported by darwin.nix)
 │   └── modules/
@@ -271,6 +271,8 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse-notify.sh  # zse notifications: alerter in the background, click → zse switch; osascript fallback
 │       ├── zse-hib.sh     # automatic hibernation: rules, watch of stopped sessions, close row (zse-hib tick | plan; run by the zse agent)
 │       ├── zse_hib_test.sh  # unit checks for zse-hib (bash home/modules/zse_hib_test.sh)
+│       ├── zse-friction.sh / .jq  # friction collector: events from all Claude transcripts, groups, states (zse-friction tick | scan | report | show | set; run by the zse agent)
+│       ├── zse_friction_test.sh  # unit checks for zse-friction (bash home/modules/zse_friction_test.sh)
 │       ├── zse_notify_test.sh  # unit checks for zse-notify (bash home/modules/zse_notify_test.sh)
 │       ├── zse-handover.sh  # shift layout: handover pane (week facts, draft, copy, Slack draft)
 │       ├── zse_handover_test.sh  # unit checks for zse-handover (bash home/modules/zse_handover_test.sh)

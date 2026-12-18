@@ -1120,6 +1120,49 @@ unfunction claude
   rm -rf $d
 }
 
+# Weekly friction triage (#83): off, no groups, never triaged, not due,
+# due; row, preview and session
+() {
+  local d=$(mktemp -d)
+  local ZSE_FRICTION_DIR=$d/state ZSE_FRICTION_CONF=$d/conf ZSE_FRICTION_REPO=$d/repo
+  local ZSE_FRICTION_CMD=_t_fr
+  _t_fr() { print -r -- "SIG      STATE"; print -r -- "abcd1234 new"; }
+  mkdir -p $ZSE_FRICTION_DIR
+  _z_friction_due_r
+  check "friction no groups" "$REPLY" ""
+  print -r -- '{"a":{"state":"new","count":3},"b":{"state":"new","count":1},"c":{"state":"regressed","count":2},"d":{"state":"fixed","count":9}}' >$ZSE_FRICTION_DIR/groups.json
+  print off >$ZSE_FRICTION_CONF
+  _z_friction_due_r
+  check "friction off"      "$REPLY" ""
+  check "friction off row"  "$(FZF_COLUMNS=120 _z_req_lines | command grep -c '^zse:friction')" 0
+  rm -f $ZSE_FRICTION_CONF
+  _z_friction_due_r
+  check "friction first"    "$REPLY" "1 1"
+  check "friction row"      "$(FZF_COLUMNS=120 _z_req_lines | command grep -c '^zse:friction	.*weekly: friction, 1 new / 1 regressed groups')" 1
+  print -r -- "$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 2 * 86400)))" >$ZSE_FRICTION_DIR/last-triage
+  _z_friction_due_r
+  check "friction not due"  "$REPLY" ""
+  local old=$(TZ=UTC strftime '%Y-%m-%dT%H:%M:%SZ' $((EPOCHSECONDS - 8 * 86400)))
+  print -r -- "$old" >$ZSE_FRICTION_DIR/last-triage
+  _z_friction_due_r
+  check "friction due"      "$REPLY" "1 1"
+  print -r -- '{"d":{"state":"fixed","count":9},"b":{"state":"new","count":1}}' >$ZSE_FRICTION_DIR/groups.json
+  _z_friction_due_r
+  check "friction nothing open" "$REPLY" ""
+  check "friction preview"  "$(_z_pick_preview zse:friction | command grep -c -e "^last triage: $old" -e '^last scan: never' -e '^abcd1234 new')" 3
+  _zse_switch() { print -r -- "switch $1" >$d/switched; }
+  _z_friction_open
+  local name=$(<$d/switched)
+  name=${name#switch }
+  check "friction session"  "$name" "code-friction-$(strftime '%Y%m%d' $EPOCHSECONDS)"
+  check "friction use case" "$(_z_reg_get $name use_case) $(_z_reg_get $name dir)" "code $ZSE_FRICTION_REPO"
+  check "friction prompt"   "$(_z_reg_get $name prompt)" "/friction"
+  rm -f "$(_z_reg_file $name)"
+  unfunction _zse_switch _t_fr
+  source "$ZSE_TEST_SRC"  # brings back the real _zse_switch
+  rm -rf $d
+}
+
 # Requests view (_z_req_prinfo): a Botty PR names the requester from its
 # footer, not the first assignee; no footer: Botty.
 () {
@@ -1320,6 +1363,8 @@ $ans" | _z_shift_roles_parse 2026-12-01T10:00:00Z)
   local d=$(mktemp -d) out f
   local ZSE_STATE_DIR=$d/sessions ZSE_METRICS_DIR=$d/metrics ZSE_AGENT_DIR=$d/agent ZSE_LOG=$d/zse.log
   local ZSE_PS=_t_ps ZSE_SYSCTL=_t_sysctl ZSE_MEMPRESSURE=_t_mp ZSE_PMSET=_t_pmset ZSE_HIB=_t_hib ZSE_SOURCE=
+  local ZSE_FRICTION_CMD=_t_fr
+  local -i _t_fr_rc=0
   local _t_batt="Now drawing from 'AC Power'"$'\n'" -InternalBattery-0 (id=1)	10%; charging"
   local -i _t_hib_rc=0
   unset ZSE_REG_LOADED
@@ -1346,6 +1391,7 @@ PS
   _t_mp() { print -l 'The system has 38654705664 (2359296 pages with a page size of 16384).' 'System-wide memory free percentage: 48%'; }
   _t_pmset() { print -r -- "$_t_batt"; }
   _t_hib() { print -r -- "hib $*" >>$d/calls; print "hib says hi"; return $_t_hib_rc; }
+  _t_fr() { print -r -- "friction $*" >>$d/calls; return $_t_fr_rc; }
   _z_stale_refresh() { print stale >>$d/calls; }
 
   out=$(_z_agent_sample)
@@ -1359,14 +1405,16 @@ PS
   f=($ZSE_METRICS_DIR/res-*.jsonl(N))
   check "agent run file"     "${f:t}" "res-$(TZ=UTC strftime %Y-%m $EPOCHSECONDS).jsonl"
   check "agent run line"     "$(wc -l <$f | tr -d ' ')" 1
-  check "agent hib hook"     "$(<$d/calls)" $'stale\nhib tick'
-  _t_hib_rc=3; rm -f $d/calls
+  check "agent hib hook"     "$(<$d/calls)" $'stale\nhib tick\nfriction tick'
+  _t_hib_rc=3 _t_fr_rc=4; rm -f $d/calls
   _z_agent_run
   check "agent hib fail ok"  "$(wc -l <$f | tr -d ' ')" 2
   check "agent hib fail log" "$(grep -c 'ERROR agent .*zse-hib tick failed (exit 3)' $ZSE_LOG)" 1
   check "agent hib output"   "$(grep -c '  | hib says hi' $ZSE_LOG)" 1
+  check "agent friction fail" "$(grep -c 'ERROR agent .*zse-friction tick failed (exit 4)' $ZSE_LOG)" 1
+  _t_fr_rc=0
   rm -f $d/calls
-  ZSE_HIB=_t_no_such_hib _z_agent_run
+  ZSE_HIB=_t_no_such_hib ZSE_FRICTION_CMD=_t_no_such_fr _z_agent_run
   check "agent no hib"       "$([[ -e $d/calls ]] && print called || print none)" none
 
   # On battery below 20 %: nothing; on battery above: a sample.
