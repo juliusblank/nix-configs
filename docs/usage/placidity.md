@@ -84,8 +84,8 @@ to wrap `ExecStart` in a pseudo terminal (`script -qfc` or `abduco`) in
 
 ## Checks (*Done when* in the spec)
 
-- [ ] `ssh jbl@placidity` over the LAN and over Tailscale (`ssh jbl@placidity.<tailnet>.ts.net`)
-- [ ] a session started on the phone runs on placidity while serenity is off
+- [x] `ssh jbl@placidity` over the LAN and over Tailscale (`ssh jbl@placidity.<tailnet>.ts.net`)
+- [x] a session started on the phone runs on placidity while serenity is off
 - [ ] `sudo systemctl kill claude-remote` → push message on the phone, service back after 15 s
 - [ ] pull the power plug, plug it in: placidity starts by itself and the service comes back
       (if not: the `setpci` register in `hosts/placidity/configuration.nix` is wrong for this model)
