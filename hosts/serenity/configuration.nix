@@ -96,11 +96,20 @@
     home = "/Users/jbl";
   };
 
-  # Ensure Homebrew paths are available in the shell
-  environment.systemPath = [
-    "/opt/homebrew/bin"
-    "/opt/homebrew/sbin"
-  ];
+  environment = {
+    # Ensure Homebrew paths are available in the shell
+    systemPath = [
+      "/opt/homebrew/bin"
+      "/opt/homebrew/sbin"
+    ];
+
+    # Tailscale (services.tailscale below): tailscaled writes /etc/resolver itself
+    # (ts.net, <tailnet>.ts.net, 100.64/10 reverse zones; only *.ts.net goes to
+    # MagicDNS). The module's static ts.net is a symlink into the store, which tailscaled
+    # refuses to write ("openat ts.net: path escapes from parent"), so `tailscale status`
+    # showed a DNS health warning.
+    etc."resolver/ts.net".enable = false;
+  };
 
   programs.zsh = {
     enable = true;
@@ -119,9 +128,8 @@
   security.pam.services.sudo_local.touchIdAuth = true;
 
   # Tailscale (roadmap #92): tailscaled from nixpkgs as a launchd daemon, CLI only (no
-  # menu bar app, no system extension; do not install the app as well). The module's
-  # /etc/resolver/ts.net sends only *.ts.net names to MagicDNS. Log in once with
-  # `sudo tailscale up`. Access rules: terraform/tailscale.tf.
+  # menu bar app, no system extension; do not install the app as well). Log in once with
+  # `sudo tailscale up`. Access rules: terraform/tailscale.tf. DNS: environment.etc above.
   services.tailscale.enable = true;
 
   homebrew = {
