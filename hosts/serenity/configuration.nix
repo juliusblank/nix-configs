@@ -118,6 +118,12 @@
 
   security.pam.services.sudo_local.touchIdAuth = true;
 
+  # Tailscale (roadmap #92): tailscaled from nixpkgs as a launchd daemon, CLI only (no
+  # menu bar app, no system extension; do not install the app as well). The module's
+  # /etc/resolver/ts.net sends only *.ts.net names to MagicDNS. Log in once with
+  # `sudo tailscale up`. Access rules: terraform/tailscale.tf.
+  services.tailscale.enable = true;
+
   homebrew = {
     enable = true;
     user = "jbl";

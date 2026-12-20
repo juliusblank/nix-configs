@@ -63,7 +63,10 @@ tf-import-backend:
     set -euo pipefail
     TF_VAR_github_token=$(op read "op://github_nix-configs/GitHub PAT nix-configs/token")
     TF_VAR_op_service_account_token=$(op read "op://infrastructure/github-actions-nix-configs/token")
-    export TF_VAR_github_token TF_VAR_op_service_account_token
+    TF_VAR_tailscale_oauth_client_id=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_id")
+    TF_VAR_tailscale_oauth_client_secret=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_secret")
+    export TF_VAR_github_token TF_VAR_op_service_account_token \
+        TF_VAR_tailscale_oauth_client_id TF_VAR_tailscale_oauth_client_secret
 
     echo "==> Importing state backend resources into tofu..."
     cd terraform
@@ -81,7 +84,10 @@ tf-import-user:
     set -euo pipefail
     TF_VAR_github_token=$(op read "op://github_nix-configs/GitHub PAT nix-configs/token")
     TF_VAR_op_service_account_token=$(op read "op://infrastructure/github-actions-nix-configs/token")
-    export TF_VAR_github_token TF_VAR_op_service_account_token
+    TF_VAR_tailscale_oauth_client_id=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_id")
+    TF_VAR_tailscale_oauth_client_secret=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_secret")
+    export TF_VAR_github_token TF_VAR_op_service_account_token \
+        TF_VAR_tailscale_oauth_client_id TF_VAR_tailscale_oauth_client_secret
 
     echo "==> Importing nix-configs-infra IAM user into tofu..."
     cd terraform
@@ -95,7 +101,10 @@ setup-github:
     set -euo pipefail
     TF_VAR_github_token=$(op read "op://github_nix-configs/GitHub PAT nix-configs/token")
     TF_VAR_op_service_account_token=$(op read "op://infrastructure/github-actions-nix-configs/token")
-    export TF_VAR_github_token TF_VAR_op_service_account_token
+    TF_VAR_tailscale_oauth_client_id=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_id")
+    TF_VAR_tailscale_oauth_client_secret=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_secret")
+    export TF_VAR_github_token TF_VAR_op_service_account_token \
+        TF_VAR_tailscale_oauth_client_id TF_VAR_tailscale_oauth_client_secret
 
     cd terraform
     tofu init
@@ -531,7 +540,10 @@ tf-import resource id:
     set -euo pipefail
     TF_VAR_github_token=$(op read "op://github_nix-configs/GitHub PAT nix-configs/token")
     TF_VAR_op_service_account_token=$(op read "op://infrastructure/github-actions-nix-configs/token")
-    export TF_VAR_github_token TF_VAR_op_service_account_token
+    TF_VAR_tailscale_oauth_client_id=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_id")
+    TF_VAR_tailscale_oauth_client_secret=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_secret")
+    export TF_VAR_github_token TF_VAR_op_service_account_token \
+        TF_VAR_tailscale_oauth_client_id TF_VAR_tailscale_oauth_client_secret
     cd terraform && tofu import {{resource}} {{id}}
 
 # Run tofu plan
@@ -543,7 +555,10 @@ tf-plan:
     # so a failed op read would silently set an empty variable.
     TF_VAR_github_token=$(op read "op://github_nix-configs/GitHub PAT nix-configs/token")
     TF_VAR_op_service_account_token=$(op read "op://infrastructure/github-actions-nix-configs/token")
-    export TF_VAR_github_token TF_VAR_op_service_account_token
+    TF_VAR_tailscale_oauth_client_id=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_id")
+    TF_VAR_tailscale_oauth_client_secret=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_secret")
+    export TF_VAR_github_token TF_VAR_op_service_account_token \
+        TF_VAR_tailscale_oauth_client_id TF_VAR_tailscale_oauth_client_secret
 
     branch=$(git rev-parse --abbrev-ref HEAD)
     if [ "$branch" != "main" ]; then
@@ -558,7 +573,10 @@ tf-apply:
     set -euo pipefail
     TF_VAR_github_token=$(op read "op://github_nix-configs/GitHub PAT nix-configs/token")
     TF_VAR_op_service_account_token=$(op read "op://infrastructure/github-actions-nix-configs/token")
-    export TF_VAR_github_token TF_VAR_op_service_account_token
+    TF_VAR_tailscale_oauth_client_id=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_id")
+    TF_VAR_tailscale_oauth_client_secret=$(op read "op://github_nix-configs/Tailscale OAuth nix-configs/client_secret")
+    export TF_VAR_github_token TF_VAR_op_service_account_token \
+        TF_VAR_tailscale_oauth_client_id TF_VAR_tailscale_oauth_client_secret
 
     branch=$(git rev-parse --abbrev-ref HEAD)
 

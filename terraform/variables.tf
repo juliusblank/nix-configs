@@ -59,3 +59,19 @@ variable "op_service_account_token" {
   type        = string
   sensitive   = true
 }
+
+# Tailscale OAuth client ID for the Tailscale provider.
+# Stored in op://github_nix-configs/Tailscale OAuth nix-configs/client_id.
+variable "tailscale_oauth_client_id" {
+  description = "Tailscale OAuth client ID (scopes policy_file, dns, devices:core with tag:server)."
+  type        = string
+  sensitive   = true
+}
+
+# Tailscale OAuth client secret. Does not expire, unlike an API key (90 days at most).
+# Stored in op://github_nix-configs/Tailscale OAuth nix-configs/client_secret.
+variable "tailscale_oauth_client_secret" {
+  description = "Tailscale OAuth client secret for the Tailscale provider."
+  type        = string
+  sensitive   = true
+}

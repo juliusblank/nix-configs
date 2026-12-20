@@ -10,6 +10,10 @@ terraform {
       source  = "integrations/github"
       version = "= 6.11.1"
     }
+    tailscale = {
+      source  = "tailscale/tailscale"
+      version = "= 0.30.0"
+    }
   }
 
   # S3 backend — bucket created by `just setup-terraform-backend`
@@ -35,4 +39,14 @@ provider "github" {
   # Uses var.github_token (TF_VAR_github_token) rather than GITHUB_TOKEN to avoid
   # collision with the ephemeral Actions token GitHub injects automatically in CI.
   token = var.github_token
+}
+
+# Tailnet settings (terraform/tailscale.tf). OAuth client from 1Password
+# (github_nix-configs / Tailscale OAuth nix-configs); scopes policy_file, dns,
+# devices:core (tag:server). tailnet "-" = the client's own tailnet, so neither
+# the tailnet name nor the account email is in the repo.
+provider "tailscale" {
+  oauth_client_id     = var.tailscale_oauth_client_id
+  oauth_client_secret = var.tailscale_oauth_client_secret
+  tailnet             = "-"
 }

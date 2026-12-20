@@ -9,6 +9,7 @@
 #   - "GitHub PAT nix-configs"     field:  token
 #   - "Nix Cache Signing Key"      fields: private_key, public_key (CI: cache push in the check-flake job)
 #   - "Restic Backup Password"     field:  password
+#   - "Tailscale OAuth nix-configs" fields: client_id, client_secret (OpenTofu Tailscale provider)
 
 AWS_ACCESS_KEY_ID=op://infrastructure/personal-nix-configs-infra/access_key_id
 AWS_SECRET_ACCESS_KEY=op://infrastructure/personal-nix-configs-infra/secret_access_key
@@ -16,3 +17,5 @@ TF_VAR_github_token=op://github_nix-configs/GitHub PAT nix-configs/token  # Open
 GH_TOKEN=op://github_nix-configs/GitHub PAT nix-configs/token            # gh CLI (injected in devShell)
 TF_VAR_op_service_account_token=op://infrastructure/github-actions-nix-configs/token
 RESTIC_PASSWORD=op://github_nix-configs/Restic Backup Password/password  # restic (justfile backup_op_ref)
+TF_VAR_tailscale_oauth_client_id=op://github_nix-configs/Tailscale OAuth nix-configs/client_id          # OpenTofu Tailscale provider
+TF_VAR_tailscale_oauth_client_secret=op://github_nix-configs/Tailscale OAuth nix-configs/client_secret  # OpenTofu Tailscale provider
