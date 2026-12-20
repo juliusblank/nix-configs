@@ -21,6 +21,8 @@
     htop
     ripgrep
     zellij
+    # serenity's terminal; without its terminfo, less/systemctl fail over SSH.
+    ghostty.terminfo
   ];
 
   # --- Nix ---
