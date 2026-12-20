@@ -2,19 +2,18 @@
 # First install of placidity (roadmap #91) from serenity, with nixos-anywhere + disko.
 # ERASES the target disk. Runbook: docs/usage/placidity.md.
 #
-#   scripts/placidity-install.sh <installer-ip> [disk]
+#   scripts/placidity-install.sh <installer-ip>
 #
 # <installer-ip>  IP of placidity, booted from the NixOS minimal ISO, root password set
-# [disk]          disk device if it is not /dev/sda (see `lsblk` in the installer)
+# The disk to erase is set in hosts/placidity/disko.nix (by id).
 #
 # Runtime secrets come from 1Password and go to /var/lib/secrets on the new system
 # (--extra-files, owned by root). Nothing secret is written into the repo.
 set -euo pipefail
 
 ip="${1:-}"
-disk="${2:-}"
 if [ -z "$ip" ]; then
-    echo "usage: $0 <installer-ip> [disk]" >&2
+    echo "usage: $0 <installer-ip>" >&2
     exit 2
 fi
 if [ ! -f flake.nix ] || [ ! -d hosts/placidity ]; then
@@ -44,13 +43,10 @@ put_secret() {
 put_secret "op://github_nix-configs/Restic Backup Password/password" restic-password
 put_secret "op://infrastructure/placidity ntfy/topic" ntfy-topic
 
-disk_args=()
-if [ -n "$disk" ]; then
-    disk_args=(--disk main "$disk")
-fi
+disk=$(sed -n 's/^ *device = "\(.*\)";/\1/p' hosts/placidity/disko.nix)
 
 echo
-echo "This ERASES the disk of root@$ip (${disk:-/dev/sda}) and installs .#placidity."
+echo "This ERASES the disk of root@$ip ($disk) and installs .#placidity."
 read -r -p "Type 'placidity' to go on: " answer
 [ "$answer" = placidity ] || { echo "Stopped."; exit 1; }
 
@@ -59,8 +55,7 @@ nix run github:nix-community/nixos-anywhere -- \
     --target-host "root@$ip" \
     --build-on remote \
     --generate-hardware-config nixos-generate-config ./hosts/placidity/hardware-configuration.nix \
-    --extra-files "$extra" \
-    ${disk_args[@]+"${disk_args[@]}"}
+    --extra-files "$extra"
 
 echo
 echo "Done. Next:"

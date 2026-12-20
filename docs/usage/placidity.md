@@ -34,13 +34,13 @@ Spec and decisions: `docs/SPEC.md`, *placidity: NixOS homeserver (roadmap #91)*.
    ```bash
    sudo passwd root      # temporary, only for the install
    ip -4 a               # note the IP
-   lsblk                 # the SSD should be /dev/sda
+   ls -l /dev/disk/by-id/ # the SanDisk SSD must match device in hosts/placidity/disko.nix
    ```
 
 4. On serenity, in the repo root:
 
    ```bash
-   scripts/placidity-install.sh <ip>            # or: scripts/placidity-install.sh <ip> /dev/sdX
+   scripts/placidity-install.sh <ip>
    ```
 
    The script reads the secrets from 1Password, asks you to type `placidity`, then runs

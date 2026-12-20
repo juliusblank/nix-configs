@@ -6,9 +6,9 @@
 {
   disko.devices.disk.main = {
     type = "disk";
-    # The only SATA disk. Check with `lsblk` in the installer; pass another device
-    # to nixos-anywhere with `--disk main /dev/…` if it differs.
-    device = "/dev/sda";
+    # The 2.5" SanDisk SSD, by id: the Mac mini also holds the original Apple
+    # SSD (128 GB, macOS), and sda/sdb can swap between boots.
+    device = "/dev/disk/by-id/ata-SanDisk_SSD_PLUS_480GB_2104BN449314";
     content = {
       type = "gpt";
       partitions = {
