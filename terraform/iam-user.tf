@@ -18,10 +18,11 @@ resource "aws_iam_user" "nix_configs_infra" {
     environment = "production"
   }
 
+  # No ignore_changes on tags_all: the provider writes the tags from tags_all, so
+  # ignoring it kept every apply from tagging the user (the tags stayed empty and
+  # each plan showed the same change again).
   lifecycle {
     prevent_destroy = true
-    # Access keys are managed outside tofu — ignore any drift on the key count.
-    ignore_changes = [tags_all]
   }
 }
 
