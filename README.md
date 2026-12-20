@@ -291,7 +291,7 @@ just backup-check        # verify backup integrity (10 % sample)
 ├── nixos/modules/         # NixOS modules (server base, claude-remote, notify)
 ├── overlays/              # placeholder (not imported by flake.nix yet)
 ├── scripts/dj/            # DJ toolchain helpers (Python, read-only analysis)
-├── terraform/             # GitHub + AWS infrastructure (OpenTofu)
+├── terraform/             # GitHub, AWS and Tailscale infrastructure (OpenTofu)
 ├── scripts/               # repo scripts (upstream-watch.sh, placidity-install.sh)
 ├── .github/workflows/     # CI
 └── docs/
@@ -307,6 +307,7 @@ just backup-check        # verify backup integrity (10 % sample)
         ├── aws-mcp.md     # AWS MCP server for Claude Code (concinnity)
         ├── archidekt-mcp.md  # Archidekt MCP server for Claude Desktop (serenity)
         ├── placidity.md   # placidity: install, one-time steps, deploy, recovery
+        ├── tailscale.md   # tailnet: access rules, serenity login, OAuth client for OpenTofu
         ├── upstream-watch.md  # reminders for upstream fixes (issues + daily workflow)
         └── concinnity-after-deploy.md  # post-deploy checklist (work Mac)
 ```

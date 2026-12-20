@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 92 | 📋 Planned | Tailscale on serenity; tailnet settings in OpenTofu | placidity is in the tailnet (row 91), serenity is not, so `ssh jbl@placidity` works only at home. serenity gets nix-darwin `services.tailscale` (daemon from nixpkgs, CLI only, no menu bar app, no system extension); the tailnet's access rules, MagicDNS and placidity's tag and key expiry move into OpenTofu (`tailscale/tailscale` provider, OAuth client from 1Password). Device logins stay one-time steps. Spec in *Tailscale: serenity and the tailnet in OpenTofu (roadmap #92)*. |
 | 91 | 🚧 In progress | placidity: Mac mini (2014) as an always-on NixOS host for Claude Code | The Claude Code sessions run on serenity and stop when it sleeps or is off. New host `placidity` (Mac mini 2014, SSD, Ethernet only, headless) runs `claude remote-control` as a systemd service, so sessions can be started and driven from the phone at any time; zellij for interactive SSH work. Installed once with nixos-anywhere + disko from serenity, then deployed with `nixos-rebuild --target-host`. Minimal: no desktop, no docs, no home-manager. No secrets in the repo: the few runtime secrets are files under `/var/lib/secrets`, written from 1Password at install time. Built (config, install script, runbook `docs/usage/placidity.md`); next: install, then the *Done when* checks. Spec in *placidity: NixOS homeserver (roadmap #91)*. |
 | 90 | 🚧 In progress | zse: every session that works on code starts in its own worktree (concinnity) | A `code` session starts in the repo's main checkout. A Claude session there switched the main checkout to a new branch while I and other sessions used it (`git pull` failed with unstaged changes). Only `ticket`, `explore` and `review` sessions get a worktree today. New: a new `code` session (also the ones the picker's weekly rows start) gets a detached worktree `.claude/worktrees/<name>` at the fetched default branch, and Claude makes the topic branch there with `git switch -c`; `zse kill` removes the worktree when it is safe (#49 rules). Built; next: deploy. The global Claude rule "never switch or commit in the main checkout" (in `~/.claude/CLAUDE.md`, added 2026-12-18) stays for sessions zse did not start. Spec in *zse: code sessions in a worktree (roadmap #90)*. |
 | 89 | 📋 Planned | zse: a ticket session started in the wrong repo moves to the ticket's repo (concinnity) | #85 covers only a start outside a git repo. A ticket session started inside a repo stays there, even when the ticket's work is in another repo, and Claude cannot change it from inside the session. New: zse always reads the ticket's repo (linked PRs; else a guess by the same Claude call, chosen from the local checkouts) and compares it with the current repo. A linked repo wins at once; a guess is offered first in a short list. `-C DIR` still wins over all. Spec in *zse: ticket session in the ticket's repo (roadmap #89)*. |
@@ -1104,9 +1105,40 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 
 **Later.** DNS filter (Blocky or AdGuard Home), Minecraft, backup IAM user, maybe audio over the optical out, maybe a GitHub Actions runner.
 
+## Tailscale: serenity and the tailnet in OpenTofu (roadmap #92)
+
+**Why.** placidity joined the tailnet at install (row 91); serenity has no Tailscale, so it reaches placidity only on the home LAN. The tailnet itself (access rules, DNS, device settings) is set by hand in the admin console and is in no file.
+
+**serenity.** `services.tailscale.enable = true` in `hosts/serenity/configuration.nix` (nix-darwin): `tailscaled` from nixpkgs as a launchd daemon, the same package line as placidity, updated with `flake.lock`. No menu bar app (`tailscale up` / `down` / `status` in the terminal) and no macOS system extension to approve; do not install the Tailscale app as well. `overrideLocalDns` stays off: the module's `/etc/resolver/ts.net` sends only `*.ts.net` names to MagicDNS (`100.100.100.100`), all other DNS stays with the router. One-time step: `sudo tailscale up` and confirm in the browser.
+
+**Tailnet in OpenTofu** (`terraform/tailscale.tf`, provider `tailscale/tailscale` `= 0.30.0`):
+
+| Resource | Setting |
+|---|---|
+| `tailscale_acl` | the whole policy file (`overwrite_existing_content = true`), see the rules below |
+| `tailscale_dns_preferences` | MagicDNS on |
+| `data.tailscale_device` + `tailscale_device_tags` | placidity gets `tag:server` |
+| `tailscale_device_key` | key expiry off for placidity (an always-on server must not drop out after 180 days) |
+
+Policy rules:
+
+- `tagOwners`: `tag:server` is owned by `autogroup:admin`.
+- My devices (`autogroup:member`) reach each other on every port (`autogroup:self`).
+- My devices reach `tag:server` on `tcp:22` only. New services on placidity (DNS filter, Minecraft) add their port here.
+- Nothing from `tag:server`: placidity runs an agent with broad rights, so it gets no path to serenity or the phone.
+- No Tailscale SSH: OpenSSH with keys stays the only way in.
+
+A tagged device is no longer owned by a user. A later re-login of placidity therefore needs `sudo tailscale up --advertise-tags=tag:server` (runbook `docs/usage/placidity.md`). Day-to-day use and the one-time steps: `docs/usage/tailscale.md`.
+
+**Auth.** An OAuth client (secrets do not expire; API keys expire after at most 90 days) with the scopes `policy_file`, `dns` and `devices:core` (tag `tag:server`), created by hand in the admin console. Stored in 1Password `github_nix-configs` / `Tailscale OAuth nix-configs` (`client_id`, `client_secret`), the vault the CI service account reads. Passed as `TF_VAR_tailscale_oauth_client_id` / `TF_VAR_tailscale_oauth_client_secret` by the `tf-*` recipes and by `.github/workflows/infra.yml`. `tailnet = "-"`: the tailnet of the client, so neither the tailnet name nor the account email is in the repo.
+
+**Apply.** As for all infra: the PR shows `tofu plan` as a comment, the merge to `main` runs `tofu apply` in CI. The first apply replaces the default policy ("allow all"). If a rule locks a device out, the admin console's policy editor still works; fix the rule in a PR, and the next apply writes it again.
+
+**Done when.** (1) `tailscale status` on serenity lists placidity; (2) `ssh jbl@placidity.<tailnet>.ts.net` works from serenity outside the home network (phone hotspot); (3) placidity shows `tag:server` and "expiry disabled" in the admin console; (4) from placidity, a port on serenity is not reachable (`nc -l 8000` on serenity, `nc -z -w3 serenity 8000` on placidity fails); (5) `just tf-plan` shows no changes after the apply.
+
 ## Infrastructure
 
-- **OpenTofu** manages: GitHub repo settings, ruleset `main` (PR + CI required; Copilot code review on demand only, via Reviewers → Copilot), PR scope labels, OIDC federation, S3 cache bucket, S3 backup bucket (restic, `terraform/s3-backup.tf`), S3 state bucket, DynamoDB lock table, CI OIDC role + policies, `nix-configs-infra` IAM user + managed policies (including `nix-configs-infra-backup-access` for the backup bucket) (switched from Terraform due to BSL 1.1 license)
+- **OpenTofu** manages: GitHub repo settings, ruleset `main` (PR + CI required; Copilot code review on demand only, via Reviewers → Copilot), PR scope labels, OIDC federation, S3 cache bucket, S3 backup bucket (restic, `terraform/s3-backup.tf`), S3 state bucket, DynamoDB lock table, CI OIDC role + policies, `nix-configs-infra` IAM user + managed policies (including `nix-configs-infra-backup-access` for the backup bucket), the Tailscale tailnet settings (policy, MagicDNS, placidity's tag and key expiry; row 92) (switched from Terraform due to BSL 1.1 license)
 - **S3 backend** for OpenTofu state (versioned, locked via DynamoDB) — bucket and table are themselves managed by tofu; bootstrap with `just setup-terraform-backend` then `just tf-import-backend`
 - **GitHub Actions** for CI: path-aware jobs (`dorny/paths-filter`) — `check-flake` (macos-26; from roadmap #88 on PRs only for input updates or the `ci:build` label, `nix flake check` + parallel matrix build of serenity and concinnity) only runs when nix files change; `validate-release` runs on release branches; `ci-passed` fan-in is the single required status check; each `check-flake` leg pushes its closure to S3 on same-repo PRs and on merge to main (see [docs/ci.md](ci.md))
 - **PR labels** are declared in `terraform/github-labels.tf` and applied by `.github/workflows/pr-labeler.yml` from the rules in `.github/labeler.yml`: **scope** by file path (`infra` = `terraform/**`, `ci` = `.github/**`, `host:serenity`, `host:concinnity`, `home`, `flake`, `deps` (also Dependabot branches), `docs`, `devshell`), **type** by branch prefix (`type:feat` / `fix` / `docs` / `chore` / `ci`), and **status** by hand (`status:evaluation`, `status:blocked`; not in the labeler config, so `sync-labels` keeps them). GitHub's default labels are not managed.
@@ -1275,6 +1307,7 @@ Infrastructure secrets are split across two vaults:
 | GitHub PAT | `github_nix-configs` | `GitHub PAT nix-configs` | `token` |
 | Nix cache signing key | `github_nix-configs` | `Nix Cache Signing Key` | `private_key`, `public_key` |
 | Restic backup password | `github_nix-configs` | `Restic Backup Password` | `password` |
+| Tailscale OAuth client (OpenTofu, row 92) | `github_nix-configs` | `Tailscale OAuth nix-configs` | `client_id`, `client_secret` |
 
 Secret reference format: `op://<vault>/<item name>/<field name>`
 

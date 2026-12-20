@@ -80,6 +80,7 @@ Secrets are never stored in the repo. Sensitive values live across two vaults in
 | GitHub PAT | `github_nix-configs` | `GitHub PAT nix-configs` | `token` |
 | 1Password SA token (CI) | `infrastructure` | `github-actions-nix-configs` | `token` |
 | Nix cache signing key (CI) | `github_nix-configs` | `Nix Cache Signing Key` | `private_key`, `public_key` |
+| Tailscale OAuth client (OpenTofu) | `github_nix-configs` | `Tailscale OAuth nix-configs` | `client_id`, `client_secret` |
 | Restic backup password | `github_nix-configs` | `Restic Backup Password` | `password` |
 
 Inject secrets at the point of use with `op read`. Assign first, then export — `export X=$(…)`

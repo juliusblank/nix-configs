@@ -55,7 +55,9 @@ Spec and decisions: `docs/SPEC.md`, *placidity: NixOS homeserver (roadmap #91)*.
 ```bash
 ssh jbl@<ip>
 
-# Tailscale: log in once (prints a URL; open it on any device)
+# Tailscale: log in once (prints a URL; open it on any device). After the first
+# `tofu apply` of terraform/tailscale.tf placidity carries tag:server; a later
+# re-login needs: sudo tailscale up --advertise-tags=tag:server
 sudo tailscale up
 
 # Claude: login and the two first-start questions (need a terminal)

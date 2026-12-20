@@ -10,6 +10,7 @@ This directory contains all OpenTofu infrastructure definitions:
 - `oidc.tf` — AWS OIDC provider, GitHub Actions role, Actions secrets and variables
 - `github.tf` — GitHub repo settings and the `main` ruleset
 - `github-labels.tf` — PR scope labels
+- `tailscale.tf` — tailnet policy (access rules), MagicDNS, placidity's tag and key expiry
 
 ## Formatting
 
