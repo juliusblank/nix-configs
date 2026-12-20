@@ -187,6 +187,12 @@ build host: _gc-check
         serenity|concinnity)
             nix build ".#darwinConfigurations.{{host}}.system"
             ;;
+        mini)
+            # x86_64-linux: a Mac cannot build it, so only evaluate here;
+            # `just deploy mini` builds on the mini itself.
+            nix eval --raw ".#nixosConfigurations.mini.config.system.build.toplevel.drvPath"
+            echo
+            ;;
         pi-*)
             nix build ".#nixosConfigurations.{{host}}.config.system.build.toplevel"
             ;;
@@ -313,6 +319,16 @@ deploy host ref="": _gc-check
               "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" \
               > .deploy-status
             echo "Deploy recorded in .deploy-status (generation $gen)"
+            record_deployment "$gen" || echo "WARNING: GitHub deployment record failed (deploy itself succeeded)."
+            ;;
+        mini)
+            # Evaluate here, build and activate on the mini (serenity cannot build
+            # x86_64-linux). nixos-rebuild from the flake's pinned nixpkgs input.
+            target="${MINI_SSH:-julius@mini}"
+            nix run --inputs-from . nixpkgs#nixos-rebuild-ng -- switch \
+              --flake ".#mini" --target-host "$target" --build-host "$target" --sudo
+            gen=$(ssh "$target" readlink /nix/var/nix/profiles/system | grep -o '[0-9]*')
+            echo "mini is on generation $gen"
             record_deployment "$gen" || echo "WARNING: GitHub deployment record failed (deploy itself succeeded)."
             ;;
         pi-*)

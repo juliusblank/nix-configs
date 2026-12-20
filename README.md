@@ -11,6 +11,7 @@ decisions behind it, and the [roadmap](docs/SPEC.md#roadmap) with the status of 
 |-----------------|-------|----------------|--------------------------|
 | serenity        | macOS | Personal dev   | active                   |
 | concinnity      | macOS | Work dev       | active                   |
+| mini            | NixOS | Claude Code host (Mac mini 2014) | planned (config ready; [runbook](docs/usage/mini.md)) |
 | pi-moodpi       | NixOS | Moodpi service | planned (config pending) |
 
 ## Prerequisites
@@ -284,12 +285,14 @@ just backup-check        # verify backup integrity (10 % sample)
 ├── hosts/
 │   ├── serenity/          # nix-darwin + home-manager
 │   ├── concinnity/        # nix-darwin + home-manager (work Mac)
+│   ├── mini/              # NixOS, headless Claude Code host (disko layout, no home-manager)
 │   └── pi-moodpi/         # NixOS + home-manager (planned)
 ├── lib/                   # helper derivations (e.g. gh-stack-bin.nix)
+├── nixos/modules/         # NixOS modules (server base, claude-remote, notify)
 ├── overlays/              # placeholder (not imported by flake.nix yet)
 ├── scripts/dj/            # DJ toolchain helpers (Python, read-only analysis)
 ├── terraform/             # GitHub + AWS infrastructure (OpenTofu)
-├── scripts/               # repo scripts (upstream-watch.sh)
+├── scripts/               # repo scripts (upstream-watch.sh, mini-install.sh)
 ├── .github/workflows/     # CI
 └── docs/
     ├── SPEC.md            # living specification
@@ -303,6 +306,7 @@ just backup-check        # verify backup integrity (10 % sample)
         ├── zellij.md      # Claude Code session layouts (zse, incl. explore)
         ├── aws-mcp.md     # AWS MCP server for Claude Code (concinnity)
         ├── archidekt-mcp.md  # Archidekt MCP server for Claude Desktop (serenity)
+        ├── mini.md        # mini: install, one-time steps, deploy, recovery
         ├── upstream-watch.md  # reminders for upstream fixes (issues + daily workflow)
         └── concinnity-after-deploy.md  # post-deploy checklist (work Mac)
 ```
