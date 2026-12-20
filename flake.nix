@@ -3,10 +3,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
-    # NixOS hosts (mini): the darwin branch is not tested for NixOS.
+    # NixOS hosts (placidity): the darwin branch is not tested for NixOS.
     nixpkgs-nixos.url = "github:NixOS/nixpkgs/nixos-26.05";
 
-    # Declarative disk layout for the first install with nixos-anywhere (mini).
+    # Declarative disk layout for the first install with nixos-anywhere (placidity).
     disko = {
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs-nixos";
@@ -141,13 +141,13 @@
 
       # --- NixOS hosts ---
       nixosConfigurations = {
-        # Mac mini 2014: always-on Claude Code host (roadmap #91, docs/usage/mini.md).
-        mini = nixpkgs-nixos.lib.nixosSystem {
+        # Mac mini 2014: always-on Claude Code host (roadmap #91, docs/usage/placidity.md).
+        placidity = nixpkgs-nixos.lib.nixosSystem {
           system = "x86_64-linux";
           specialArgs = { inherit inputs self; };
           modules = [
             disko.nixosModules.disko
-            ./hosts/mini/configuration.nix
+            ./hosts/placidity/configuration.nix
           ];
         };
 

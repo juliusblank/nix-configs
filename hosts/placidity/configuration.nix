@@ -1,8 +1,8 @@
 /**
-  mini — Mac mini (Late 2014, Macmini7,1) as an always-on NixOS host (roadmap #91).
+  placidity — Mac mini (Late 2014, Macmini7,1) as an always-on NixOS host (roadmap #91).
 
   Main job: Claude Code Remote Control server, so sessions keep running when serenity
-  is off. Headless, Ethernet only, minimal. Install: docs/usage/mini.md.
+  is off. Headless, Ethernet only, minimal. Install: docs/usage/placidity.md.
 */
 {
   config,
@@ -13,7 +13,7 @@
 }:
 
 let
-  backupCfg = config.custom.mini.backup;
+  backupCfg = config.custom.placidity.backup;
 in
 {
   imports = [
@@ -24,10 +24,10 @@ in
     ../../nixos/modules/claude-remote.nix
   ];
 
-  options.custom.mini.backup.enable = lib.mkEnableOption ''
+  options.custom.placidity.backup.enable = lib.mkEnableOption ''
     the nightly restic backup to S3. Needs /var/lib/secrets/restic-password and
     /var/lib/secrets/restic-aws.env (access key of a backup IAM user limited to
-    the mini/ prefix; see docs/SPEC.md, roadmap #91)
+    placidity/ prefix; see docs/SPEC.md, roadmap #91)
   '';
 
   config = {
@@ -48,7 +48,7 @@ in
       efi.canTouchEfiVariables = false;
     };
 
-    networking.hostName = "mini";
+    networking.hostName = "placidity";
 
     # --- Mac mini hardware ---
     # Wi-Fi (Broadcom) and Bluetooth stay unused.
@@ -65,7 +65,7 @@ in
 
     # Power on again after a power cut: clear the "stay off after power loss" bit in
     # the LPC bridge (00:1f.0, register 0xa4). Value from guides for Intel Mac minis;
-    # check after the install: pull the plug, plug it in again, the mini must start.
+    # check after the install: pull the plug, plug it in again, placidity must start.
     systemd.services.mac-autopoweron = {
       description = "Mac mini: power on after power loss";
       wantedBy = [ "multi-user.target" ];
@@ -102,9 +102,9 @@ in
       permissionMode = "default";
     };
 
-    services.restic.backups.mini = lib.mkIf backupCfg.enable {
+    services.restic.backups.placidity = lib.mkIf backupCfg.enable {
       initialize = true;
-      repository = "s3:s3.eu-central-1.amazonaws.com/juliusblank-backups/mini";
+      repository = "s3:s3.eu-central-1.amazonaws.com/juliusblank-backups/placidity";
       passwordFile = "/var/lib/secrets/restic-password";
       environmentFile = "/var/lib/secrets/restic-aws.env";
       paths = [
@@ -123,7 +123,7 @@ in
         "--keep-monthly 6"
       ];
     };
-    systemd.services.restic-backups-mini.onFailure = lib.mkIf backupCfg.enable [
+    systemd.services.restic-backups-placidity.onFailure = lib.mkIf backupCfg.enable [
       "notify-failure@%n.service"
     ];
 

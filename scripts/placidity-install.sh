@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# First install of mini (roadmap #91) from serenity, with nixos-anywhere + disko.
-# ERASES the target disk. Runbook: docs/usage/mini.md.
+# First install of placidity (roadmap #91) from serenity, with nixos-anywhere + disko.
+# ERASES the target disk. Runbook: docs/usage/placidity.md.
 #
-#   scripts/mini-install.sh <installer-ip> [disk]
+#   scripts/placidity-install.sh <installer-ip> [disk]
 #
-# <installer-ip>  IP of the mini, booted from the NixOS minimal ISO, root password set
+# <installer-ip>  IP of placidity, booted from the NixOS minimal ISO, root password set
 # [disk]          disk device if it is not /dev/sda (see `lsblk` in the installer)
 #
 # Runtime secrets come from 1Password and go to /var/lib/secrets on the new system
@@ -17,7 +17,7 @@ if [ -z "$ip" ]; then
     echo "usage: $0 <installer-ip> [disk]" >&2
     exit 2
 fi
-if [ ! -f flake.nix ] || [ ! -d hosts/mini ]; then
+if [ ! -f flake.nix ] || [ ! -d hosts/placidity ]; then
     echo "ERROR: run this from the root of nix-configs." >&2
     exit 1
 fi
@@ -42,7 +42,7 @@ put_secret() {
 }
 
 put_secret "op://github_nix-configs/Restic Backup Password/password" restic-password
-put_secret "op://infrastructure/mini ntfy/topic" ntfy-topic
+put_secret "op://infrastructure/placidity ntfy/topic" ntfy-topic
 
 disk_args=()
 if [ -n "$disk" ]; then
@@ -50,19 +50,19 @@ if [ -n "$disk" ]; then
 fi
 
 echo
-echo "This ERASES the disk of root@$ip (${disk:-/dev/sda}) and installs .#mini."
-read -r -p "Type 'mini' to go on: " answer
-[ "$answer" = mini ] || { echo "Stopped."; exit 1; }
+echo "This ERASES the disk of root@$ip (${disk:-/dev/sda}) and installs .#placidity."
+read -r -p "Type 'placidity' to go on: " answer
+[ "$answer" = placidity ] || { echo "Stopped."; exit 1; }
 
 nix run github:nix-community/nixos-anywhere -- \
-    --flake ".#mini" \
+    --flake ".#placidity" \
     --target-host "root@$ip" \
     --build-on remote \
-    --generate-hardware-config nixos-generate-config ./hosts/mini/hardware-configuration.nix \
+    --generate-hardware-config nixos-generate-config ./hosts/placidity/hardware-configuration.nix \
     --extra-files "$extra" \
     ${disk_args[@]+"${disk_args[@]}"}
 
 echo
 echo "Done. Next:"
-echo "  1. git add hosts/mini/hardware-configuration.nix and commit it (generated now)."
-echo "  2. ssh julius@$ip — then the one-time steps in docs/usage/mini.md."
+echo "  1. git add hosts/placidity/hardware-configuration.nix and commit it (generated now)."
+echo "  2. ssh julius@$ip — then the one-time steps in docs/usage/placidity.md."

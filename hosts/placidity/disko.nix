@@ -1,5 +1,5 @@
 /**
-  Disk layout of mini (roadmap #91): the 500 GB SATA SSD in the 2.5" bay.
+  Disk layout of placidity (roadmap #91): the 500 GB SATA SSD in the 2.5" bay.
   GPT, 1 GiB EFI system partition on /boot, ext4 root on the rest; swap as a file.
   nixos-anywhere partitions and formats the disk from this file (all data on it is lost).
 */

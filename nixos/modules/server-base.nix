@@ -1,5 +1,5 @@
 /**
-  Minimal headless NixOS base for always-on hosts (first user: mini, roadmap #91).
+  Minimal headless NixOS base for always-on hosts (first user: placidity, roadmap #91).
 
   No desktop, no docs, no default packages. SSH with keys only, firewall on,
   Tailscale for access from outside, nix gc, a capped journal, no sleep.

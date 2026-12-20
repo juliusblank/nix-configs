@@ -1,5 +1,5 @@
 # Placeholder until the first install. nixos-anywhere overwrites this file
-# (`--generate-hardware-config nixos-generate-config`, see scripts/mini-install.sh);
+# (`--generate-hardware-config nixos-generate-config`, see scripts/placidity-install.sh);
 # commit the generated version afterwards. File systems come from disko.nix.
 # Values below: the usual ones for a Mac mini Late 2014 (Macmini7,1, Intel Haswell).
 {
