@@ -65,4 +65,4 @@ nix run github:nix-community/nixos-anywhere -- \
 echo
 echo "Done. Next:"
 echo "  1. git add hosts/placidity/hardware-configuration.nix and commit it (generated now)."
-echo "  2. ssh julius@$ip — then the one-time steps in docs/usage/placidity.md."
+echo "  2. ssh jbl@$ip — then the one-time steps in docs/usage/placidity.md."

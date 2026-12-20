@@ -10,7 +10,7 @@ Spec and decisions: `docs/SPEC.md`, *placidity: NixOS homeserver (roadmap #91)*.
 2. **Router:** after the first boot, a DHCP reservation for placidity's MAC address. Until
    then, use the IP the installer gets.
 3. **SSH key:** `ssh-add -L` on serenity must list the key in
-   `hosts/placidity/configuration.nix` (`users.users.julius.openssh.authorizedKeys.keys`).
+   `hosts/placidity/configuration.nix` (`users.users.jbl.openssh.authorizedKeys.keys`).
    If not, put the right public key there before the install.
 4. **1Password items:**
 
@@ -53,7 +53,7 @@ Spec and decisions: `docs/SPEC.md`, *placidity: NixOS homeserver (roadmap #91)*.
 ## One-time steps after the first boot
 
 ```bash
-ssh julius@<ip>
+ssh jbl@<ip>
 
 # Tailscale: log in once (prints a URL; open it on any device)
 sudo tailscale up
@@ -82,7 +82,7 @@ to wrap `ExecStart` in a pseudo terminal (`script -qfc` or `abduco`) in
 
 ## Checks (*Done when* in the spec)
 
-- [ ] `ssh julius@placidity` over the LAN and over Tailscale (`ssh julius@placidity.<tailnet>.ts.net`)
+- [ ] `ssh jbl@placidity` over the LAN and over Tailscale (`ssh jbl@placidity.<tailnet>.ts.net`)
 - [ ] a session started on the phone runs on placidity while serenity is off
 - [ ] `sudo systemctl kill claude-remote` → push message on the phone, service back after 15 s
 - [ ] pull the power plug, plug it in: placidity starts by itself and the service comes back
@@ -92,8 +92,8 @@ to wrap `ExecStart` in a pseudo terminal (`script -qfc` or `abduco`) in
 
 ```bash
 just build placidity          # evaluates the config (a Mac cannot build x86_64-linux)
-just deploy placidity         # builds on placidity and switches; PLACIDITY_SSH=julius@<ip> if `placidity` does not resolve
-ssh julius@placidity          # then: sudo -iu claude; zellij  — for interactive sessions
+just deploy placidity         # builds on placidity and switches; PLACIDITY_SSH=jbl@<ip> if `placidity` does not resolve
+ssh jbl@placidity          # then: sudo -iu claude; zellij  — for interactive sessions
 ```
 
 Logs: `journalctl -u claude-remote -f`. Restart: `sudo systemctl restart claude-remote`.
@@ -107,7 +107,7 @@ Logs: `journalctl -u claude-remote -f`. Restart: `sudo systemctl restart claude-
 
    ```bash
    printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\n' "$id" "$secret" \
-     | ssh julius@placidity 'sudo install -m 400 /dev/stdin /var/lib/secrets/restic-aws.env'
+     | ssh jbl@placidity 'sudo install -m 400 /dev/stdin /var/lib/secrets/restic-aws.env'
    ```
 
 2. Set `custom.placidity.backup.enable = true;` in `hosts/placidity/configuration.nix`, deploy.

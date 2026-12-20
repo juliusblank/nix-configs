@@ -324,7 +324,7 @@ deploy host ref="": _gc-check
         placidity)
             # Evaluate here, build and activate on placidity (serenity cannot build
             # x86_64-linux). nixos-rebuild from the flake's pinned nixpkgs input.
-            target="${PLACIDITY_SSH:-julius@placidity}"
+            target="${PLACIDITY_SSH:-jbl@placidity}"
             nix run --inputs-from . nixpkgs#nixos-rebuild-ng -- switch \
               --flake ".#placidity" --target-host "$target" --build-host "$target" --sudo
             gen=$(ssh "$target" readlink /nix/var/nix/profiles/system | grep -o '[0-9]*')

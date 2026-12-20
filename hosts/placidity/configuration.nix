@@ -76,7 +76,7 @@ in
     };
 
     # --- Users ---
-    users.users.julius = {
+    users.users.jbl = {
       isNormalUser = true;
       extraGroups = [
         "wheel"
@@ -89,7 +89,7 @@ in
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6QO1pTcyRnhLUEBfx//MDIsM+APRr/Lniw/vXwzBWS dev@juliusblank.de"
       ];
     };
-    services.openssh.settings.AllowUsers = [ "julius" ];
+    services.openssh.settings.AllowUsers = [ "jbl" ];
 
     # --- Services ---
     custom.notify.enable = true;
