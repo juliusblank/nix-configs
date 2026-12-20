@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 91 | 🚧 In progress | placidity: Mac mini (2014) as an always-on NixOS host for Claude Code | The Claude Code sessions run on serenity and stop when it sleeps or is off. New host `placidity` (Mac mini 2014, SSD, Ethernet only, headless) runs `claude remote-control` as a systemd service, so sessions can be started and driven from the phone at any time; zellij for interactive SSH work. Installed once with nixos-anywhere + disko from serenity, then deployed with `nixos-rebuild --target-host`. Minimal: no desktop, no docs, no home-manager. No secrets in the repo: the few runtime secrets are files under `/var/lib/secrets`, written from 1Password at install time. Built (config, install script, runbook `docs/usage/placidity.md`); next: install, then the *Done when* checks. Spec in *placidity: NixOS homeserver (roadmap #91)*. |
 | 90 | 🚧 In progress | zse: every session that works on code starts in its own worktree (concinnity) | A `code` session starts in the repo's main checkout. A Claude session there switched the main checkout to a new branch while I and other sessions used it (`git pull` failed with unstaged changes). Only `ticket`, `explore` and `review` sessions get a worktree today. New: a new `code` session (also the ones the picker's weekly rows start) gets a detached worktree `.claude/worktrees/<name>` at the fetched default branch, and Claude makes the topic branch there with `git switch -c`; `zse kill` removes the worktree when it is safe (#49 rules). Built; next: deploy. The global Claude rule "never switch or commit in the main checkout" (in `~/.claude/CLAUDE.md`, added 2026-12-18) stays for sessions zse did not start. Spec in *zse: code sessions in a worktree (roadmap #90)*. |
 | 89 | 📋 Planned | zse: a ticket session started in the wrong repo moves to the ticket's repo (concinnity) | #85 covers only a start outside a git repo. A ticket session started inside a repo stays there, even when the ticket's work is in another repo, and Claude cannot change it from inside the session. New: zse always reads the ticket's repo (linked PRs; else a guess by the same Claude call, chosen from the local checkouts) and compares it with the current repo. A linked repo wins at once; a guess is offered first in a short list. `-C DIR` still wins over all. Spec in *zse: ticket session in the ticket's repo (roadmap #89)*. |
 | 88 | 🚧 In progress | CI: macOS host builds only on `main`, input updates and on demand | GitHub has too few macOS arm64 runners: since November, jobs wait 5–10 min for a runner, and GitHub cancels a job that gets no runner in 15 min ("not acquired … even after multiple attempts"; [actions/runner-images#15291](https://github.com/actions/runner-images/issues/15291), no ETA). This hits `macos-15` and `macos-26` alike; 51 of our build jobs in Dec 8–18 were cancelled this way. A PR build mostly repeats the local `just build <host>` that every deploy needs. New: PRs build on macOS only when `flake.lock` or `flake.nix` changed, or with the label `ci:build`; every run with Nix changes gets a Linux job that evaluates both hosts. `main` always builds and fills the S3 cache. Built; next: `tofu apply` for the label, then the *Done when* checks. Spec in *CI: macOS builds on demand (roadmap #88)*. |
@@ -137,6 +138,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 |-------------------|------------|----------------------|-------------------|--------------------------|
 | serenity          | macOS      | nix-darwin + home-manager | Personal dev     | active                   |
 | concinnity        | macOS      | nix-darwin + home-manager | Work dev          | active |
+| placidity         | NixOS      | NixOS (no home-manager)   | Claude Code host, homeserver | planned (config ready, not installed) |
 | pi-moodpi         | NixOS      | NixOS + home-manager      | Moodpi service   | planned (config pending) |
 
 More hosts will be added over time.
@@ -155,6 +157,7 @@ Tools and config that EVERY host gets:
 
 - **serenity**: macOS Tahoe 26.7.2 (upgraded from 15.7.3 on 2026-11-09, with the full installer: `softwareupdate --fetch-full-installer --full-installer-version <v>`), Homebrew casks (GUI apps), personal SSH keys, personal AWS credentials, Firefox (multi-account-containers, open-url-in-container, onepassword-password-manager, granted), Google Chrome (Homebrew cask; Claude in Chrome extension via `programs.google-chrome.extensions`, enabled by hand once on first start), AusweisApp (Homebrew cask; the nixpkgs package is Linux-only; needs Rosetta 2; see *Security-relevant casks*), macOS updates installed by hand only (`system.defaults.SoftwareUpdate.AutomaticallyInstallMacOSUpdates = false`; security responses stay automatic) — upgrade after a backup and a rekordbox / driver compatibility check
 - **concinnity**: Work CLI tools, work SSH keys, work git identity override for repos under `~/github/taktile-org/`, `~/github/jbl-taktile/` (and legacy `~/work/`), company-managed GUI apps (IRU), plus a few additive Homebrew casks (`aerospace`, `finicky`, `ghostty`) and Google Chrome from Nix (`home.packages`, row 62). See host isolation section below.
+- **placidity**: NixOS on a Mac mini 2014 (x86_64), headless; Claude Code server, see *placidity: NixOS homeserver (roadmap #91)*
 - **pi-moodpi**: NixOS system config, moodpi service definition
 
 ### Security-relevant casks (serenity)
@@ -200,6 +203,9 @@ yet. Rebuilding a host needs them restored by hand.
 | concinnity | Finicky as the default browser (row 59) | macOS asks the person to confirm | open Finicky once, accept |
 | concinnity | `~/.config/aws-mcp/credential-process` (optional, row 59) | a full `credential_process` line; it wins over `credential-item` | one line, `docs/usage/aws-mcp.md` |
 | concinnity | two repo clones: the `jbl-personal` marketplace (rows 28, 48) and the `todo` / `daily` repo | their own repos; paths in `hosts/concinnity/home.nix` | `git clone` them again |
+| placidity | `/var/lib/secrets/*` (row 91) | secrets | `scripts/placidity-install.sh` writes them from 1Password; later changes by hand (`docs/usage/placidity.md`) |
+| placidity | Claude login, Tailscale node key, `gh` login of `claude` (row 91) | account sign-ins | one-time steps in `docs/usage/placidity.md` |
+| placidity | repo clones in `/srv/claude` (row 91) | work in progress of Claude sessions | backup (when on), else clone again |
 | serenity | `~/.config/nix-cache-keys/cache-priv-key.pem` (row 8) | the private cache signing key (secret) | copy it from 1Password (`Nix Cache Signing Key`) |
 | both | AltTab: Accessibility and Screen Recording permissions (the `⌘ Tab` shortcut and the login agent `com.juliusblank.alttab` are set in `home/darwin.nix`; `⌥ Tab` stays with AeroSpace) | app preference and macOS privacy settings (manual approval) | AltTab preferences → General: start at login; allow both permissions when macOS asks |
 | both | 1Password items and the SSH / signing keys | secrets | 1Password sync |
@@ -1050,6 +1056,53 @@ spread to the width, one space when too wide), the aligned fields and `~`, the P
 text, `worktree` relative and `wt` hidden, `created` with and without `started`, the
 times of `_z_when_r` (today, yesterday, this week, this year, older), wrap of a long
 title, and the status lines.
+
+## placidity: NixOS homeserver (roadmap #91)
+
+**Why.** Many Claude Code sessions run on serenity. When it sleeps or is off, they are gone from the phone. A small machine that is always on keeps them reachable. Cloud sessions do not fit everything: they cannot reach the home network or local files.
+
+**Host.** Mac mini (Late 2014, `Macmini7,1`, x86_64), 500 GB SATA SSD in the 2.5" bay, Ethernet only (Wi-Fi and Bluetooth off), headless. Hostname `placidity`. NixOS from `nixpkgs-nixos` (`nixos-26.05`), a separate input from the darwin `nixpkgs`. No home-manager: the host has no interactive user setup worth sharing.
+
+**Principles.** Minimal (no desktop, no docs, no default packages); everything from the flake, no manual changes on the host except one-time logins; one module per job; state only under `/var/lib` and `/srv`; no port forwarded at the router.
+
+**Files.**
+
+| File | Content |
+|---|---|
+| `hosts/placidity/configuration.nix` | host: users, Mac quirks, which modules are on |
+| `hosts/placidity/disko.nix` | disk layout: GPT, 1 GiB ESP (`/boot`), ext4 root |
+| `hosts/placidity/hardware-configuration.nix` | placeholder; nixos-anywhere overwrites it at install (`--generate-hardware-config`) |
+| `nixos/modules/server-base.nix` | minimal headless base: SSH (keys only), firewall, nix settings and gc, journald limit, no sleep, Tailscale, fstrim |
+| `nixos/modules/claude-remote.nix` | `services.claude-remote`: user `claude`, `/srv/claude`, `claude remote-control` as a systemd service |
+| `nixos/modules/notify.nix` | `notify-failure@` unit: a push message through ntfy when a unit fails |
+| `scripts/placidity-install.sh` | first install from serenity (secrets from 1Password → `--extra-files`, then nixos-anywhere) |
+| `docs/usage/placidity.md` | runbook: first install, one-time steps, deploy, recovery |
+
+**Users.** `jbl` (same name as on the Macs): admin, SSH key from the 1Password agent (serenity), `wheel`, sudo without password (no password at all: `users.mutableUsers = false`, key-only login). `claude`: system user for the Claude server and sessions, no sudo, no SSH login (`sudo -iu claude`), writes only `/srv/claude` and its home `/var/lib/claude`. `root`: no SSH login. Console recovery: boot an older generation from the systemd-boot menu.
+
+**Claude server.** `claude remote-control --spawn same-dir --permission-mode default` in `/srv/claude` (the repos Claude works on are cloned as subfolders; `worktree` mode would need the start folder to be one git repo), as the systemd service `claude-remote` (restart always: the server exits after about 10 minutes without network). Claude Code from the `claude-code` input overlay (as on the Macs), auto-updater off. The first start asks two questions (workspace trust, enable Remote Control) and needs a terminal, so it is done once by hand after `claude auth login` (runbook). The login must be a full claude.ai login, not `claude setup-token`. Hardening: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, write access only to `/srv/claude` and `/var/lib/claude`. Interactive work: `ssh jbl@placidity`, `sudo -iu claude`, zellij.
+
+**Network.** Open ports: 22/tcp (LAN and tailnet; no forward at the router), Tailscale's UDP port. DNS filter (53) and Minecraft (25565) come later as their own modules. Outbound 443: Anthropic, GitHub, Nix caches, S3, ntfy.
+
+**Secrets.** None in the repo (public). Runtime secrets are files in `/var/lib/secrets` (root, 0400), copied in at install time by `scripts/placidity-install.sh` from 1Password (`--extra-files`); missing files only switch the feature off:
+
+| File | Source | Used by |
+|---|---|---|
+| `/var/lib/secrets/restic-password` | `op://github_nix-configs/Restic Backup Password/password` | backup (off until the IAM user exists) |
+| `/var/lib/secrets/restic-aws.env` | access key of a backup IAM user limited to `juliusblank-backups/placidity/*` (planned) | backup |
+| `/var/lib/secrets/ntfy-topic` | `op://infrastructure/placidity ntfy/topic` (create by hand) | failure notifications |
+
+Not files from 1Password, one-time logins on the host: the Claude login (`/var/lib/claude/.claude`), the Tailscale node key (`tailscale up`), and an optional `gh auth login` for `claude` with a fine-grained token for the repos Claude may work on.
+
+**Backup.** restic to `s3:…/juliusblank-backups/placidity`, nightly (`03:30`, randomized 30 min, persistent), paths `/srv/claude` and `/var/lib/claude` without `.claude/.credentials.json`; keep 7 daily, 4 weekly, 6 monthly. Off (`custom.placidity.backup.enable = false`) until a backup IAM user for the `placidity/` prefix exists (same pattern as *Scheduled backups while locked*, option C); the server must not hold the `nix-configs-infra` keys.
+
+**Monitoring.** `OnFailure=notify-failure@%n.service` on `claude-remote` and the backup: one ntfy push per failure. No Prometheus, no Grafana.
+
+**Deploy.** serenity cannot build x86_64-linux, so placidity builds itself: `just deploy placidity` runs `nixos-rebuild switch --flake .#placidity --target-host jbl@placidity --build-host jbl@placidity --sudo` (nixos-rebuild-ng from the flake's pinned `nixpkgs`, `nix run --inputs-from .`; `PLACIDITY_SSH` overrides the target). `just build placidity` only evaluates the system (a Mac cannot build it). Updates: through the normal `flake.lock` updates; no `system.autoUpgrade`.
+
+**Done when.** (1) `ssh jbl@placidity` works over the LAN and the tailnet; (2) a session started at claude.ai/code on the phone runs on `placidity` and survives serenity being off; (3) `systemctl kill claude-remote` brings a push message and the service back; (4) a reboot after a power cut starts placidity by itself (`setpci` register, see the host file) and the service comes back.
+
+**Later.** DNS filter (Blocky or AdGuard Home), Minecraft, backup IAM user, maybe audio over the optical out, maybe a GitHub Actions runner.
 
 ## Infrastructure
 

@@ -3,6 +3,14 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
+    # NixOS hosts (placidity): the darwin branch is not tested for NixOS.
+    nixpkgs-nixos.url = "github:NixOS/nixpkgs/nixos-26.05";
+
+    # Declarative disk layout for the first install with nixos-anywhere (placidity).
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs-nixos";
+    };
 
     nix-darwin = {
       url = "github:nix-darwin/nix-darwin/nix-darwin-26.05";
@@ -40,6 +48,8 @@
     inputs@{
       self,
       nixpkgs,
+      nixpkgs-nixos,
+      disko,
       nix-darwin,
       home-manager,
       nix-homebrew,
@@ -131,6 +141,16 @@
 
       # --- NixOS hosts ---
       nixosConfigurations = {
+        # Mac mini 2014: always-on Claude Code host (roadmap #91, docs/usage/placidity.md).
+        placidity = nixpkgs-nixos.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs = { inherit inputs self; };
+          modules = [
+            disko.nixosModules.disko
+            ./hosts/placidity/configuration.nix
+          ];
+        };
+
         # pi-moodpi = nixpkgs.lib.nixosSystem {
         #   system = "aarch64-linux";
         #   modules = [
