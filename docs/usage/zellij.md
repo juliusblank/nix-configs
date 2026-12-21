@@ -1363,6 +1363,26 @@ the shift panes (`zse-release`, `zse-shift-cover`, `zse-sh`, `zse-inc`) their
 [`home/modules/zse-work.example.zsh`](../../home/modules/zse-work.example.zsh)
 lists every value with neutral examples; copy it and fill in yours.
 
+**Copy in 1Password.** The file is not in the repo and not in a backup, so
+a copy lives in 1Password: the Document `zse work.zsh (concinnity)` in the
+private `Employee` vault. 1Password keeps its earlier versions. The copy
+does not follow the file: update it after each change.
+
+```sh
+# Update the copy after a change to the file
+op document edit "zse work.zsh (concinnity)" ~/.config/zse/work.zsh --vault Employee
+
+# Check that the copy matches the file (no output: it matches)
+op document get "zse work.zsh (concinnity)" --vault Employee | diff - ~/.config/zse/work.zsh
+
+# Restore the file on a new machine
+mkdir -p ~/.config/zse
+op document get "zse work.zsh (concinnity)" --vault Employee --out-file ~/.config/zse/work.zsh
+
+# Edit the file and the copy in one go
+${EDITOR:-vi} ~/.config/zse/work.zsh && op document edit "zse work.zsh (concinnity)" ~/.config/zse/work.zsh --vault Employee
+```
+
 Without the file, zse works with these limits:
 
 - the requests view has only `requested from you`, new commits, Slack DMs

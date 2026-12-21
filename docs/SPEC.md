@@ -201,7 +201,7 @@ yet. Rebuilding a host needs them restored by hand.
 | concinnity | `~/.aws/config` | generated outside this repo (work accounts) | run the generator again |
 | concinnity | `~/.config/aws-mcp/credential-item` (row 59) | names a 1Password item (internal) | one line, `docs/usage/aws-mcp.md` |
 | concinnity | `~/.config/zse/aws-rules` (row 65) | internal account and repo names | rewrite the rules, `docs/usage/zellij.md` |
-| concinnity | `~/.config/zse/work.zsh` (row 69) | team, bot, shift and repo values (internal) | copy `home/modules/zse-work.example.zsh`, fill in, `docs/usage/zellij.md` |
+| concinnity | `~/.config/zse/work.zsh` (row 69) | team, bot, shift and repo values (internal) | `op document get` of the 1Password Document `zse work.zsh (concinnity)` (`Employee` vault; update it after each change); without it, copy `home/modules/zse-work.example.zsh` and fill in. Commands in `docs/usage/zellij.md` (*Work settings*) |
 | concinnity | the `deslop` skill in `~/.claude/skills/` (row 40) | not packaged as a plugin yet | copy it again |
 | concinnity | Finicky as the default browser (row 59) | macOS asks the person to confirm | open Finicky once, accept |
 | concinnity | `~/.config/aws-mcp/credential-process` (optional, row 59) | a full `credential_process` line; it wins over `credential-item` | one line, `docs/usage/aws-mcp.md` |
