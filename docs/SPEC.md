@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 94 | 📋 Planned | zse: fix a PR conflict with one click (concinnity) | The #86 alert only says that a PR conflicts; a session for the PR or a new request to Claude must then do the rebase, and a PR without a zse session (for example one made on another machine) needs a session first. New: `zse fix-conflict <PR URL>` and a click on the alert start the fix. A PR with a zse session gets the fix prompt in its Claude pane; a PR without one gets a small `code` session `fix-<repo>-pr<n>` with a worktree on the PR's branch and the fix prompt as its first prompt. The prompt: backup branch, rebase, keep both sides where they do not overlap, push with a lease, ask on a design conflict, then `zse done` (#93). One alert per conflicting PR. Nothing runs without the click. Spec in *zse: fix a PR conflict with one click (roadmap #94)*. |
 | 93 | 🚧 In progress | zse: done sessions stop and close by themselves (concinnity) | `code` sessions (also the picker's weekly rows), `daily` and `explore` sessions have no done rule, and the ticket rule finds no PR when the session starts in another worktree or repo. New: Claude marks a finished session with `zse done "<reason>"` (a line in every zse session's system prompt; a later transcript write removes the marker); a `code` session with its own worktree is also done when the worktree is safe, its branch's PRs are merged or closed and it is quiet for 2 h; the ticket PR lookup searches my PRs by ticket ID across repos. A done session stops at once (#79) and joins the close row (one y/N). Automatic kill after `ZSE_DONE_KILL_DAYS` exists but is off (`0`). Built; next: deploy. Spec and *As built* in *zse: done sessions stop and close by themselves (roadmap #93)*. |
 | 92 | ✅ Done | Tailscale on serenity; tailnet settings in OpenTofu | placidity is in the tailnet (row 91), serenity is not, so `ssh jbl@placidity` works only at home. serenity gets nix-darwin `services.tailscale` (daemon from nixpkgs, CLI only, no menu bar app, no system extension); the tailnet's access rules, MagicDNS and placidity's tag and key expiry move into OpenTofu (`tailscale/tailscale` provider, OAuth client from 1Password). Device logins stay one-time steps. Spec in *Tailscale: serenity and the tailnet in OpenTofu (roadmap #92)*. Done (#372, 2026-12-20): all five *Done when* checks passed, including SSH from outside the home network (phone hotspot) and placidity blocked from serenity and the phone. Follow-up: #374 (DNS health warning). |
 | 91 | 🚧 In progress | placidity: Mac mini (2014) as an always-on NixOS host for Claude Code | The Claude Code sessions run on serenity and stop when it sleeps or is off. New host `placidity` (Mac mini 2014, SSD, Ethernet only, headless) runs `claude remote-control` as a systemd service, so sessions can be started and driven from the phone at any time; zellij for interactive SSH work. Installed once with nixos-anywhere + disko from serenity, then deployed with `nixos-rebuild --target-host`. Minimal: no desktop, no docs, no home-manager. No secrets in the repo: the few runtime secrets are files under `/var/lib/secrets`, written from 1Password at install time. Installed and running (2026-12-20). *Done when* (1) SSH over the LAN and the tailnet and (2) a phone session that keeps running while serenity sleeps passed; open: (3) push message and restart after `systemctl kill claude-remote` (needs the `placidity ntfy` item), (4) start after a power cut. Spec in *placidity: NixOS homeserver (roadmap #91)*. |
@@ -955,6 +956,50 @@ session was open.
 **Tests:** a block in `zse_test.zsh` with a stubbed `gh` and `zse-notify` and temp state: the query, the alert with
 the session, the interval, no second alert, `UNKNOWN`, the alert again after `MERGEABLE`, two PRs in one alert, a
 failed search, off. `just check`, `just build concinnity`.
+
+### zse: fix a PR conflict with one click (roadmap #94)
+
+**Problem:** the #86 alert tells me that a PR conflicts, and then I still have to find or start a session and ask for
+the rebase. A PR without a zse session, for example one made on another machine, gets nothing from the click. The
+check also searched only the PRs of the `gh` login of this machine (fixed with a work-file value: two `author:`
+filters in `ZSE_CONFLICT_QUERY`).
+
+**Goal:** one click on the alert starts the fix. The rebase and the push stay in a Claude session that I can watch and
+answer; the agent itself never rebases or pushes.
+
+**`zse fix-conflict <PR URL>`:**
+- **A zse session has the PR** (registry `owner`, `repo`, `pr`; or a `ticket` / `code` session whose worktree branch
+  is the PR's head branch): `zse switch` to it (it starts a stopped session), then type the fix prompt into its Claude
+  pane (`~/.cache/zse/sessions/<name>.claude-pane`, `zellij action write-chars` and Enter, as `zse color` does). When
+  its Claude is `busy` or waits for input, zse types nothing and says so in the alert's follow-up line; I send the
+  prompt myself.
+- **No session has it:** start a `code` session `fix-<repo short>-pr<n>` in the local clone of the PR's repo (the same
+  clone lookup that review sessions use). Its worktree `.claude/worktrees/fix-<repo short>-pr<n>` is on the PR's head
+  branch, fetched from `origin` (not detached, as #90 does for new code sessions). The fix prompt is its first prompt.
+  Without a local clone: the alert says so and opens the PR in the browser.
+- **The fix prompt** (fixed text in `zse.zsh`, with the URL, the branches and the head SHA filled in): "PR <URL> has
+  merge conflicts with `<base>`. In this worktree: make the backup branch `backup/<branch>-<short sha>`, rebase on
+  `origin/<base>`, resolve each conflict and keep both sides where they do not overlap, run the repo's checks when
+  they are cheap, then push with `--force-with-lease=<branch>:<head sha>`. When a conflict needs a design decision,
+  stop and ask me. At the end, say what you kept from each side, then run `zse done`."
+- The session is done after the push (#93), so hibernation stops it and the close row offers to remove it.
+
+**Alert (#86 changed):** one sticky alert per PR that starts to conflict (no more one alert per tick that lists
+several PRs), at most `ZSE_CONFLICT_ALERTS_MAX` (3) per tick; more give one alert that names the count and opens the
+picker. The alert's text names the PR and the action (`click: fix in <session>` or `click: new session
+fix-<repo>-pr<n>`). The click runs `zse fix-conflict <URL>` in the Zellij client that is attached at the time of the
+alert (as the #79 alerts do).
+
+**Not in scope:** a rebase without a click; PRs of other authors; conflicts in a PR from a fork; a picker row for
+conflicting PRs (later, if the alert is not enough).
+
+**Tests:** zsh checks with stubbed `gh`, `git`, `zellij`, `claude agents` and `zse-notify` (no real session, no
+network): the session lookup (registry keys, worktree branch), the prompt typed into an idle pane and not into a busy
+or waiting one, a new session's name, worktree branch and first prompt, no local clone, the fix prompt's filled-in
+values, one alert per PR and the cap, the click command. `just check`, `just build concinnity`.
+
+**Docs:** `docs/usage/zellij.md` (`zse fix-conflict`, the alert); `zse-work.example.zsh` (`ZSE_CONFLICT_QUERY` with
+two accounts, `ZSE_CONFLICT_ALERTS_MAX`). One PR.
 
 ### zse: friction collector and triage (roadmap #83)
 
