@@ -4,7 +4,7 @@
 |---|---|
 | **Slug** | `zse-architecture` |
 | **Status** | active |
-| **Started / last update** | 2026-12-18 / 2026-12-18 |
+| **Started / last update** | 2026-12-18 / 2026-12-21 |
 | **Budget** | about 6 hours of work until a decision with a prototype; the migration is planned separately |
 | **Roadmap** | — (row on approval) |
 
@@ -96,16 +96,51 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 | One config file (TOML) instead of 236 variables; schema per extension | 2 | 2 | 2 | 3 | 3 | 2 | open |
 | Study the structure of sesh / zeshion / cwt-cli (Go CLI layout, config, tests) | 2 | 2 | 3 | 3 | 3 | 2 | open |
 | Zsh-only refactor first (split into modules), Go later | 2 | 2 | 3 | 3 | 3 | 3 | open (fallback) |
+| Language check: cinch and rattle against Go | 3 | 2 | 3 | 3 | 3 | 2 | done (I1): Go stays |
+| One `Exec` interface for every external call; tests swap in fakes, `testscript` for black-box CLI tests (idea from cinch's effect handlers) | 3 | 3 | 2 | 3 | 3 | 3 | open (from I1) |
+| Stale, done and hibernation rules as pure functions (facts in, decisions out) with table and property tests | 2 | 3 | 2 | 3 | 3 | 3 | open (from I1) |
+| A zse Agent Skill for the Go code: patterns, package layout, how to test (idea from rattle's skills) | 2 | 2 | 3 | 3 | 3 | 3 | open (from I1) |
 
 ## Iterations
 
-_None yet._ Proposed first question: **which parts of zse are core, which are extensions, and which are the work
-pack?** It shapes every other decision (extension mechanism, repo, prototype choice).
+### I1 — Is cinch or rattle a better basis than Go? (2026-12-21)
+
+- **Selected approaches** (with success criteria and budget):
+  1. One research agent per candidate: read the site, the docs and the real source (cloned, not run), score it
+     against Go on 12 points, sketch `zse ls` in it, verdict — done when each point has evidence — budget 30 min.
+     Project maturity counts for one line at most.
+- **Results** —
+  - **[rattle](https://github.com/anthropics/rattle)** (Anthropic's research language for formally proven programs,
+    a Rust dialect with proofs, Apache-2.0): ruled out by two facts, each enough alone (verified in the source).
+    It runs only on x86-64 Linux (`rattle/README.md`: "Rattle only supports x86-64 Linux"), and it cannot start
+    child processes by design (`rattle/logic/linux/calls/src/Calls.antt`: `fork`, `execve`, `wait4` banned, "A
+    program starts no child"). It also has no HTTP, JSON or TOML library and builds only with Bazel.
+  - **[cinch](https://cinch.systems/)** ([source](https://github.com/iand675/cinch), strict functional language
+    with dependent and refinement types, effect rows, linear ownership, native binaries, Apache-2.0): possible,
+    but worse than Go for zse. `process-run` captures only stdout, has no timeout and no working dir
+    (`packages/stdlib/effect/process.cinch`, verified); the toolchain is its own flake with a 4-stage bootstrap and
+    a cache server (no `buildGoModule` equivalent); Claude knows almost nothing of its syntax and library. Strong
+    points: effect handlers make fakes for `gh` or `zellij` easy in tests; a broad library (JSON, TOML, YAML,
+    HTTP with TLS, a TUI package); refinement types.
+  - Scores against Go (1–5; rattle / cinch / Go): process glue 1 / 3 / 5; concurrency 2 / 4 / 5; picker and TUI
+    1 / 3 / 5; extensions and work pack 1 / 3 / 4; tests 2 / 4 / 4; static safety 5 / 5 / 4; startup 4 / 4 / 5;
+    Nix on macOS 1 / 2 / 5; LLM authoring 2 / 1 / 5; step-by-step migration 1 / 4 / 4–5; libraries for zse
+    1 / 3 / 5.
+- **Conclusions** — Go stays. zse is process glue that Claude writes: the three things that matter most are
+  cheap and reliable LLM authoring, an easy Nix build, and plain process calls with stderr and timeouts. Go wins
+  all three. Neither candidate is worth a mix with Go (rattle does not run on macOS; cinch would add a second
+  toolchain for a small gain).
+- **Consequences applied** — three ideas from the candidates are now in the backlog: one `Exec` interface with
+  fakes (cinch's effect handlers), the rules as pure functions with table and property tests, and a zse Agent
+  Skill for the Go code (rattle ships skills for its language). The Go decision below gets the date of this check.
+- **Goal check** — not reached. Next question, as proposed before: **which parts of zse are core, which are
+  extensions, and which are the work pack?** It shapes every other decision (extension mechanism, repo, prototype).
 
 ## Decisions
 
 - 2026-12-18 — Go as the target language — one fast binary, built-in exec and JSON (no `jq` glue), easy Nix build,
-  typed tests; Haskell scored lower for glue-heavy code, slow compiles and fewer readers.
+  typed tests; Haskell scored lower for glue-heavy code, slow compiles and fewer readers. Checked again on
+  2026-12-21 against cinch and rattle (I1): Go stays.
 - 2026-12-18 — zse alone is fully usable on serenity; the work pack is added only on concinnity — the core must
   not need any work value or work code.
 - 2026-12-18 — treat zse like an open-source tool with core, extensions and a separate work pack — makes it usable
