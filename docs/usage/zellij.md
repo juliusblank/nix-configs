@@ -707,7 +707,8 @@ zse ls                                      list registered and running sessions
 zse pick                                    pick a session with fzf (Ctrl Space)
 zse color [--all | NAME]                    set Claude's colour in running sessions
 zse stop [NAME | --all [--force]]           stop a session, keep it registered
-zse kill [--yes-safe] [NAME]                end a session and clean up
+zse kill [--yes-safe | --auto] [NAME]       end a session and clean up
+zse done [--undo] [NAME] [REASON]           mark a session as done (Claude runs it)
 zse restore [NAME...]                       start stopped sessions in the background
 zse restart --all | NAME...                 stop running sessions, start them again
 zse switch NAME                             switch to NAME (start it if stopped)
@@ -1157,7 +1158,8 @@ sessions: stop them with `zse stop --all` before you change it, and run
 Sessions that do not need a running Claude stop by themselves (roadmap
 #79). Stop means `zse stop`: the registry entry, the worktree and the
 conversation stay, and Enter in the picker (or `zse NAME`) starts the
-session again with its conversation. The agent never kills a session. It
+session again with its conversation. The agent kills a session only when
+`ZSE_DONE_KILL_DAYS` is set (see *Done sessions* below; off by default). It
 runs in the background agent (`zse-agent`, every 5 min) as `zse-hib tick`
 (`home/modules/zse-hib.sh`), after the stale refresh.
 
@@ -1168,6 +1170,7 @@ file, and `0` turns a rule off):
 |---|---|---|
 | review | my latest review approves, nothing new since | `ZSE_HIB_APPROVED_MIN` (60 min) |
 | review | my latest review asks for changes, nothing new since | `ZSE_HIB_CHANGES_MIN` (240 min) |
+| any | the session is done (see *Done sessions* below) | at once |
 | ticket, project | the ticket's PR is merged, or the Linear issue or project is completed or canceled | at once |
 | any | no client attached, Claude idle / exited / waiting for input / not running, no transcript write | `ZSE_HIB_IDLE_MIN` (480 min) |
 
@@ -1218,10 +1221,10 @@ stopped ticket with news shows it in STATUS (`⏾ CI failed`), and the
 preview names the news. The watch also runs in `dry` mode: it stops
 nothing.
 
-**Close row:** a review or ticket session whose PR has been merged or
-closed for `ZSE_HIB_CLOSE_MIN` (120 min) is listed in a row at the top of
-the sessions view: `close: 3 sessions done (2 merged, 1 closed) · Enter
-lists what goes`. Enter shows each session with what goes (the session,
+**Close row:** a done session, or a review or ticket session whose PR
+has been merged or closed, is listed after `ZSE_HIB_CLOSE_MIN` (120 min)
+in a row at the top of the sessions view: `close: 4 sessions done (2
+merged, 1 done, 1 closed) · Enter lists what goes`. Enter shows each session with what goes (the session,
 the worktree when it is safe, the conversation: the rules of `zse kill`)
 and asks one `y/N` for all; the current session and a busy one stay.
 `Ctrl-x` on a single row works as before. The merge time comes from the
@@ -1229,8 +1232,41 @@ stale refresh (`gh_done_at` in `~/.cache/zse/stale/<name>`), which the
 agent runs with a GitHub TTL of 5 min (`ZSE_HIB_GH_TTL`) while
 hibernation is not `off`.
 
+### Done sessions
+
+A session is done (roadmap #93) when one of these is true; the picker
+then shows it struck through with the reason, the agent stops it at once
+(when no client is attached and Claude is not busy) and the close row
+lists it:
+
+- **The `done` marker.** `zse done [REASON]` in a zse session (or `zse
+  done NAME [REASON]` outside one) writes `done_at` and `done_reason` (one
+  line, at most 60 characters, default `finished`) to the registry; the
+  picker shows `✓ done: <reason>`. Every zse session's Claude has a line
+  in its system prompt that tells it to run `zse done "<reason>"` when the
+  task is finished and nothing waits for you. The marker expires when the
+  transcript is written more than `ZSE_DONE_GRACE_MIN` (10 min) after it,
+  so a session you go on with is no longer done; the stale refresh then
+  removes it. `zse done --undo [NAME]` removes it by hand.
+- **A code session's merged PR.** A `code` session with its own worktree
+  (#90) is done when every PR from the worktree's current branch is
+  merged or closed (at least one), the worktree is safe to remove (the
+  `zse kill` rules) and the transcript has had no writes for
+  `ZSE_DONE_QUIET_MIN` (120 min). Shown as `✓ merged` / `⊘ closed`.
+- **The rules of review, ticket and project sessions** (stale sessions,
+  above). A ticket's PRs are found by ticket ID: my PRs in any repo that
+  name the ID in their branch, title or body. The ticket counts as merged
+  when none of them is open and at least one is merged.
+
+**Automatic kill** (off): with `ZSE_DONE_KILL_DAYS` above 0 and
+hibernation `on`, the agent runs `zse kill --auto` for a session that it
+stopped at least that many days ago, that has not run since and that is
+still done. `--auto` is `--yes-safe` that also refuses when the worktree
+is not safe to remove: the session then stays, and the close row shows
+it. Each kill goes to `zse log` and the hibernation metrics (`kill`).
+
 **What the agent did:** `zse log` (area `hib`): stops, dry-run stops,
-wakes, news, close offers and errors; `zse-hib plan` for the decision of
+wakes, news, close offers, kills and errors; `zse-hib plan` for the decision of
 each running session now (stop, keep and why, or the time until a rule is
 due); `zse stats` ends with `hibernation: 4 stops (2.1 GB freed) · 1 wake
 · 12 dry-run stops` (the memory is each session's RSS in the agent's last

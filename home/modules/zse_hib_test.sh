@@ -67,7 +67,7 @@ M=60
 sess() {
   "$JQ" -cn --argjson o "$1" '{name: "x", uc: "review", live: true, clients: 0, act: "idle", agents: 0,
     started: 0, conv_mtime: 0, keep: "", rv: null, gh: "", gh_done_at: 0, lin: "", hib_reason: "", hib_at: 0,
-    url: "", title: "", repo: "", branch: ""} + $o'
+    done: null, url: "", title: "", repo: "", branch: ""} + $o'
 }
 # facts MODE [CFG] SESSION... — write the facts fixture (clock NOW).
 facts() {
@@ -356,6 +356,58 @@ check "close: never kills"    "$(grep -c 'kill' "$CALLS")" 0
 facts dry '{"close_min":0}' "$(sess "{\"name\":\"rev-m\",\"live\":false,\"gh\":\"merged\",\"gh_done_at\":$((NOW - 999 * M))}")"
 hib tick
 check "close: 0 is off"       "$(view | grep -c close)" 0
+
+# ----- Done sessions (#93) -----
+reset
+reg code-d code
+reg code-m code
+reg code-n code
+facts on '' \
+  "$(sess "{\"name\":\"code-d\",\"uc\":\"code\",\"started\":$not_idle,\"done\":{\"reason\":\"done\",\"why\":\"PR #12 merged\",\"at\":$((NOW - 5 * M))}}")" \
+  "$(sess "{\"name\":\"code-m\",\"uc\":\"code\",\"started\":$not_idle,\"clients\":1,\"done\":{\"reason\":\"merged\",\"why\":\"its PR is merged\",\"at\":$((NOW - 130 * M))}}")" \
+  "$(sess "{\"name\":\"code-n\",\"uc\":\"code\",\"started\":$not_idle}")"
+hib tick
+check "done: stops at once"    "$(has 'zse stop code-d')" 1
+check "done: reason"           "$(grep '^hib_reason' "$tmp/reg/code-d")" "hib_reason=done"
+check "done: log why"          "$(logn 'stopped code-d (hib:done): marked done: PR #12 merged')" 1
+check "done: client keeps"     "$(has 'zse stop code-m')" 0
+check "done: not done stays"   "$(has 'zse stop code-n')" 0
+check "done: close row"        "$(view | grep close | tr '\t\n' ': ')" "close:code-m:merged "
+facts on '' "$(sess "{\"name\":\"code-d\",\"uc\":\"code\",\"live\":false,\"done\":{\"reason\":\"done\",\"why\":\"x\",\"at\":$((NOW - 121 * M))}}")"
+hib tick
+check "done: close after min"  "$(view | grep close | tr '\t\n' ': ')" "close:code-d:done "
+check "done: no kill (off)"    "$(has 'zse kill')" 0
+
+# Automatic kill: only with ZSE_DONE_KILL_DAYS, mode on, stopped by the
+# agent long enough ago, and still done.
+D=86400
+reset
+facts on '{"kill_days":7}' \
+  "$(sess "{\"name\":\"k-old\",\"uc\":\"code\",\"live\":false,\"hib_reason\":\"done\",\"hib_at\":$((NOW - 8 * D)),\"done\":{\"reason\":\"done\",\"why\":\"x\",\"at\":$((NOW - 9 * D))}}")" \
+  "$(sess "{\"name\":\"k-new\",\"uc\":\"code\",\"live\":false,\"hib_reason\":\"done\",\"hib_at\":$((NOW - 6 * D)),\"done\":{\"reason\":\"done\",\"why\":\"x\",\"at\":$((NOW - 9 * D))}}")" \
+  "$(sess "{\"name\":\"k-tkt\",\"uc\":\"ticket\",\"live\":false,\"hib_reason\":\"done\",\"hib_at\":$((NOW - 8 * D)),\"lin\":\"completed\"}")" \
+  "$(sess "{\"name\":\"k-undone\",\"uc\":\"code\",\"live\":false,\"hib_reason\":\"idle\",\"hib_at\":$((NOW - 8 * D))}")" \
+  "$(sess "{\"name\":\"k-live\",\"uc\":\"code\",\"hib_reason\":\"done\",\"hib_at\":$((NOW - 8 * D)),\"clients\":1,\"done\":{\"reason\":\"done\",\"why\":\"x\",\"at\":$((NOW - 9 * D))}}")" \
+  "$(sess "{\"name\":\"k-manual\",\"uc\":\"code\",\"live\":false,\"done\":{\"reason\":\"done\",\"why\":\"x\",\"at\":$((NOW - 9 * D))}}")"
+hib tick
+check "kill: old done"         "$(has 'zse kill --auto k-old')" 1
+check "kill: ticket done"      "$(has 'zse kill --auto k-tkt')" 1
+check "kill: too new"          "$(has 'k-new')" 0
+check "kill: not done"         "$(has 'k-undone')" 0
+check "kill: running"          "$(has 'zse kill --auto k-live')" 0
+check "kill: not stopped by hib" "$(has 'k-manual')" 0
+check "kill: log"              "$(logn 'killed k-old: done (done)')" 1
+check "kill: metrics"          "$(jq -r 'select(.event == "kill") | .name' "$tmp"/metrics/hib-*.jsonl | sort | tr '\n' ' ')" "k-old k-tkt "
+check "kill: off the close row" "$(view | grep -c 'close.k-old')" 0
+: >"$CALLS"
+facts dry '{"kill_days":7}' "$(sess "{\"name\":\"k-old\",\"uc\":\"code\",\"live\":false,\"hib_reason\":\"done\",\"hib_at\":$((NOW - 8 * D)),\"done\":{\"reason\":\"done\",\"why\":\"x\",\"at\":$((NOW - 9 * D))}}")"
+hib tick
+check "kill: not in dry mode"  "$(has 'zse kill')" 0
+printf '#!/usr/bin/env bash\necho "zse $*" >>"$CALLS"\necho "not safe" >&2\nexit 1\n' >"$tmp/bin/zse-fail"
+chmod +x "$tmp/bin/zse-fail"
+facts on '{"kill_days":7}' "$(sess "{\"name\":\"k-old\",\"uc\":\"code\",\"live\":false,\"hib_reason\":\"done\",\"hib_at\":$((NOW - 8 * D)),\"done\":{\"reason\":\"done\",\"why\":\"x\",\"at\":$((NOW - 9 * D))}}")"
+ZSE_CMD=$tmp/bin/zse-fail hib tick
+check "kill: refused is kept"  "$(logn 'kept k-old: not safe')" 1
 
 # ----- plan -----
 reset

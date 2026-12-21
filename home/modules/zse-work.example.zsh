@@ -163,6 +163,15 @@ ZSE_HIB_APPROVED_MIN=60   # a review I approved, nothing new since
 ZSE_HIB_CHANGES_MIN=240   # a review where I asked for changes, nothing new
 ZSE_HIB_IDLE_MIN=480      # no client, Claude idle / exited / waiting, no transcript write
 ZSE_HIB_CLOSE_MIN=120     # merged / closed PR: the close row in the picker
+
+# Done sessions (roadmap #93). A `zse done` marker expires when the
+# transcript is written this long after it; a code session with its own
+# worktree is done when its PRs are merged or closed, the worktree is safe
+# and the transcript is quiet this long; the agent kills a session it
+# stopped this many days ago and that is still done (0: never).
+ZSE_DONE_GRACE_MIN=10
+ZSE_DONE_QUIET_MIN=120
+ZSE_DONE_KILL_DAYS=0
 # Sessions that are never stopped (names or globs).
 ZSE_HIB_KEEP=(daily-tasks 'proj-*')
 

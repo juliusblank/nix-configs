@@ -1021,10 +1021,15 @@ let
 
     # AWS MCP hint (#59): a session with AWS profiles tells Claude which
     # account(s) it is about. Read at each start, so it follows `zse aws`.
+    # Done marker (#93): the session's own Claude marks the session done
+    # when its task is finished; zse then stops it and offers to close it.
+    sys=""
+    [[ -z $key ]] && sys="This is the zse session '$name'. When its task is finished and nothing waits for the user (PRs merged or handed over, questions answered, no open question to the user), run \`zse done \"<one-line reason>\"\` once. Do not run it while work or a question is open. If the user goes on after that, the marker expires by itself."
     aws=$(${zseMeta}/bin/zse-meta aws_profile)
     if [[ -n $aws ]]; then
-      base+=(--append-system-prompt "This zse session's AWS profiles: ''${aws//,/, }. For the aws-mcp tools, name aws_profile on every call: the *.core-admin-read profile of the account the task is about (a write profile maps to its .core-admin-read sibling). Take the account from the ticket, the PR or this list. When it is not clear, ask the user; do not guess. The MCP is read-only; writes stay with the user.")
+      sys+="''${sys:+ }This zse session's AWS profiles: ''${aws//,/, }. For the aws-mcp tools, name aws_profile on every call: the *.core-admin-read profile of the account the task is about (a write profile maps to its .core-admin-read sibling). Take the account from the ticket, the PR or this list. When it is not clear, ask the user; do not guess. The MCP is read-only; writes stay with the user."
     fi
+    [[ -n $sys ]] && base+=(--append-system-prompt "$sys")
 
     shopt -s nullglob
     transcripts=("''${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl)
@@ -1222,8 +1227,9 @@ let
     #79): the zse agent runs `zse-hib tick` every 5 min (installed only when
     the agent is enabled). It stops sessions that do not need a running
     Claude (`ZSE_HIBERNATE`: dry by default, on, off), watches stopped
-    reviews and tickets for news (alerts through zse-notify), and lists
-    merged or closed sessions for the picker's close row. `plan` prints what
+    reviews and tickets for news (alerts through zse-notify), lists done
+    (#93), merged or closed sessions for the picker's close row, and kills
+    done sessions after `ZSE_DONE_KILL_DAYS` (0: never). `plan` prints what
     a tick would decide now. Logic in ./zse-hib.sh; the facts come from
     `_z_hib_facts` in ./zse.zsh.
   */

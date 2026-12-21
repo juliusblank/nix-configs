@@ -9,6 +9,7 @@
 #   zse color [--all | NAME]                    Claude /color for running sessions
 #   zse stop [NAME] | --all [--force]           stop, keep registered
 #   zse kill [NAME]                             end: worktree prompt, cleanup, unregister
+#   zse done [--undo] [NAME] [REASON]           mark a session done (Claude runs it)
 #   zse restore [NAME…]                         start stopped sessions in the background
 #   zse switch NAME                             switch to a session (start it if stopped)
 #   zse migrate NAME... | --all [--force]       old-style session → name schema
@@ -1661,6 +1662,107 @@ typeset -g ZSE_STALE_DIR="${ZSE_STALE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zse/s
 typeset -gi ZSE_IDLE_DAYS=${ZSE_IDLE_DAYS:-14}
 typeset -gi ZSE_STALE_TTL_GH=${ZSE_STALE_TTL_GH:-3600}
 typeset -gi ZSE_STALE_TTL_LIN=${ZSE_STALE_TTL_LIN:-21600}
+# Done sessions (roadmap #93): the `done` marker (`zse done`) expires when
+# the transcript is written more than ZSE_DONE_GRACE_MIN after it; a code
+# session with its own worktree is done when its branch's PRs are merged or
+# closed, the worktree is safe and the transcript is quiet for
+# ZSE_DONE_QUIET_MIN; the zse agent kills a session that has been stopped
+# and done for ZSE_DONE_KILL_DAYS (0: never).
+typeset -gi ZSE_DONE_GRACE_MIN=${ZSE_DONE_GRACE_MIN:-10} ZSE_DONE_QUIET_MIN=${ZSE_DONE_QUIET_MIN:-120}
+typeset -gi ZSE_DONE_KILL_DAYS=${ZSE_DONE_KILL_DAYS:-0}
+
+# _z_done NAME — true when the session is done (#93). REPLY: `done` (the
+# marker), `merged` or `closed` (the code rule); REPLY_WHY: the marker's
+# reason or `its PR is merged`; REPLY_AT: since when (epoch s). Reads the
+# registry, the stale cache and the transcript's mtime only. ZSE_NOW: a
+# fixed clock (tests).
+_z_done() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  zmodload -F zsh/stat b:zstat
+  local n=$1 at uc wt gh safe
+  local -i now=${ZSE_NOW:-$EPOCHSECONDS} cm=0 t=0
+  local -a m
+  REPLY_WHY="" REPLY_AT=0
+  # Cheap checks first (the picker calls this for every row); the
+  # transcript's mtime only when a marker or a done PR is there.
+  _z_rg "$n" done_at; at=$REPLY
+  if [[ $at == <-> ]]; then
+    _z_conv_file_r "$n"
+    [[ -n $REPLY ]] && zstat -A m +mtime -- "$REPLY" 2>/dev/null && cm=$m[1]
+    if ((cm <= at + ZSE_DONE_GRACE_MIN * 60)); then
+      _z_rg "$n" done_reason
+      REPLY_WHY=${REPLY:-finished} REPLY=done REPLY_AT=$at
+      return 0
+    fi
+  fi
+  _z_rg "$n" use_case; uc=$REPLY
+  _z_rg "$n" wt; wt=$REPLY
+  REPLY=""
+  [[ $uc == code && -n $wt ]] || return 1
+  _z_sg "$n" gh; gh=$REPLY
+  _z_sg "$n" wt_safe; safe=$REPLY
+  _z_sg "$n" gh_done_at; [[ $REPLY == <-> ]] && t=$REPLY
+  REPLY=""
+  [[ $gh == (merged|closed) && $safe == 1 ]] || return 1
+  if ((cm == 0)); then
+    _z_conv_file_r "$n"
+    [[ -n $REPLY ]] && zstat -A m +mtime -- "$REPLY" 2>/dev/null && cm=$m[1]
+    REPLY=""
+  fi
+  ((ZSE_DONE_QUIET_MIN > 0 && now - cm >= ZSE_DONE_QUIET_MIN * 60)) || return 1
+  REPLY=$gh REPLY_WHY="its PR is $gh" REPLY_AT=$((t > cm ? t : cm))
+  return 0
+}
+
+# _z_done_reason_r — REPLY (after a true _z_done) as the stale reason.
+_z_done_reason_r() {
+  case $REPLY in
+    done) REPLY="✓ done: $REPLY_WHY" ;;
+    merged) REPLY='✓ merged' ;;
+    closed) REPLY='⊘ closed' ;;
+  esac
+}
+
+# zse done [--undo] [NAME] [REASON] — mark a session as done (#93): Claude
+# runs it when the session's task is finished. NAME defaults to the current
+# zse session; the first word counts as NAME only when it is a registered
+# session. REASON: one line, at most 60 characters (default `finished`).
+# --undo removes the marker.
+_zse_done() {
+  emulate -L zsh
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  local undo="" name reason
+  [[ ${1:-} == --undo ]] && { undo=1; shift; }
+  if [[ -n ${1:-} && -r $ZSE_STATE_DIR/$1 ]]; then
+    name=$1
+    shift
+  else
+    name=${ZELLIJ_SESSION_NAME:-}
+  fi
+  if [[ -z $name || ! -r $ZSE_STATE_DIR/$name ]]; then
+    _z_err "usage: zse done [--undo] [NAME] [REASON] (NAME: a registered session; default the current zse session)."
+    return 2
+  fi
+  local f=$ZSE_STATE_DIR/$name rest
+  rest=$(grep -v -E '^(done_at|done_reason)=' "$f")
+  if [[ -n $undo ]]; then
+    { [[ -n $rest ]] && print -r -- "$rest"; } >"$f"
+    unset ZSE_REG_LOADED
+    _z_ok "'$name' is no longer marked done."
+  else
+    reason=${${*//[$'\t\n\r']/ }:-finished}
+    reason=${reason[1,60]}
+    { [[ -n $rest ]] && print -r -- "$rest"
+      print -r -- "done_at=${ZSE_NOW:-$EPOCHSECONDS}"
+      print -r -- "done_reason=$reason"; } >"$f"
+    unset ZSE_REG_LOADED
+    _z_log info done "$name: $reason"
+    _z_ok "'$name' is marked done: $reason"
+  fi
+  _z_stale_notify
+  return 0
+}
 
 # _z_stale_get NAME KEY — a value from the stale cache of NAME.
 _z_stale_get() { _z_sg "$@" && print -r -- "$REPLY"; }
@@ -1701,6 +1803,10 @@ _z_stale() {
   _z_sg "$n" gh; gh=$REPLY
   _z_sg "$n" lin; lin=$REPLY
   REPLY=""
+  if _z_done "$n"; then
+    _z_done_reason_r
+    return 0
+  fi
   case $uc in
     review*)
       _z_review "$n"
@@ -1733,23 +1839,35 @@ _z_stale() {
 }
 
 # _z_stale_refresh — update the stale cache entries older than their TTL:
-# one GraphQL call for all PR states (reviews: the PR; tickets: a merged PR
-# from the worktree's branch), one `claude -p` call for all Linear issues
-# and projects. Then reload the picker's sessions view. One run at a time.
+# one GraphQL call for all PR states (reviews: the PR; tickets: my PRs that
+# name the ticket ID in their branch, title or body, in any repo (#93); code
+# sessions with their own worktree: the PRs of the worktree's branch, and
+# whether the worktree is safe to remove), one `claude -p` call for all
+# Linear issues and projects. It also removes expired `done` markers. Then
+# reload the picker's sessions view. One run at a time.
 _z_stale_refresh() {
   emulate -L zsh
+  setopt extended_glob
   zmodload -F zsh/datetime p:EPOCHSECONDS
   mkdir -p "$ZSE_STALE_DIR"
   local lock="$ZSE_STALE_DIR/.lock"
   rm -rf "$lock"(N/mm+10)
   mkdir "$lock" 2>/dev/null || return 0
   {
-    local n uc at url root wt branch remote o r id slug q="" line k v
+    local n uc at url root wt branch remote o r id slug q="" line k v ids="{}"
     local -i i=0
     local -A alias_of
-    local -a lin_in lin_of
+    local -a lin_in lin_of code_of
     for n in $(_z_reg_names); do
       uc=$(_z_reg_get "$n" use_case 2>/dev/null)
+      # An expired `done` marker (the session went on) goes.
+      at=$(_z_reg_get "$n" done_at 2>/dev/null)
+      if [[ $at == <-> ]] && ! _z_done "$n"; then
+        local rest
+        rest=$(grep -v -E '^(done_at|done_reason)=' "$(_z_reg_file "$n")")
+        { [[ -n $rest ]] && print -r -- "$rest"; } >"$(_z_reg_file "$n")"
+        unset ZSE_REG_LOADED
+      fi
       at=$(_z_stale_get "$n" gh_at)
       if ((EPOCHSECONDS - ${at:-0} >= ZSE_STALE_TTL_GH)); then
         case $uc in
@@ -1762,16 +1880,34 @@ _z_stale_refresh() {
             fi
             ;;
           ticket)
-            root=$(git -C "$(_z_reg_get "$n" dir 2>/dev/null)" rev-parse --show-toplevel 2>/dev/null)
-            wt="$root/.claude/worktrees/$(_z_worktree_name "$n")"
-            branch=$([[ -n $root && -d $wt ]] && git -C "$wt" symbolic-ref --short -q HEAD)
-            remote=$(git -C "${root:-/nonexistent}" remote get-url origin 2>/dev/null)
-            remote=${${remote%.git}#*github.com[:/]}
-            o=${remote%%/*} r=${remote#*/}
-            if [[ -n $branch && -n $o && -n $r && $o != $r ]]; then
-              q+="p$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(headRefName: \"$branch\", states: MERGED, first: 1) { totalCount nodes { mergedAt } } } "
+            # By ticket ID, not by the start dir's branch: the session may
+            # start in another worktree or repo (#89, #93).
+            id=$(_z_reg_get "$n" ticket 2>/dev/null)
+            if [[ $id == [A-Za-z0-9]##-<-> ]]; then
+              q+="p$i: search(query: \"is:pr author:@me $id\", type: ISSUE, first: 20) { nodes { ... on PullRequest { state mergedAt closedAt headRefName title body } } } "
               alias_of[p$i]=$n
+              ids=$(${ZSE_JQ:-jq} -c --arg k "p$i" --arg v "$id" '. + {($k): $v}' <<<"$ids")
               ((i++))
+            fi
+            ;;
+          code)
+            # A code session with its own worktree (#90): the PRs of the
+            # worktree's current branch.
+            wt=$(_z_reg_get "$n" wt 2>/dev/null)
+            root=$(_z_main_root "$(_z_reg_get "$n" dir 2>/dev/null || print /nonexistent)")
+            if [[ -n $wt && -n $root && -d $root/.claude/worktrees/$wt ]]; then
+              branch=$(git -C "$root/.claude/worktrees/$wt" symbolic-ref --short -q HEAD 2>/dev/null)
+              remote=$(git -C "$root" remote get-url origin 2>/dev/null)
+              remote=${${remote%.git}#*github.com[:/]}
+              o=${remote%%/*} r=${remote#*/}
+              if [[ -n $branch && -n $o && -n $r && $o != $r ]]; then
+                q+="p$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(headRefName: \"$branch\", first: 10) { nodes { state mergedAt closedAt } } } "
+                alias_of[p$i]=$n
+                code_of[i+1]="$root/.claude/worktrees/$wt"
+                ((i++))
+              else
+                _z_stale_set "$n" gh none gh_at "$EPOCHSECONDS" gh_done_at 0 wt_safe 0
+              fi
             fi
             ;;
         esac
@@ -1793,16 +1929,33 @@ _z_stale_refresh() {
     if [[ -n $q ]]; then
       # gh_done_at: when the PR was merged or closed (epoch s; 0: open), for
       # the close row of #79.
-      local done_at
+      # PR lists (tickets, code sessions): open while one PR is open, else
+      # merged when one is merged, else closed; none without a PR.
+      local done_at safe
       while IFS=$'\t' read -r k v done_at; do
-        [[ -n ${alias_of[$k]:-} ]] && _z_stale_set "${alias_of[$k]}" gh "$v" gh_at "$EPOCHSECONDS" gh_done_at "${done_at:-0}"
-      done < <(${ZSE_GH:-gh} api graphql -f query="query { $q}" 2>/dev/null | ${ZSE_JQ:-jq} -r '
+        [[ -n ${alias_of[$k]:-} ]] || continue
+        safe=0
+        if [[ -n ${code_of[${k#p}+1]:-} && $v == (merged|closed) ]]; then
+          _z_worktree_safe "${code_of[${k#p}+1]}" >/dev/null && safe=1
+        fi
+        _z_stale_set "${alias_of[$k]}" gh "$v" gh_at "$EPOCHSECONDS" gh_done_at "${done_at:-0}" wt_safe $safe
+      done < <(${ZSE_GH:-gh} api graphql -f query="query { $q}" 2>/dev/null | ${ZSE_JQ:-jq} -r --argjson ids "$ids" '
         def epoch: if type == "string" then (sub("\\.[0-9]+Z$"; "Z") | try fromdate catch 0) else 0 end;
-        .data // {} | to_entries[] | select(.value != null)
-        | [.key, (if .value.isDraft == true and .value.state == "OPEN" then "draft"
-                  elif .value.state then (.value.state | ascii_downcase)
-                  elif (.value.pullRequests.totalCount // 0) > 0 then "merged" else "open" end),
-           (if .value.state then (.value.closedAt | epoch) else (.value.pullRequests.nodes[0].mergedAt | epoch) end)] | @tsv')
+        def agg: [.[] | select(.state != null)] as $p
+          | ($p | map(.state)) as $s
+          | (if ($s | length) == 0 then "none" elif ($s | index("OPEN")) then "open"
+             elif ($s | index("MERGED")) then "merged" else "closed" end) as $st
+          | [$st, (if $st == "merged" or $st == "closed" then ([$p[] | (.mergedAt // .closedAt) | epoch] | max // 0) else 0 end)];
+        .data // {} | to_entries[] | select(.value != null) | .key as $k
+        | if .value.state then
+            [$k, (if .value.isDraft == true and .value.state == "OPEN" then "draft" else (.value.state | ascii_downcase) end),
+             (.value.closedAt | epoch)]
+          elif .value.pullRequests then [$k] + (.value.pullRequests.nodes | agg)
+          elif .value.nodes then
+            ($ids[$k] // "" | ascii_downcase) as $id
+            | [$k] + ([.value.nodes[] | select($id != "" and (((.headRefName // "") + " " + (.title // "") + " " + (.body // "")) | ascii_downcase | test("(^|[^a-z0-9])" + $id + "($|[^0-9])")))] | agg)
+          else empty end
+        | @tsv')
     fi
     if (($#lin_in)); then
       local answer
@@ -2218,7 +2371,7 @@ _z_pick_preview() {
   fi
   if [[ $n == zse:close ]]; then
     _z_hib_view
-    print -r -- "Sessions whose PR has been merged or closed for ${ZSE_HIB_CLOSE_MIN} min or more."
+    print -r -- "Sessions that have been done (PR merged or closed, or marked done) for ${ZSE_HIB_CLOSE_MIN} min or more."
     print -r -- "Enter lists what goes (the rules of zse kill) and asks once; Ctrl-X on a row kills one."
     print
     for f in $(_z_hib_close_names); do print -r -- "  $f (${ZSE_HIB_CLOSE[$f]})"; done
@@ -3960,7 +4113,8 @@ usage:
   zse pick                                   pick a session with fzf (Ctrl Space)
   zse color [--all | NAME]                   set Claude's colour in running sessions
   zse stop [NAME | --all [--force]]          stop a session, keep it registered
-  zse kill [--yes-safe] [NAME]               end a session; asks for worktree and conversation
+  zse kill [--yes-safe | --auto] [NAME]      end a session; asks for worktree and conversation
+  zse done [--undo] [NAME] [REASON]          mark a session as done (Claude runs it at the end)
   zse restore [NAME...]                      start stopped sessions in the background
   zse restart --all | NAME...                stop running sessions, start them again
   zse switch NAME                            switch to NAME (start it if stopped)
@@ -4674,11 +4828,14 @@ _zse_stop() {
 # conversation; --yes-safe does not ask (the picker asks first, and names a
 # session that waits for input), and then refuses the current session and a
 # busy session or one with running agents. A session whose Claude exited
-# (state `exited`) is not active.
+# (state `exited`) is not active. --auto (the zse agent, #93): as
+# --yes-safe, but it also refuses when the session's worktree is not safe
+# to remove, so the session stays with it.
 _zse_kill() {
   emulate -L zsh
-  local yes=""
+  local yes="" auto=""
   [[ ${1:-} == --yes-safe ]] && { yes=1; shift; }
+  [[ ${1:-} == --auto ]] && { yes=1 auto=1; shift; }
   local name
   name=$(_z_target "${1:-}") || return 1
   if ! _z_reg_get "$name" use_case >/dev/null && [[ $(_z_session_state "$name") == none ]]; then
@@ -4727,6 +4884,10 @@ _zse_kill() {
   # transcript go, so Claude does not write to them again.
   local reply rm_wt="" rm_conv="" conv
   [[ -n $worktree && ! -d $worktree ]] && worktree=""
+  if [[ -n $auto && -n $worktree ]] && ! reply=$(_z_worktree_safe "$worktree" $review); then
+    _z_warn "'$name' not killed: its worktree $worktree is not safe to remove ($reply)."
+    return 1
+  fi
   if [[ -n $worktree ]]; then
     if [[ -n $yes ]]; then
       rm_wt=1
@@ -5563,7 +5724,8 @@ _z_agent_slack_down() {
 # shows its results: `⏾ <reason> <age>` in STATUS for a session it stopped,
 # `⏾? <reason>` for a running session it would stop (dry mode; not for the
 # idle rule, which STATE already shows), the news of
-# a stopped session, and the close row. The agent never kills a session.
+# a stopped session, and the close row. The agent kills a session only when
+# ZSE_DONE_KILL_DAYS is above 0 (#93).
 #
 # Values (work file; a minutes value of 0 turns its rule off):
 #   ZSE_HIBERNATE         dry (default): log and show, stop nothing; on:
@@ -5587,11 +5749,13 @@ typeset -gi ZSE_HIB_GH_TTL=${ZSE_HIB_GH_TTL:-300}
 typeset -g ZSE_HIB_DIR="${ZSE_HIB_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/hib}"
 
 # _z_hib_facts — what zse-hib decides on, as one JSON object:
-#   {now, mode, cfg: {approved_min, changes_min, idle_min, close_min},
+#   {now, mode, cfg: {approved_min, changes_min, idle_min, close_min, kill_days},
 #    dirs: {reg, activity, hib, metrics},
 #    sessions: [{name, uc, live, clients, act, agents, started, conv_mtime,
 #                keep, rv: {state, label, summary, base_at}, gh, gh_done_at,
-#                lin, hib_reason, hib_at, url, title, repo, branch}]}
+#                lin, hib_reason, hib_at, done, url, title, repo, branch}]}
+# done: {reason: done | merged | closed, why, at} when _z_done says so (#93),
+# else null.
 # One entry per registered session. Times are epoch seconds (0: unknown).
 # clients: Zellij clients attached (-1: unknown, counts as attached). act:
 # busy / waiting / idle / exited / ? (no Claude) from one full
@@ -5651,6 +5815,11 @@ _z_hib_facts() {
     _z_rg "$n" hib_at; t=0
     [[ -n $REPLY ]] && TZ=UTC strftime -r -s t '%Y-%m-%dT%H:%M:%SZ' "$REPLY" 2>/dev/null
     l+=",\"hib_at\":$t"
+    if _z_done "$n"; then
+      l+=",\"done\":{\"reason\":$(_z_json_str "$REPLY"),\"why\":$(_z_json_str "$REPLY_WHY"),\"at\":$REPLY_AT}"
+    else
+      l+=",\"done\":null"
+    fi
     _z_rg "$n" url; l+=",\"url\":$(_z_json_str "$REPLY")"
     _z_rg "$n" title; l+=",\"title\":$(_z_json_str "$REPLY")"
     # A stopped ticket: its PR is found by the worktree's branch.
@@ -5667,7 +5836,7 @@ _z_hib_facts() {
     l+=",\"repo\":$(_z_json_str "$repo"),\"branch\":$(_z_json_str "$branch")}"
     rows+=("$l")
   done
-  print -r -- "{\"now\":$now,\"mode\":$(_z_json_str "$ZSE_HIBERNATE"),\"cfg\":{\"approved_min\":$ZSE_HIB_APPROVED_MIN,\"changes_min\":$ZSE_HIB_CHANGES_MIN,\"idle_min\":$ZSE_HIB_IDLE_MIN,\"close_min\":$ZSE_HIB_CLOSE_MIN},\"dirs\":{\"reg\":$(_z_json_str "$ZSE_STATE_DIR"),\"activity\":$(_z_json_str "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity"),\"hib\":$(_z_json_str "$ZSE_HIB_DIR"),\"metrics\":$(_z_json_str "$ZSE_METRICS_DIR")},\"sessions\":[${(j:,:)rows}]}"
+  print -r -- "{\"now\":$now,\"mode\":$(_z_json_str "$ZSE_HIBERNATE"),\"cfg\":{\"approved_min\":$ZSE_HIB_APPROVED_MIN,\"changes_min\":$ZSE_HIB_CHANGES_MIN,\"idle_min\":$ZSE_HIB_IDLE_MIN,\"close_min\":$ZSE_HIB_CLOSE_MIN,\"kill_days\":$ZSE_DONE_KILL_DAYS},\"dirs\":{\"reg\":$(_z_json_str "$ZSE_STATE_DIR"),\"activity\":$(_z_json_str "${XDG_CACHE_HOME:-$HOME/.cache}/zse/activity"),\"hib\":$(_z_json_str "$ZSE_HIB_DIR"),\"metrics\":$(_z_json_str "$ZSE_METRICS_DIR")},\"sessions\":[${(j:,:)rows}]}"
 }
 
 # _z_hib_view — zse-hib's results for the picker (ZSE_HIB_DIR/view.tsv)
@@ -5706,12 +5875,17 @@ _z_hib_close_row() {
   local -a names=($(_z_hib_close_names))
   ((${#names})) || return 0
   local n e=$'\e'
-  local -i merged=0 closed=0
+  local -i merged=0 closed=0 done=0
   for n in $names; do
-    [[ ${ZSE_HIB_CLOSE[$n]} == closed ]] && ((closed++)) || ((merged++))
+    case ${ZSE_HIB_CLOSE[$n]} in
+      closed) ((closed++)) ;;
+      done) ((done++)) ;;
+      *) ((merged++)) ;;
+    esac
   done
   local what=()
   ((merged)) && what+=("$merged merged")
+  ((done)) && what+=("$done done")
   ((closed)) && what+=("$closed closed")
   print -r -- "zse:close	 ${e}[38;5;245m✗${e}[39m ${e}[1mclose:${e}[22m ${#names} session$( ((${#names} > 1)) && print s) done (${(j:, :)what}) ${e}[2m· Enter lists what goes${e}[22m"
 }
@@ -5721,7 +5895,7 @@ _z_hib_close_row() {
 _z_kill_what_r() {
   emulate -L zsh
   local name=$1 what=session root uc review="" wt why conv
-  root=$(git -C "$(_z_reg_get "$name" dir 2>/dev/null || print /nonexistent)" rev-parse --show-toplevel 2>/dev/null)
+  root=$(_z_main_root "$(_z_reg_get "$name" dir 2>/dev/null || print /nonexistent)")
   uc=$(_z_reg_get "$name" use_case 2>/dev/null)
   [[ $uc == review* ]] && review=--review
   wt="$root/.claude/worktrees/$(_z_worktree_name "$name")"
@@ -5751,7 +5925,7 @@ _z_hib_close_open() {
     return 0
   fi
   _z_activity_load
-  print -r -- "close: ${#names} session(s) whose PR is merged or closed:"
+  print -r -- "close: ${#names} session(s) that are done (PR merged or closed, or marked done):"
   for n in $names; do
     if [[ $n == ${ZELLIJ_SESSION_NAME:-} ]]; then
       print -r -- "  $n (${ZSE_HIB_CLOSE[$n]}): stays — the current session"
@@ -5891,6 +6065,7 @@ zse() {
     ls) shift; _zse_ls "$@" ;;
     stop) shift; _zse_stop "$@" ;;
     kill) shift; _zse_kill "$@" ;;
+    done) shift; _zse_done "$@" ;;
     restore) shift; _zse_restore "$@" ;;
     restart) shift; _zse_restart "$@" ;;
     switch) shift; _zse_switch "$@" ;;
@@ -5963,6 +6138,7 @@ _zse() {
     'color:set Claude colour in running sessions'
     'stop:stop a session, keep it registered'
     'kill:end a session and clean up'
+    'done:mark a session as done'
     'restore:start stopped sessions in the background'
     'restart:stop running sessions and start them again'
     'switch:switch to a session'

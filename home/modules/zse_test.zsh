@@ -1857,6 +1857,96 @@ PS
   source "$ZSE_TEST_SRC"
 }
 
+# Done sessions (#93): `zse done` and --undo, the marker as a stale reason,
+# its expiry after a later transcript write, the code rule (merged PR, safe
+# worktree, quiet transcript), the ticket PR search by ID, the expired
+# marker clean-up, `zse kill --auto` and the close row counts.
+() {
+  local t=${$(mktemp -d):A} ZSE_STATE_DIR=$(mktemp -d) ZSE_STALE_DIR=$(mktemp -d) CLAUDE_CONFIG_DIR=$(mktemp -d)
+  local -i ZSE_NOW=$EPOCHSECONDS
+  local id tr gql headoid
+  _z_reg_write done-a code /tmp/done-a ""
+  check "done usage"         "$(ZELLIJ_SESSION_NAME= _zse_done x >/dev/null 2>&1; print $?)" 2
+  ZELLIJ_SESSION_NAME=done-a _zse_done "PR #5 merged" >/dev/null
+  check "done marker"        "$(_z_reg_get done-a done_reason)|$(_z_reg_get done-a done_at)" "PR #5 merged|$ZSE_NOW"
+  _z_stale done-a; check "done stale"  "$? $REPLY" "0 ✓ done: PR #5 merged"
+  _zse_done done-a "${(l:80::x:)}" >/dev/null
+  check "done reason cut"    "${#$(_z_reg_get done-a done_reason)}" 60
+  _zse_done done-a $'two\tparts' >/dev/null
+  check "done reason tab"    "$(_z_reg_get done-a done_reason)" "two parts"
+  _zse_done done-a >/dev/null
+  check "done default"       "$(_z_reg_get done-a done_reason)" finished
+  _zse_done --undo done-a >/dev/null
+  check "done undo"          "$(_z_reg_get done-a done_at 2>/dev/null)|$(_z_reg_get done-a use_case)" "|code"
+  # Expiry: a transcript write within ZSE_DONE_GRACE_MIN keeps the marker.
+  id=$(_z_conv_id done-a /tmp/done-a)
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects/-tmp-done-a"
+  tr="$CLAUDE_CONFIG_DIR/projects/-tmp-done-a/$id.jsonl"
+  : >"$tr"
+  _z_reg_set done-a done_at $((ZSE_NOW - 3600)); _z_reg_set done-a done_reason x
+  touch -t "$(strftime '%Y%m%d%H%M.%S' $((ZSE_NOW - 3600 + 5 * 60)))" "$tr"
+  _z_done done-a; check "done in grace"   "$? $REPLY $REPLY_AT" "0 done $((ZSE_NOW - 3600))"
+  touch -t "$(strftime '%Y%m%d%H%M.%S' $((ZSE_NOW - 3600 + 20 * 60)))" "$tr"
+  _z_done done-a; check "done expired"    "$?" 1
+
+  # A code session in its own worktree, and a ticket session elsewhere.
+  git -c init.defaultBranch=main init -q "$t/repo"
+  git -C "$t/repo" config user.email t@t; git -C "$t/repo" config user.name t
+  git -C "$t/repo" config commit.gpgsign false
+  git -C "$t/repo" commit -q --allow-empty -m base
+  git -C "$t/repo" remote add origin https://github.com/o/r.git
+  local w="$t/repo/.claude/worktrees/code-w"
+  git -C "$t/repo" worktree add -q -b feat/w "$w" 2>/dev/null
+  git -C "$w" commit -q --allow-empty -m work
+  headoid=$(git -C "$w" rev-parse HEAD)
+  _z_reg_write code-w code "$w" ""; _z_reg_set code-w wt code-w
+  _z_reg_write tkt-w ticket /tmp ""; _z_reg_set tkt-w ticket PCS-1
+  gql='{"data":{"p0":{"pullRequests":{"nodes":[{"state":"CLOSED","mergedAt":null,"closedAt":"2025-12-14T09:00:00Z"},{"state":"MERGED","mergedAt":"2025-12-15T09:00:00Z","closedAt":"2025-12-15T09:00:00Z"}]}},
+    "p1":{"nodes":[{"state":"MERGED","mergedAt":"2025-12-15T09:00:00Z","closedAt":"2025-12-15T09:00:00Z","headRefName":"me/PCS-1","title":"x","body":""},
+                   {"state":"OPEN","mergedAt":null,"closedAt":null,"headRefName":"me/PCS-10","title":"PCS-10 other","body":""},{}]}}}'
+  gh_t() {
+    if [[ $1 == api ]]; then print -r -- "${@[-1]}" >"$t/query"; print -r -- "$gql"; else print -r -- "$headoid"; fi
+  }
+  _z_claude_p() { :; }
+  ZSE_GH=gh_t _z_stale_refresh
+  check "done code pr"       "$(_z_stale_get code-w gh) $(_z_stale_get code-w gh_done_at) $(_z_stale_get code-w wt_safe)" "merged 1765789200 1"
+  check "done code query"    "$(grep -c 'headRefName: "feat/w"' "$t/query")" 1
+  check "done ticket search" "$(grep -c 'is:pr author:@me PCS-1"' "$t/query")" 1
+  check "done ticket merged" "$(_z_stale_get tkt-w gh)" merged
+  _z_stale tkt-w; check "done ticket stale" "$? $REPLY" "0 ✓ merged"
+  check "done marker gone"   "$(_z_reg_get done-a done_at 2>/dev/null)|$(_z_reg_get done-a use_case)" "|code"
+  _z_done code-w; check "done code rule"  "$? $REPLY $REPLY_AT" "0 merged 1765789200"
+  _z_stale code-w; check "done code stale" "$? $REPLY" "0 ✓ merged"
+  # A transcript write in the last ZSE_DONE_QUIET_MIN: not done yet.
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects/-code-w"
+  : >"$CLAUDE_CONFIG_DIR/projects/-code-w/$(_z_conv_id code-w "$w").jsonl"
+  _z_done code-w; check "done code quiet" "$?" 1
+  # One open PR keeps a ticket open; a dirty worktree is not safe.
+  gql='{"data":{"p0":{"pullRequests":{"nodes":[{"state":"MERGED","mergedAt":"2025-12-15T09:00:00Z","closedAt":"2025-12-15T09:00:00Z"}]}},
+    "p1":{"nodes":[{"state":"MERGED","mergedAt":"2025-12-15T09:00:00Z","closedAt":"2025-12-15T09:00:00Z","headRefName":"me/PCS-1","title":"x","body":""},
+                   {"state":"OPEN","mergedAt":null,"closedAt":null,"headRefName":"other","title":"x","body":"Part of PCS-1."}]}}}'
+  print x >"$w/dirty"
+  local ZSE_STALE_TTL_GH=0
+  ZSE_GH=gh_t _z_stale_refresh
+  check "done ticket open"   "$(_z_stale_get tkt-w gh)" open
+  check "done code dirty"    "$(_z_stale_get code-w wt_safe)" 0
+  _z_done code-w; check "done dirty no"   "$?" 1
+  # zse kill --auto keeps a session whose worktree is not safe.
+  zellij() { :; }
+  claude() { print '[]'; }
+  check "done kill auto"     "$(ZSE_GH=gh_t _zse_kill --auto code-w 2>&1 | grep -c 'not safe to remove')|$([[ -r $ZSE_STATE_DIR/code-w ]] && print kept)" "1|kept"
+  rm -f "$w/dirty"
+  ZSE_GH=gh_t _zse_kill --auto code-w >/dev/null 2>&1
+  check "done kill auto ok"  "$([[ -e $w || -r $ZSE_STATE_DIR/code-w ]] && print left || print gone)" gone
+  # Close row counts.
+  local -A ZSE_HIB_CLOSE=(c-a merged c-b done c-c closed c-d done)
+  for id in c-a c-b c-c c-d; do _z_reg_write $id code /tmp ""; done
+  check "done close row"     "$(_z_hib_close_row | grep -c '4 sessions done (1 merged, 2 done, 1 closed)')" 1
+  unfunction gh_t _z_claude_p zellij claude
+  rm -rf "$t" "$ZSE_STATE_DIR" "$ZSE_STALE_DIR" "$CLAUDE_CONFIG_DIR"
+  source "$ZSE_TEST_SRC"
+}
+
 rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
 print
