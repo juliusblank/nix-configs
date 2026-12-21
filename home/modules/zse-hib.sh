@@ -16,8 +16,10 @@
 #     activity, clients, review state, stale cache, the mode and the
 #     values of the work file);
 #  2. applies the rules to every running session (first due rule wins):
-#       done      ticket / project: the PR is merged, or the Linear issue
-#                 or project is completed or canceled            at once
+#       done      any: zse says it is done (#93: the `zse done` marker, or
+#                 a code session whose PRs are merged or closed); ticket /
+#                 project: the PR is merged, or the Linear issue or
+#                 project is completed or canceled               at once
 #       approved  review: my review approves, nothing new since
 #                                                ZSE_HIB_APPROVED_MIN (60)
 #       changes   review: I asked for changes, nothing new since
@@ -34,14 +36,17 @@
 #     request, merged / closed; for a ticket's PR a review or a failed
 #     check) gives one alert per event through zse-notify. The first watch
 #     of a session only records what is there (no alert for old news);
-#  4. lists sessions whose PR has been merged or closed for
-#     ZSE_HIB_CLOSE_MIN (120) for the close row of the picker;
-#  5. writes view.tsv for the picker, the events (stop, wake, dry-run stop)
+#  4. lists sessions that have been done (#93) or whose PR has been merged
+#     or closed for ZSE_HIB_CLOSE_MIN (120) for the close row of the
+#     picker; with ZSE_DONE_KILL_DAYS above 0 (mode `on` only), kills a
+#     session it stopped that long ago and that is still done
+#     (`zse kill --auto`: never when its worktree is not safe);
+#  5. writes view.tsv for the picker, the events (stop, wake, dry-run stop, kill)
 #     to the #78 metrics (hib-<YYYY-MM>.jsonl), its state (state.json) and
 #     log lines (area `hib`) to the zse log.
 #
 # Test hooks: ZSE_HIB_FACTS (a command that prints the facts), ZSE_CMD (a
-# `zse` command: `stop NAME`), ZSE_GH (gh), ZSE_NOTIFY.
+# `zse` command: `stop NAME`, `kill --auto NAME`), ZSE_GH (gh), ZSE_NOTIFY.
 
 set -uo pipefail
 
@@ -117,7 +122,11 @@ def dur: if . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor | tostri
    | (if $s.clients != 0 then $now else ($st.attached[$s.name] // 0) end) as $att
    | ([$s.started, $s.conv_mtime, $att] | max) as $last
    | ($s.rv.base_at // 0) as $base
-   | [ (if ($s.uc == "ticket" or $s.uc == "project") then
+   | [ (if $s.done != null then
+          {rule: "done", reason: $s.done.reason, since: $now, min: 0,
+           why: (if $s.done.reason == "done" then "marked done: \($s.done.why)" else $s.done.why end)}
+        else empty end),
+       (if ($s.uc == "ticket" or $s.uc == "project") then
           (if $s.gh == "merged" then {reason: "merged", why: "its PR is merged"}
            elif $s.lin == "completed" then {reason: "done", why: "the Linear \($s.uc | if . == "ticket" then "issue" else . end) is completed"}
            elif $s.lin == "canceled" then {reason: "canceled", why: "the Linear \($s.uc | if . == "ticket" then "issue" else . end) is canceled"}
@@ -446,16 +455,40 @@ tick() {
     fi
   fi
 
-  # The close row: a review or ticket whose PR has been merged or closed for
-  # ZSE_HIB_CLOSE_MIN.
+  # The close row: a done session (#93), or a review or ticket whose PR has
+  # been merged or closed, for ZSE_HIB_CLOSE_MIN.
   local close
   close=$("$JQ" -c '.now as $now | .cfg.close_min as $m
-    | [.sessions[] | select($m > 0 and (.uc == "review" or .uc == "ticket")
-        and (.gh | IN("merged", "closed")) and .gh_done_at > 0 and $now - .gh_done_at >= $m * 60)
-       | {key: .name, value: .gh}] | from_entries' <<<"$F")
+    | [.sessions[] | select($m > 0) | . as $s
+       | if $s.done != null and $s.done.at > 0 and $now - $s.done.at >= $m * 60 then {key: .name, value: $s.done.reason}
+         elif (.uc == "review" or .uc == "ticket") and (.gh | IN("merged", "closed"))
+           and .gh_done_at > 0 and $now - .gh_done_at >= $m * 60 then {key: .name, value: .gh}
+         else empty end] | from_entries' <<<"$F")
   while IFS=$'\t' read -r name reason; do
     [[ -n $name ]] && log info "close offer: $name ($reason)"
   done < <("$JQ" -r --argjson st "$st" 'to_entries[] | select(($st.close // {})[.key] == null) | [.key, .value] | @tsv' <<<"$close")
+
+  # Automatic kill (#93, off with ZSE_DONE_KILL_DAYS=0): a session this
+  # agent stopped at least that long ago, not running since, and still
+  # done. `zse kill --auto` keeps it when its worktree is not safe.
+  if [[ $mode == on ]]; then
+    local out
+    while IFS=$'\t' read -r name uc reason; do
+      [[ -n $name ]] || continue
+      if out=$(zse_cmd kill --auto "$name" 2>&1); then
+        log info "killed $name: done ($reason) and stopped for ZSE_DONE_KILL_DAYS"
+        event kill "$name" "$uc" "$reason"
+        close=$("$JQ" -c --arg n "$name" 'del(.[$n])' <<<"$close")
+      else
+        log info "kept $name: $out"
+      fi
+    done < <("$JQ" -r '.now as $now | .cfg.kill_days as $d
+      | .sessions[] | select(($d // 0) > 0 and (.live | not) and .hib_reason != "" and .hib_at > 0
+          and $now - .hib_at >= $d * 86400
+          and (.done != null or (.gh | IN("merged", "closed")) or (.lin | IN("completed", "canceled"))))
+      | [.name, (.uc | if . == "" then "-" else . end),
+         (if .done != null then .done.reason elif (.gh | IN("merged", "closed")) then .gh else .lin end)] | @tsv' <<<"$F")
+  fi
 
   # The picker's view and the state.
   {

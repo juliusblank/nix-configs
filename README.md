@@ -255,7 +255,7 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── granted.nix    # Granted AWS credential manager
 │       ├── harmonic-dj.nix  # Harmonic DJ app derivation (serenity, evaluation)
 │       ├── zellij.nix     # Zellij layouts + config
-│       ├── zse.zsh        # zse session CLI (ls/pick/color/stop/kill/restore/restart/switch/migrate/log/manual-report/aws/stats/agent)
+│       ├── zse.zsh        # zse session CLI (ls/pick/color/stop/kill/done/restore/restart/switch/migrate/log/manual-report/aws/stats/agent)
 │       ├── zse_test.zsh   # unit checks for the zse name helpers (zsh home/modules/zse_test.zsh)
 │       ├── zse-ci.sh / .jq  # review status pane (gh: CI, new since my last review)
 │       ├── zse_ci_test.sh # unit checks for zse-ci.jq
@@ -270,7 +270,7 @@ just backup-check        # verify backup integrity (10 % sample)
 │       ├── zse-radar.sh   # oncall layout: radar tab (pages, incidents, firing alerts; zse -l oncall)
 │       ├── zse_radar_test.sh  # unit checks for zse-radar (bash home/modules/zse_radar_test.sh)
 │       ├── zse-notify.sh  # zse notifications: alerter in the background, click → zse switch; osascript fallback
-│       ├── zse-hib.sh     # automatic hibernation: rules, watch of stopped sessions, close row (zse-hib tick | plan; run by the zse agent)
+│       ├── zse-hib.sh     # automatic hibernation: rules, watch of stopped sessions, close row, done kill (zse-hib tick | plan; run by the zse agent)
 │       ├── zse_hib_test.sh  # unit checks for zse-hib (bash home/modules/zse_hib_test.sh)
 │       ├── zse-friction.sh / .jq  # friction collector: events from all Claude transcripts, groups, states (zse-friction tick | scan | report | show | set; run by the zse agent)
 │       ├── zse_friction_test.sh  # unit checks for zse-friction (bash home/modules/zse_friction_test.sh)
