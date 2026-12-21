@@ -903,10 +903,13 @@ _z_ticket_info() {
   REPLY="" REPLY_HINT="" REPLY_REPO=""
   _z_info -2 "reading $1 from Linear (about 10 s) …"
   out=$(_z_claude_p mcp__claude_ai_Linear__get_issue \
-    "Read Linear issue $1 with the get_issue tool. Reply with exactly three lines and nothing else. Line 1: the issue title. Line 2: $_ZSE_HINT_RULES. Line 3: owner/name of the GitHub repository of the pull requests or branches linked to the issue (its attachments), or NONE. If you cannot read the issue, reply with the single line ERROR.") || return 0
+    "Read Linear issue $1 with the get_issue tool. Reply with exactly three lines and nothing else. Line 1: the issue title. Line 2: $_ZSE_HINT_RULES. Line 3: owner/name of the GitHub repository of the pull requests or branches linked to the issue (its attachments), or NONE. If you cannot read the issue, reply with the single line ERROR.") || out=ERROR
   local -a lines
   lines=(${(f)out})
-  [[ ${lines[1]:-ERROR} == ERROR ]] && return 0
+  if [[ ${lines[1]:-ERROR} == ERROR ]]; then
+    _z_log warn cli "could not read $1 from Linear; the stale refresh fills in the title later"
+    return 0
+  fi
   REPLY=${lines[1]}
   REPLY_HINT=${lines[2]:-}
   [[ $REPLY_HINT =~ '^[a-z0-9]{1,8}(-[a-z0-9]{1,8}){0,2}$' ]] || REPLY_HINT=$(_z_hint_rule "$REPLY")
@@ -1791,6 +1794,8 @@ _z_stale_set() {
   for k v in ${(kv)kv}; do print -r -- "$k=$v"; done >"$f.$$" && mv "$f.$$" "$f"
 }
 
+# A ticket or project is stale by its Linear state; its merged PR counts
+# only when the Linear state is unknown.
 # _z_stale NAME — sets REPLY to the reason (`✓ merged`, `⊘ closed`,
 # `✓ approved`, `✓ done`, `⊘ canceled`) and returns 0 when the session is
 # stale; sets REPLY to `idle <n>d` and returns 2 when it is idle; else 1.
@@ -1817,9 +1822,11 @@ _z_stale() {
       if [[ $rs == approved && $REPLY_LABEL != 'new comments' ]]; then REPLY='✓ approved'; return 0; fi
       ;;
     ticket | project)
-      if [[ $gh == merged ]]; then REPLY='✓ merged'; return 0; fi
+      # Linear decides: a merged PR is not the end of a ticket that has
+      # more work (#93 fix). It counts only when Linear cannot be read.
       if [[ $lin == completed ]]; then REPLY='✓ done'; return 0; fi
       if [[ $lin == canceled ]]; then REPLY='⊘ canceled'; return 0; fi
+      if [[ $gh == merged && ( -z $lin || $lin == unknown ) ]]; then REPLY='✓ merged'; return 0; fi
       ;;
   esac
   # Idle: the newest of the last start and the conversation's last write.
@@ -1915,7 +1922,15 @@ _z_stale_refresh() {
       at=$(_z_stale_get "$n" lin_at)
       if ((EPOCHSECONDS - ${at:-0} >= ZSE_STALE_TTL_LIN)); then
         case $uc in
-          ticket) id=$(_z_reg_get "$n" ticket 2>/dev/null); [[ -n $id ]] && lin_in+=("issue $id") lin_of+=("$n") ;;
+          ticket)
+            id=$(_z_reg_get "$n" ticket 2>/dev/null)
+            # A session whose start could not read the title gets it now.
+            if [[ -n $id && -z $(_z_reg_get "$n" title 2>/dev/null) ]]; then
+              lin_in+=("issue-title $id") lin_of+=("$n")
+            elif [[ -n $id ]]; then
+              lin_in+=("issue $id") lin_of+=("$n")
+            fi
+            ;;
           project)
             id=$(_z_reg_get "$n" lproj 2>/dev/null)
             slug=$(_z_reg_get "$n" slug 2>/dev/null)
@@ -1960,7 +1975,7 @@ _z_stale_refresh() {
     if (($#lin_in)); then
       local answer
       answer=$(_z_claude_p "mcp__claude_ai_Linear__get_issue mcp__claude_ai_Linear__get_project mcp__claude_ai_Linear__list_projects" \
-        "Look up each line below in Linear: \`issue <ID>\` with get_issue; \`project-id <ID>\` with get_project; \`project <words>\` with list_projects (query: the words). Reply with one line per input line, in the same order and nothing else: the input line, a tab, the status type in lower case, and for a \`project <words>\` line a tab and the project ID. Status type: for an issue its state type (triage, backlog, unstarted, started, completed, canceled), for a project its status type (backlog, planned, started, paused, completed, canceled). For \`project <words>\`, use the project only when exactly one project matches the words; else reply unknown and no ID. Reply unknown when you cannot read it.
+        "Look up each line below in Linear: \`issue <ID>\` and \`issue-title <ID>\` with get_issue; \`project-id <ID>\` with get_project; \`project <words>\` with list_projects (query: the words). Reply with one line per input line, in the same order and nothing else: the input line, a tab, the status type in lower case, for an \`issue-title <ID>\` line a tab and the issue title, and for a \`project <words>\` line a tab and the project ID. Status type: for an issue its state type (triage, backlog, unstarted, started, completed, canceled), for a project its status type (backlog, planned, started, paused, completed, canceled). For \`project <words>\`, use the project only when exactly one project matches the words; else reply unknown and no ID. Reply unknown when you cannot read it.
 $(print -rl -- $lin_in)")
       local pid
       for line in ${(f)answer}; do
@@ -1973,6 +1988,7 @@ $(print -rl -- $lin_in)")
         ((i <= $#lin_in)) || continue
         _z_stale_set "${lin_of[i]}" lin "${v//[^a-z]/}" lin_at "$EPOCHSECONDS"
         [[ $k == 'project '* && -n ${pid//[^A-Za-z0-9-]/} ]] && _z_reg_set "${lin_of[i]}" lproj "${pid//[^A-Za-z0-9-]/}"
+        [[ $k == 'issue-title '* && -n ${pid//[[:space:]]/} ]] && _z_reg_set "${lin_of[i]}" title "${pid//[$'\t\r']/ }"
       done
     fi
   } always {

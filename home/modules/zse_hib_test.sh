@@ -409,6 +409,35 @@ facts on '{"kill_days":7}' "$(sess "{\"name\":\"k-old\",\"uc\":\"code\",\"live\"
 ZSE_CMD=$tmp/bin/zse-fail hib tick
 check "kill: refused is kept"  "$(logn 'kept k-old: not safe')" 1
 
+# ----- Tickets: Linear decides; a woken session stays up (#93 fixes) -----
+reset
+reg tkt-open ticket
+reg tkt-unk ticket
+facts on '' \
+  "$(sess "{\"name\":\"tkt-open\",\"uc\":\"ticket\",\"started\":$not_idle,\"gh\":\"merged\",\"gh_done_at\":$((NOW - 300 * M)),\"lin\":\"started\"}")" \
+  "$(sess "{\"name\":\"tkt-unk\",\"uc\":\"ticket\",\"started\":$not_idle,\"gh\":\"merged\",\"gh_done_at\":$((NOW - 300 * M)),\"lin\":\"unknown\"}")"
+hib tick
+check "ticket: merged, Linear open" "$(has 'zse stop tkt-open')" 0
+check "ticket: merged, Linear unknown" "$(has 'zse stop tkt-unk')" 1
+check "ticket: no close row while open" "$(view | grep -c 'close.tkt-open')" 0
+reset
+reg tkt-w ticket
+facts on '' "$(sess "{\"name\":\"tkt-w\",\"uc\":\"ticket\",\"started\":$not_idle,\"lin\":\"completed\"}")"
+hib tick
+check "woken: first stop"      "$(has 'zse stop tkt-w')" 1
+facts on '' "$(sess "{\"name\":\"tkt-w\",\"uc\":\"ticket\",\"started\":$NOW,\"lin\":\"completed\"}")"
+hib tick
+check "woken: not stopped again" "$(has 'zse stop tkt-w')" 1
+check "woken: state"           "$(state '.woken["tkt-w"]')" "done"
+hib tick
+check "woken: next tick too"   "$(has 'zse stop tkt-w')" 1
+facts on '' "$(sess "{\"name\":\"tkt-w\",\"uc\":\"ticket\",\"started\":$((NOW - 600 * M)),\"lin\":\"completed\"}")"
+hib tick
+check "woken: idle still stops" "$(has 'zse stop tkt-w')" 2
+facts on '' "$(sess "{\"name\":\"tkt-w\",\"uc\":\"ticket\",\"live\":false,\"lin\":\"completed\"}")"
+hib tick
+check "woken: dropped when stopped" "$(state '.woken["tkt-w"] // "none"')" none
+
 # ----- plan -----
 reset
 reg rev-a review
