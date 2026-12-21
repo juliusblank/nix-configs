@@ -711,7 +711,7 @@ applies without a question.
 
 **Goal:** sessions that do not need a running Claude stop by themselves, and come back with their conversation when I need them. Hibernation is `zse stop` with a reason: the registry and the conversation stay, a restart continues the conversation (`--continue`).
 
-**Runs in:** `zse agent tick` (#78), every 5 min. It first runs the stale refresh of #49 (one GraphQL call for all PR states; Linear through `claude -p` keeps its 6 h TTL), with a shorter GitHub TTL (5 min) for reviews that a rule below waits on.
+**Runs in:** `zse agent tick` (#78), every 5 min. It first runs the stale refresh of #49 (one GraphQL call for all PR states; Linear through `claude -p` keeps its 6 h TTL), with a shorter GitHub TTL (5 min) for reviews that a rule below waits on. When the Claude sign-in has expired (`Failed to authenticate`), zse's `claude -p` calls (`_z_claude_p`) stop for `ZSE_CLAUDE_AUTH_PAUSE` (3600) s, write a `warn` line to `zse log` and show `⚠ Claude sign-in expired` in the picker header until a call works again (friction 12613bde: before, a failed Linear lookup ran again on every tick, about 150 failed calls in a day, with stderr hidden).
 
 **Rules** (each value in the work file; `0` turns a rule off):
 
