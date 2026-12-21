@@ -11,7 +11,7 @@ decisions behind it, and the [roadmap](docs/SPEC.md#roadmap) with the status of 
 |-----------------|-------|----------------|--------------------------|
 | serenity        | macOS | Personal dev   | active                   |
 | concinnity      | macOS | Work dev       | active                   |
-| placidity       | NixOS | Claude Code host (Mac mini 2014) | planned (config ready; [runbook](docs/usage/placidity.md)) |
+| placidity       | NixOS | Claude Code host (Mac mini 2014) | active ([runbook](docs/usage/placidity.md)) |
 | pi-moodpi       | NixOS | Moodpi service | planned (config pending) |
 
 ## Prerequisites
