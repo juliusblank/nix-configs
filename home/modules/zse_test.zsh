@@ -671,6 +671,7 @@ unfunction claude
   _z_reg_write rev-s1 review /tmp "" https://github.com/o/r/pull/1
   _z_reg_write tkt-s2 ticket /tmp ""
   _z_reg_set tkt-s2 ticket T-2
+  _z_reg_set tkt-s2 title "T-2 title"
   _z_reg_write proj-s3 project /tmp ""
   _z_reg_set proj-s3 slug s3
   _z_reg_write code-s4 code /tmp ""
@@ -1907,13 +1908,24 @@ PS
   gh_t() {
     if [[ $1 == api ]]; then print -r -- "${@[-1]}" >"$t/query"; print -r -- "$gql"; else print -r -- "$headoid"; fi
   }
-  _z_claude_p() { :; }
+  _z_claude_p() {
+    print -r -- "$2" >"$t/lin-prompt"
+    [[ $2 == *$'\nissue-title PCS-1'* ]] && print -r -- $'issue-title PCS-1\tunknown\tQuota for \tregions'
+  }
   ZSE_GH=gh_t _z_stale_refresh
   check "done code pr"       "$(_z_stale_get code-w gh) $(_z_stale_get code-w gh_done_at) $(_z_stale_get code-w wt_safe)" "merged 1765789200 1"
   check "done code query"    "$(grep -c 'headRefName: "feat/w"' "$t/query")" 1
   check "done ticket search" "$(grep -c 'is:pr author:@me PCS-1"' "$t/query")" 1
   check "done ticket merged" "$(_z_stale_get tkt-w gh)" merged
   _z_stale tkt-w; check "done ticket stale" "$? $REPLY" "0 ✓ merged"
+  check "ticket title filled" "$(_z_reg_get tkt-w title)" "Quota for  regions"
+  check "ticket title asked"  "$(grep -c '^issue-title PCS-1$' "$t/lin-prompt")" 1
+  # Linear decides: a merged PR of an open ticket is not done.
+  _z_stale_set tkt-w lin started
+  _z_stale tkt-w; check "ticket merged, Linear open" "$?" 1
+  _z_stale_set tkt-w lin completed
+  _z_stale tkt-w; check "ticket Linear done" "$? $REPLY" "0 ✓ done"
+  _z_stale_set tkt-w lin unknown
   check "done marker gone"   "$(_z_reg_get done-a done_at 2>/dev/null)|$(_z_reg_get done-a use_case)" "|code"
   _z_done code-w; check "done code rule"  "$? $REPLY $REPLY_AT" "0 merged 1765789200"
   _z_stale code-w; check "done code stale" "$? $REPLY" "0 ✓ merged"

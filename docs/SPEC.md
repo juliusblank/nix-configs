@@ -800,6 +800,7 @@ A session that waits for input (`input needed`) counts as idle after `ZSE_HIB_ID
 - The close row counts from `done.at` (the marker's time, or the newer of the merge time and the last transcript write).
 - The system-prompt line is only for the session's main Claude pane (not for the extra panes with `ZSE_CONV_KEY`); it shares one `--append-system-prompt` with the AWS line.
 - Fixed on the way: the close row's "what goes" line now finds the worktree of a code session that starts in its worktree (#90), as `zse kill` does.
+- Fix after the first day (2026-12-21): a ticket with one merged PR and more work (Linear `started`) was stopped as done, and stopped again 2 min after I started it. Now Linear decides for tickets and projects (a merged PR counts only when the Linear state is unknown, also for the close row and the automatic kill); a session that I start again after a stop by the agent is not stopped again by the same rule while it runs (`woken` in the agent's state; the idle rule still applies); a ticket session whose start could not read the Linear title gets it at the next stale refresh (`issue-title` lines in the Linear call), and the failed start lookup goes to `zse log`.
 
 ### zse: on-call layout (roadmap #80)
 

@@ -18,8 +18,11 @@
 #  2. applies the rules to every running session (first due rule wins):
 #       done      any: zse says it is done (#93: the `zse done` marker, or
 #                 a code session whose PRs are merged or closed); ticket /
-#                 project: the PR is merged, or the Linear issue or
-#                 project is completed or canceled               at once
+#                 project: the Linear issue or project is completed or
+#                 canceled (a merged PR only when Linear is unknown)
+#                                                               at once
+#     A session that the agent stopped and that runs again (a wake) is
+#     not stopped again by the same rule while it runs (state: woken).
 #       approved  review: my review approves, nothing new since
 #                                                ZSE_HIB_APPROVED_MIN (60)
 #       changes   review: I asked for changes, nothing new since
@@ -119,6 +122,9 @@ def dur: if . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor | tostri
 .now as $now | .cfg as $c
 | [.sessions[] | select(.live) | . as $s
    | ($st.seen[$s.name] // {}) as $seen
+   # Started again after a stop by this agent: the rule that stopped it
+   # does not stop it again (only another rule can).
+   | ($st.woken[$s.name] // $st.stopped[$s.name].rule // "") as $woke
    | (if $s.clients != 0 then $now else ($st.attached[$s.name] // 0) end) as $att
    | ([$s.started, $s.conv_mtime, $att] | max) as $last
    | ($s.rv.base_at // 0) as $base
@@ -127,9 +133,9 @@ def dur: if . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor | tostri
            why: (if $s.done.reason == "done" then "marked done: \($s.done.why)" else $s.done.why end)}
         else empty end),
        (if ($s.uc == "ticket" or $s.uc == "project") then
-          (if $s.gh == "merged" then {reason: "merged", why: "its PR is merged"}
-           elif $s.lin == "completed" then {reason: "done", why: "the Linear \($s.uc | if . == "ticket" then "issue" else . end) is completed"}
+          (if $s.lin == "completed" then {reason: "done", why: "the Linear \($s.uc | if . == "ticket" then "issue" else . end) is completed"}
            elif $s.lin == "canceled" then {reason: "canceled", why: "the Linear \($s.uc | if . == "ticket" then "issue" else . end) is canceled"}
+           elif $s.gh == "merged" and ($s.lin | IN("", "unknown")) then {reason: "merged", why: "its PR is merged (Linear state unknown)"}
            else empty end) + {rule: "done", since: $now, min: 0}
         else empty end),
        (if $s.uc == "review" and $c.approved_min > 0 and $s.rv.state == "approved" and $s.rv.label != "new comments" then
@@ -146,7 +152,7 @@ def dur: if . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor | tostri
           {rule: "idle", reason: "idle", since: $last, min: $c.idle_min,
            why: "no client, Claude \(if $s.act == "?" then "not running" elif $s.act == "waiting" then "waits for input" else $s.act end), no transcript write for \($now - $last | dur)"}
         else empty end)
-     ] as $cands
+     ] | map(select(.rule != $woke)) as $cands
    | ([$cands[] | select(.since + .min * 60 <= $now)] | first) as $hit
    | (if $s.clients > 0 then "\($s.clients) client\(if $s.clients > 1 then "s" else "" end) attached"
       elif $s.clients < 0 then "clients unknown"
@@ -159,9 +165,10 @@ def dur: if . >= 3600 then "\(. / 3600 | floor)h\(. % 3600 / 60 | floor | tostri
       rule: ($hit.rule // ""), reason: ($hit.reason // ""), why: ($hit.why // ""), keep: $keep,
       wait: ([$cands[] | select(.since + .min * 60 > $now) | {rule, left: (.since + .min * 60 - $now)}] | first),
       seen: ([$cands[] | select(.rule == "approved" or .rule == "changes") | {key: .rule, value: ($seen[.rule] // $now)}] | from_entries),
-      att: $att}
+      att: $att, woke: $woke}
   ] as $a
-| {actions: [$a[] | del(.seen, .att)],
+| {actions: [$a[] | del(.seen, .att, .woke)],
+   woken: ([$a[] | select(.woke != "") | {key: .name, value: .woke}] | from_entries),
    seen: ([$a[] | select(.seen != {}) | {key: .name, value: .seen}] | from_entries),
    attached: ([$a[] | select(.att > 0) | {key: .name, value: .att}] | from_entries)}'
 
@@ -461,8 +468,8 @@ tick() {
   close=$("$JQ" -c '.now as $now | .cfg.close_min as $m
     | [.sessions[] | select($m > 0) | . as $s
        | if $s.done != null and $s.done.at > 0 and $now - $s.done.at >= $m * 60 then {key: .name, value: $s.done.reason}
-         elif (.uc == "review" or .uc == "ticket") and (.gh | IN("merged", "closed"))
-           and .gh_done_at > 0 and $now - .gh_done_at >= $m * 60 then {key: .name, value: .gh}
+         elif (.uc == "review" or (.uc == "ticket" and (.lin | IN("", "unknown", "completed", "canceled"))))
+           and (.gh | IN("merged", "closed")) and .gh_done_at > 0 and $now - .gh_done_at >= $m * 60 then {key: .name, value: .gh}
          else empty end] | from_entries' <<<"$F")
   while IFS=$'\t' read -r name reason; do
     [[ -n $name ]] && log info "close offer: $name ($reason)"
@@ -485,7 +492,8 @@ tick() {
     done < <("$JQ" -r '.now as $now | .cfg.kill_days as $d
       | .sessions[] | select(($d // 0) > 0 and (.live | not) and .hib_reason != "" and .hib_at > 0
           and $now - .hib_at >= $d * 86400
-          and (.done != null or (.gh | IN("merged", "closed")) or (.lin | IN("completed", "canceled"))))
+          and (.done != null or (.lin | IN("completed", "canceled"))
+               or ((.gh | IN("merged", "closed")) and (.uc != "ticket" and .uc != "project" or (.lin | IN("", "unknown"))))))
       | [.name, (.uc | if . == "" then "-" else . end),
          (if .done != null then .done.reason elif (.gh | IN("merged", "closed")) then .gh else .lin end)] | @tsv' <<<"$F")
   fi
@@ -501,7 +509,7 @@ tick() {
     --argjson watch "$watch_new" --argjson news "$news_new" --argjson close "$close" --argjson plan "$plan" '
     [.sessions[].name] as $names | [.sessions[] | select(.live) | .name] as $live
     | ($plan) as $p
-    | {seen: $p.seen, attached: $p.attached,
+    | {seen: $p.seen, attached: $p.attached, woken: $p.woken,
        would: $would,
        stopped: ((($st.stopped // {}) | with_entries(select((.key | IN($names[])) and (.key | IN($live[]) | not)))) + $stopped),
        watch: $watch, news: $news, close: $close}' <<<"$F")

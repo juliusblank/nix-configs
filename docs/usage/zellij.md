@@ -1171,7 +1171,7 @@ file, and `0` turns a rule off):
 | review | my latest review approves, nothing new since | `ZSE_HIB_APPROVED_MIN` (60 min) |
 | review | my latest review asks for changes, nothing new since | `ZSE_HIB_CHANGES_MIN` (240 min) |
 | any | the session is done (see *Done sessions* below) | at once |
-| ticket, project | the ticket's PR is merged, or the Linear issue or project is completed or canceled | at once |
+| ticket, project | the Linear issue or project is completed or canceled (a merged PR counts only when the Linear state cannot be read: a ticket can have more PRs and follow-up work) | at once |
 | any | no client attached, Claude idle / exited / waiting for input / not running, no transcript write | `ZSE_HIB_IDLE_MIN` (480 min) |
 
 The approval and change-request times come from the review pane's state
@@ -1179,6 +1179,10 @@ file (`base_at`, the time of my last review); a state file without it
 counts from when the agent first saw the state. Idle counts from the
 newest of the last start, the last transcript write and the last time the
 agent saw a client attached.
+
+**Started again:** when you start a session that the agent stopped, the
+rule that stopped it does not stop it again while it runs; only another
+rule (for example idle) can. The agent keeps this in its state (`woken`).
 
 **Never stopped:** a session with a Zellij client attached (so also the
 one the picker runs in), or when the clients cannot be read; a busy
@@ -1254,9 +1258,12 @@ lists it:
   `zse kill` rules) and the transcript has had no writes for
   `ZSE_DONE_QUIET_MIN` (120 min). Shown as `✓ merged` / `⊘ closed`.
 - **The rules of review, ticket and project sessions** (stale sessions,
-  above). A ticket's PRs are found by ticket ID: my PRs in any repo that
-  name the ID in their branch, title or body. The ticket counts as merged
-  when none of them is open and at least one is merged.
+  above). A ticket is done by its Linear state (completed or canceled).
+  Its PRs are found by ticket ID: my PRs in any repo that name the ID in
+  their branch, title or body; when none of them is open and at least one
+  is merged, the picker shows `✓ merged`, but that counts as done only
+  when the Linear state cannot be read. A ticket session whose start could
+  not read the Linear title gets it at the next stale refresh.
 
 **Automatic kill** (off): with `ZSE_DONE_KILL_DAYS` above 0 and
 hibernation `on`, the agent runs `zse kill --auto` for a session that it
