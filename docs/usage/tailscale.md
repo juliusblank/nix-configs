@@ -45,6 +45,7 @@ shows the full names.
 | Symptom | Cause and fix |
 |---|---|
 | `tailscale: command not found` after the deploy | open a new shell (the binary is in the system profile) |
-| `*.ts.net` names do not resolve | `cat /etc/resolver/ts.net` must show `nameserver 100.100.100.100`; MagicDNS on in `terraform/tailscale.tf` |
+| `*.ts.net` names do not resolve | `ls /etc/resolver/`: tailscaled writes `ts.net` and `<tailnet>.ts.net` (`nameserver 100.100.100.100`) while logged in; MagicDNS on in `terraform/tailscale.tf` |
+| `tailscale status`: "openat ts.net: path escapes from parent" | `/etc/resolver/ts.net` is a symlink (nix-darwin's static copy); it must be off in `hosts/serenity/configuration.nix`, then deploy and `sudo tailscale down && sudo tailscale up` |
 | a device is locked out after an apply | fix the rule in the admin console's policy editor to get back in, then the same fix in `terraform/tailscale.tf` (the next apply overwrites the console) |
 | placidity must log in again | `sudo tailscale up --advertise-tags=tag:server` (a tagged device belongs to the tailnet, not a user) |
