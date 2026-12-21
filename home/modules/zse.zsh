@@ -879,17 +879,44 @@ typeset -g _ZSE_HINT_RULES='a reminder hint of at most 3 lower-case words (lette
 # _z_claude_p TOOLS PROMPT — one `claude -p` call with Haiku, 30 s timeout,
 # run in $HOME without the session's markers (no repo context, no delivery
 # rules). Prints the answer; fails on error or timeout.
+# When the Claude sign-in has expired ("Failed to authenticate"), zse
+# writes ZSE_CLAUDE_AUTH_FILE, logs a warning, and makes no `claude -p`
+# call for ZSE_CLAUDE_AUTH_PAUSE (3600) s; the picker header shows it.
+# The next call that works removes the file.
+typeset -g ZSE_CLAUDE_AUTH_FILE="${ZSE_CLAUDE_AUTH_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/claude-auth-failed}"
+typeset -gi ZSE_CLAUDE_AUTH_PAUSE=${ZSE_CLAUDE_AUTH_PAUSE:-3600}
 _z_claude_p() {
-  local -a tools
+  emulate -L zsh
+  zmodload -F zsh/stat b:zstat
+  zmodload -F zsh/datetime p:EPOCHSECONDS
+  local f=$ZSE_CLAUDE_AUTH_FILE out err errf
+  local -a tools mt
+  local -i rc
+  if [[ -e $f ]] && zstat -A mt +mtime -- "$f" 2>/dev/null \
+    && ((EPOCHSECONDS - mt[1] < ZSE_CLAUDE_AUTH_PAUSE)); then
+    return 1
+  fi
   [[ -n $1 ]] && tools=(--allowedTools "$1")
   local prompt=$2
-  (
+  errf=$(mktemp "${TMPDIR:-/tmp}/zse-claude.XXXXXX") || return 1
+  out=$(
     cd -q "$HOME" || exit 1
     unset DELIVERY_SESSION ZSE_USE_CASE CLAUDECODE CLAUDE_CODE_ENTRYPOINT \
       CLAUDE_CODE_SESSION_ID CLAUDE_CODE_CHILD_SESSION
     ${ZSE_TIMEOUT:-timeout} 30 claude -p --model haiku $tools \
-      --output-format text "$prompt" </dev/null 2>/dev/null
+      --output-format text "$prompt" </dev/null 2>"$errf"
   )
+  rc=$?
+  err=$(<"$errf")
+  rm -f -- "$errf"
+  if [[ $out == 'Failed to authenticate'* || $err == *'Failed to authenticate'* ]]; then
+    mkdir -p -- "${f:h}" && : >|"$f"
+    _z_log warn claude "the Claude sign-in failed: no claude -p call for $((ZSE_CLAUDE_AUTH_PAUSE / 60)) min; run claude and /login" "${out}${out:+$'\n'}${err}"
+    return 1
+  fi
+  ((rc == 0)) || return $rc
+  rm -f -- "$f"
+  print -r -- "$out"
 }
 
 # _z_ticket_info ID — sets REPLY to the Linear title of ticket ID,
@@ -3388,6 +3415,7 @@ _z_pick_header() {
   local -i n=0
   [[ $ZSE_HIBERNATE != off && -r $ZSE_HIB_DIR/view.tsv ]] && n=${#${(M)${(f)"$(<$ZSE_HIB_DIR/view.tsv)"}:#news$'\t'*}}
   ((n)) && print -rn -- "⏾$n news · "
+  [[ -e $ZSE_CLAUDE_AUTH_FILE ]] && print -rn -- "⚠ Claude sign-in expired: run claude, /login · "
   print -r -- "Enter switch · Tab requests · ^R reload · ^X kill · ^L log │ NEW: ${ZSE_NEW_GLYPH[1]} commits ${ZSE_NEW_GLYPH[2]} comments ${ZSE_NEW_GLYPH[3]} reviews · AGE (review): the author's wait"
 }
 _z_req_header() {

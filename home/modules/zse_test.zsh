@@ -1959,6 +1959,34 @@ PS
   source "$ZSE_TEST_SRC"
 }
 
+# claude -p sign-in backoff (friction 12613bde): an auth failure stops
+# further calls for ZSE_CLAUDE_AUTH_PAUSE and shows in the picker header.
+() {
+  local -i calls=0
+  local ZSE_CLAUDE_AUTH_FILE=$XDG_STATE_HOME/zse/claude-auth-failed
+  rm -f "$ZSE_CLAUDE_AUTH_FILE"
+  claude() { print -r -- 'Failed to authenticate: OAuth session expired and could not be refreshed'; return 1; }
+  check "auth fail"          "$(_z_claude_p "" hi; print $?)" 1
+  check "auth file"          "$([[ -e $ZSE_CLAUDE_AUTH_FILE ]] && print yes)" yes
+  check "auth logged"        "$(grep -c 'Claude sign-in failed' "$ZSE_LOG")" 1
+  check "auth header"        "$(_z_pick_header | grep -c 'Claude sign-in expired')" 1
+  claude() { print -r -- answer; }
+  check "auth paused"        "$(_z_claude_p "" hi; print $?)" 1
+  ZSE_CLAUDE_AUTH_PAUSE=0
+  check "auth retry ok"      "$(_z_claude_p "" hi)" answer
+  _z_claude_p "" hi >/dev/null
+  check "auth file gone"     "$([[ -e $ZSE_CLAUDE_AUTH_FILE ]] || print gone)" gone
+  check "header clean"       "$(_z_pick_header | grep -c 'Claude sign-in expired')" 0
+  claude() { print -r -- 'Failed to authenticate: x' >&2; return 1; }
+  _z_claude_p "" hi >/dev/null
+  check "auth stderr"        "$([[ -e $ZSE_CLAUDE_AUTH_FILE ]] && print yes)" yes
+  claude() { print -r -- 'other'; return 2; }
+  rm -f "$ZSE_CLAUDE_AUTH_FILE"
+  check "other error"        "$(_z_claude_p "" hi; print $?)|$([[ -e $ZSE_CLAUDE_AUTH_FILE ]] || print none)" "2|none"
+  unfunction claude
+  ZSE_CLAUDE_AUTH_PAUSE=3600
+}
+
 rm -rf "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
 
 print
