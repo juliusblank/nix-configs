@@ -46,28 +46,59 @@ Group fields: `sig`, `state`, `kind` (`tool_error` `sandbox` `timeout` `silent` 
    - **upstream**: a shared plugin, an MCP server or Claude Code itself;
    - **environment**: network, 1Password, sleep, a sign-in that expired;
    - **noise**: an expected failure (a `grep` with no match, a probe).
-4. Propose **one group at a time**, in this shape, then wait for the answer:
+4. **Overview first.** Before the first group, show one short table of all groups, so
+   that the user sees the whole week before the first decision:
+
+   | # | What (plain words) | Events / sessions | Cause | My recommendation |
+   |---|---|---|---|---|
+
+   "What" is a title a person understands without the transcript, for example
+   "Linear lookups failed silently after the Claude sign-in expired", not the `cmd` or
+   `err` text. "Cause" is the category from step 3. Mention groups merged by one cause.
+
+5. Then propose **one group at a time**, in plain words, in this shape:
 
    ```
-   <n>/<total>  <sig>  <kind>  <count> events, <sessions> sessions, <projects>
-   What happened: <one or two sentences, one short sample>
-   Cause: <category>: <one sentence>
-   Fix: <file and change>, in <repo>      (or: none, and why)
-   keep / edit / skip / won't fix / watch?
+   ### <n>/<total> — <the same plain title>
+
+   **What happened:** <one or two sentences; counts and dates; one short sample only
+   when it helps>
+   **Why:** <the cause in one or two sentences>
+   **Proposed fix:** <what changes for the user, in one or two sentences>
+   <the file and change, and the repo, in one line> (or: no fix, and why)
+   **My recommendation:** <fix / skip / won't fix / watch, and why in one sentence>
+
+   <sig> · <kind> · <projects>
    ```
 
-   Do not quote a credential, a customer name or other private data from a sample.
-5. Act on the answer:
-   - **keep** (or **edit**, then keep): make the fix on its own branch, with a PR in
+   Write for a reader who has not seen the transcript: no group hashes, internal kinds
+   (`self_report`) or function names in the first lines; they go in the last line. Do
+   not quote a credential, a customer name or other private data from a sample.
+
+   Then ask with **AskUserQuestion** (one question; put the recommended option first
+   and add "(Recommended)" to its label). Each option says in its description what
+   happens next:
+   - **Fix it**: I make the proposed fix on its own branch and open a PR.
+   - **Fix it differently**: you say what to change; then I do it as with Fix it.
+   - **Skip for now**: no change; the group comes back next week.
+   - **Won't fix**: I mark it as won't fix with the reason; it is hidden from now on.
+   - **Watch**: I mark it to watch, with what to look for.
+
+   AskUserQuestion takes four options at most: leave out the one that fits least (for
+   example Fix it differently when there is no fix, or Watch for a clear bug); the user
+   can still type it under "Other". Without AskUserQuestion, list the same options with
+   their descriptions as text.
+6. Act on the answer:
+   - **Fix it** (or **Fix it differently**, then the same): make the fix on its own branch, with a PR in
      the target repo, by that repo's rules (in nix-configs: the SPEC first for a
      non-trivial change, `just fmt`, `just check`). One PR per fix; never merge. For
      **upstream**, write a draft issue text only and show it; post nothing without the
      user's OK on the exact text. Then
      `zse-friction set SIG fixed --pr <URL> --note "<cause>"`.
-   - **won't fix**: `zse-friction set SIG wontfix --note "<why>"`.
-   - **watch**: `zse-friction set SIG watch --note "<what to look for>"`.
-   - **skip**: no change; the group stays new.
-6. At the end: `zse-friction triaged`, then a short summary: groups handled per answer,
+   - **Won't fix**: `zse-friction set SIG wontfix --note "<why>"`.
+   - **Watch**: `zse-friction set SIG watch --note "<what to look for>"`.
+   - **Skip for now**: no change; the group stays new.
+7. At the end: `zse-friction triaged`, then a short summary: groups handled per answer,
    PRs opened (links), and the groups left for next week.
 
 ## Rules

@@ -1085,9 +1085,13 @@ turns the row off. The preview shows the top five groups.
 3. Root cause, one of: sandbox grant · `CLAUDE.md` or memory rule · bug in a skill of
    mine · bug in zse · shared plugin or Claude Code (upstream) · environment (network,
    1Password, sleep) · noise.
-4. Propose **one group at a time**: what happened (counts, a short sample), the cause,
-   the fix (file and change), the target repo. The user answers keep / edit / skip /
-   won't fix / watch.
+4. First an overview table of all groups (plain title, counts, cause, recommendation).
+   Then propose **one group at a time**, in plain words: what happened (counts, a short
+   sample), why, the proposed fix (what changes, then file and repo) and a
+   recommendation; the group hash and internal kind only in a last line. The user
+   answers in a question dialog: Fix it / Fix it differently / Skip for now / Won't fix /
+   Watch, each with what happens next (at most four options; the recommended one
+   first).
 5. A kept fix goes on its own branch with a PR in the target repo, by that repo's rules
    (this repo: SPEC first for a non-trivial change). Upstream: a draft issue text only,
    posted only after the user's OK. Never merge.
