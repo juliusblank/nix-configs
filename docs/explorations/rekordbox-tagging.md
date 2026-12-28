@@ -151,6 +151,11 @@ the tag-scheme iteration.
   match, then checked by content: most reproduce one list almost exactly (e.g. 42/44,
   20/20, 22/22, 26/26, 16/16; year-in-keys months 10/10, 13/13, 18/23); six have no list
   at all (2016–2023); other DJs' sets find little (their tracks are not in the library).
+  **Recordings on the page (2026-12-28):** the 64 tracklists join their events (by shared
+  tracks, else name and date within 21 days, else 6 new events); each recording is a source
+  with a proposed role, the recording is the base of its playlist, and every difference to
+  the lists is a checkbox. The page was redesigned after the Linear DESIGN.md: event list
+  with status, one row per playlist and per source, details on demand.
 - **Conclusions** — A recording is the best evidence of what was played; lists drift.
   The same file name can hold different sets, so every recording is matched by content,
   never by name alone.
