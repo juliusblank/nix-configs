@@ -135,6 +135,13 @@ the tag-scheme iteration.
      lists (old ones deleted by hand) and how many manual steps the full migration takes.
 - **Results** — page built (artifact *Set list review*, snapshot
   `rekordbox-db-2026-12-28-0550`): 56 groups, 28 with several lists. Review open.
+  Added on the way (2026-12-28): one tab per list plus highlighted target tabs; one list
+  per target = kept, several = merged (base order wins, sources and result reorderable by
+  drag and drop); a three-column merge view with curved arrows and keys; Spotify per
+  list (compare, use as a merge source, two-way sync, create a playlist, suggestions
+  from your own playlists by name and date, hand-pasted links for tracks the search
+  misses). Spotify exposes no playlist folders to apps, so matching is by name only.
+  Playlist edits need the connector's `playlist-modify-*` scopes (reconnect it once).
 - **Conclusions** —
 - **Consequences applied** — Context updated with the housekeeping result; backlog
   re-scored (consolidation (a) for helper lists done; import test added; prep playlists
@@ -173,8 +180,10 @@ the tag-scheme iteration.
       review page.
 - [ ] Does an XML import move or rename existing playlists, or only add new ones?
 - [ ] Can intelligent playlists filter on the origin tag (`TXXX:ORIGIN`)?
-- [ ] Where do the generator and page live: `scripts/dj` here (decision 2026-11-15) or
-      storage-migration `tools/` next to `rb_db.py` and the page kit?
+- [x] Where do the generator and page live? storage-migration `tools/`
+      (`setlist_review_page.py`, `setlist_review.html`), next to `rb_db.py`: the generator
+      reads `master.db` through pyrekordbox, which `scripts/dj` rules out (stdlib only, XML
+      export only, no personal data). The page's `data.json` stays local (2026-12-28).
 
 ## Summary (when closed)
 
