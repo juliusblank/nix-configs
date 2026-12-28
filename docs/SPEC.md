@@ -1209,53 +1209,54 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 **Setup.** zse needs no window manager, only a terminal: it runs inside Zellij, a terminal multiplexer like tmux. On placidity the Zellij server runs headless and keeps the sessions. Ghostty on serenity (or an SSH app on the phone) only shows them.
 
 ```mermaid
-flowchart LR
-  subgraph serenity["serenity · macOS"]
-    direction TB
-    ghostty["Ghostty window<br/>(AeroSpace)"]
-    zsp["zsp<br/><code>ssh -t jbl@placidity sudo -iu claude zse</code>"]
-    localwork["stays here:<br/>deploys · disks · rekordbox<br/>tofu with 1Password"]
-    ghostty --> zsp
+flowchart TB
+  subgraph clients[" "]
+    direction LR
+    subgraph serenity["💻 serenity · macOS"]
+      zsp["Ghostty → <b>zsp</b><br/>ssh + sudo -iu claude + zse"]
+      localwork["stays on serenity:<br/>deploys · disks · rekordbox<br/>tofu with 1Password"]
+    end
+    subgraph phone["📱 iPhone"]
+      app["Claude app<br/>sessions by name"]
+    end
   end
 
-  subgraph phone["iPhone"]
-    app["Claude app<br/>sessions listed by name"]
-  end
-
-  subgraph placidity["placidity · NixOS, headless"]
+  subgraph placidity["🖥️ placidity · NixOS, headless"]
     direction TB
-    sshd["sshd · user jbl"] --> zse["sudo -iu claude<br/>zsh → zse"]
-    zse --> zellij["Zellij server<br/>keeps running without SSH"]
+    zellij["<b>Zellij server</b> · user claude<br/>keeps running without SSH"]
     zellij --> s1["session nix-…<br/>claude · shell · tig"]
     zellij --> s2["session infra-…"]
-    zellij --> s3["… about 8 at a time"]
-    s1 --- wt["/srv/claude/github/&lt;owner&gt;/&lt;repo&gt;<br/>.claude/worktrees/&lt;name&gt;"]
-    agent["zse agent<br/>systemd user timer<br/>hibernates idle sessions"] -.-> zellij
-    rc["claude-remote.service<br/>quick sessions in /srv/claude"]
+    zellij --> s3["… up to ~8"]
+    agent["zse agent<br/>systemd timer · hibernation"] -.-> zellij
+    rc["claude-remote.service<br/>quick sessions"]
   end
 
-  relay["claude.ai<br/>Remote Control relay"]
-  github["GitHub<br/>HTTPS · gh token<br/>commits signed with the placidity key"]
+  subgraph cloud["☁️ outside"]
+    direction LR
+    relay["claude.ai<br/>Remote Control"]
+    github["GitHub<br/>signed commits"]
+  end
 
-  zsp == "SSH · LAN or Tailscale" ==> sshd
-  zellij -. "screen output" .-> ghostty
-  s1 & s2 & s3 & rc -- "outbound HTTPS" --> relay
-  app <--> relay
+  zsp == "SSH · LAN / Tailscale" ==> zellij
+  s1 & s2 & s3 & rc -- "HTTPS out" --> relay
+  app <-.-> relay
   s1 -- "git push" --> github
 
-  classDef host fill:#f6f8fa,stroke:#57606a,color:#24292f
   classDef ext fill:#ddf4ff,stroke:#0969da,color:#0a3069
   classDef keep fill:#fff8c5,stroke:#9a6700,color:#3b2300
-  class serenity,phone,placidity host
+  classDef main fill:#dafbe1,stroke:#1a7f37,color:#0f3d1c
   class relay,github ext
   class localwork keep
+  class zellij main
+  style clients fill:none,stroke:none
 ```
 
-- **At serenity:** `zsp` in Ghostty shows the zse picker of placidity. Closing the window or letting serenity sleep ends only the SSH connection: Zellij and Claude keep running, and the next `zsp` attaches again.
+- **At serenity:** `zsp` (`ssh -t jbl@placidity sudo -iu claude zse`) in Ghostty shows the zse picker of placidity. Closing the window or letting serenity sleep ends only the SSH connection: Zellij and Claude keep running, and the next `zsp` attaches again.
 - **On the phone:** the Claude app lists every zse session by name (`zse-claude --remote-control "<session name>"`) and writes to the same Claude, without SSH. No open port: each Claude process connects out to claude.ai.
 - **Clipboard:** a copy in Zellij goes through the terminal (OSC 52) into serenity's clipboard.
 - **Notifications:** ntfy instead of macOS banners (phase 2).
 - **Colours:** session colours and the Ghostty tint work over SSH.
+- **Worktrees:** each code session works in `/srv/claude/github/<owner>/<repo>/.claude/worktrees/<name>`.
 
 **Non-goals.** Copying Claude transcripts between machines: the history points to `/Users/jbl/…` paths, and a fresh session with a handoff note works better than a 3-week-old context. Work (concinnity) sessions, repos or tokens on placidity. One picker over both hosts (idea, later). mosh: Zellij keeps sessions when SSH drops.
 
