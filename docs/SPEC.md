@@ -1212,16 +1212,16 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 flowchart TB
   subgraph clients[" "]
     direction LR
-    subgraph serenity["💻 serenity · macOS"]
+    subgraph serenity["serenity · macOS"]
       zsp["Ghostty → <b>zsp</b><br/>ssh + sudo -iu claude + zse"]
       localwork["stays on serenity:<br/>deploys · disks · rekordbox<br/>tofu with 1Password"]
     end
-    subgraph phone["📱 iPhone"]
+    subgraph phone["iPhone"]
       app["Claude app<br/>sessions by name"]
     end
   end
 
-  subgraph placidity["🖥️ placidity · NixOS, headless"]
+  subgraph placidity["placidity · NixOS, headless"]
     direction TB
     zellij["<b>Zellij server</b> · user claude<br/>keeps running without SSH"]
     zellij --> s1["session nix-…<br/>claude · shell · tig"]
@@ -1231,14 +1231,14 @@ flowchart TB
     rc["claude-remote.service<br/>quick sessions"]
   end
 
-  subgraph cloud["☁️ outside"]
+  subgraph cloud["outside"]
     direction LR
     relay["claude.ai<br/>Remote Control"]
     github["GitHub<br/>signed commits"]
   end
 
   zsp == "SSH · LAN / Tailscale" ==> zellij
-  s1 & s2 & s3 & rc -- "HTTPS out" --> relay
+  placidity -- "HTTPS out: every claude pane" --> relay
   app <-.-> relay
   s1 -- "git push" --> github
 
