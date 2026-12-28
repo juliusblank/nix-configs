@@ -142,7 +142,18 @@ the tag-scheme iteration.
   from your own playlists by name and date, hand-pasted links for tracks the search
   misses). Spotify exposes no playlist folders to apps, so matching is by name only.
   Playlist edits need the connector's `playlist-modify-*` scopes (reconnect it once).
-- **Conclusions** —
+  **Recordings as evidence (2026-12-28):** storage-migration `tools/set_tracklist.py`
+  rebuilds a set's tracklist from the recording, locally, against Chromaprint fingerprints
+  of the whole library (window votes, verification by bit error rate with a tempo search
+  of ±8 %, gap pass). Test gig: the live MP3 gives 36 of 38 tracks of the as-played list,
+  in order; a FLAC of the same name turned out to be a later studio re-recording and gives
+  all 37 tracks of the recording list, in order. 62 own recordings, picked by a name
+  match, then checked by content: most reproduce one list almost exactly (e.g. 42/44,
+  20/20, 22/22, 26/26, 16/16; year-in-keys months 10/10, 13/13, 18/23); six have no list
+  at all (2016–2023); other DJs' sets find little (their tracks are not in the library).
+- **Conclusions** — A recording is the best evidence of what was played; lists drift.
+  The same file name can hold different sets, so every recording is matched by content,
+  never by name alone.
 - **Consequences applied** — Context updated with the housekeeping result; backlog
   re-scored (consolidation (a) for helper lists done; import test added; prep playlists
   next); decisions and open questions below.
@@ -163,6 +174,30 @@ the tag-scheme iteration.
 - 2026-12-28 — Sets: one folder per event, `Sets/<YYYY>/<YYYYMMDD> - <event>/`, holding its lists by role (`[set]`, `[as played]`, `[recording]`, …); `Past gigs`, `Setlists` and `Setlists 2023 (restored)` merge into it. Every group is reviewed on a page (compare, side-by-side diff, recording link) before anything changes.
 - 2026-12-28 — The 1,168 tracks in no playlist go to `Unsorted/<origin>`.
 - 2026-12-28 — Thematic lists (`deep tracks`, `main tracks`, …) stay, in `Selections/`; the name `crates` is kept free for crate digging later.
+- 2026-12-28 — Priorities, highest first: `[as played]` (what happened on the floor) ·
+  studio sets get a `[recording]` instead · one scheme for all sets · rekordbox, Spotify
+  and recordings consistent · one naming scheme everywhere · tracklists stored with the
+  recordings · a simpler review page.
+- 2026-12-28 — Kinds and roles: **gig** → `[set]`, `[as played]`, optional `[pantry]`;
+  **studio set** (podcast, monthly series, studio takes) → `[set]`, `[recording]`;
+  **session** (at home, b2b) → own kind in `Sessions/`; its recording fills `[as played]`,
+  which is often only half in the library (the other DJ's tracks). A studio re-recording
+  of a gig is that gig's `[recording]`.
+- 2026-12-28 — Sources: a gig's live recording proposes `[as played]` (high-confidence
+  tracks, parts joined in order); every difference to an existing list is confirmed by
+  hand. A studio set's `[recording]` is its recording's tracklist. `[set]` / `[pantry]`
+  stay as listed.
+- 2026-12-28 — One name everywhere: `<YYYYMMDD> - <event> [role]`; rekordbox
+  `Sets/<YYYY>/<YYYYMMDD> - <event>/`, Spotify playlist of the same name (folder by hand),
+  recording folder as in storage-migration `structure.md`
+  (`Recordings/<Series>/<YYYYMMDD> <event>/`) with `tracklist.txt` / `tracklist.csv` and the
+  role in `recording.yaml`.
+- 2026-12-28 — Recordings without any list become new events with an `[as played]` from
+  the recording.
+- 2026-12-28 — The review page is redesigned for reading: an event list with status,
+  per event one row per role (rekordbox · Spotify · recording), details on demand;
+  style after the Linear DESIGN.md in VoltAgent/awesome-design-md (style only, no
+  brand).
 
 ## Open questions
 
