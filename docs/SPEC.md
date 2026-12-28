@@ -41,6 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
+| 95 | 📋 Planned | zse on placidity: personal sessions keep running while serenity is off (serenity, placidity) | Personal sessions are bare `claude` processes on serenity (seven, 23–26 days old, four in the `nix-configs` main checkout) and stop when it sleeps. New: zse runs on placidity for the user `claude` (home-manager for that user only), with repos under `/srv/claude/github`; `zsp` on serenity opens it over SSH; each session is in the Claude app by name (Remote Control). Sessions move by handoff (state in the PR, spec or exploration file), not by copying transcripts. zse's tests pass on Linux (checked 2026-12-28); fixes: `shasum` fallback, `ZSE_GITHUB_DIR` everywhere, macOS-only parts behind `isDarwin`, CI runs the tests on Linux. Spec in *zse on placidity: sessions that keep running (roadmap #95)*. |
 | 94 | 📋 Planned | zse: fix a PR conflict with one click (concinnity) | The #86 alert only says that a PR conflicts; a session for the PR or a new request to Claude must then do the rebase, and a PR without a zse session (for example one made on another machine) needs a session first. New: `zse fix-conflict <PR URL>` and a click on the alert start the fix. A PR with a zse session gets the fix prompt in its Claude pane; a PR without one gets a small `code` session `fix-<repo>-pr<n>` with a worktree on the PR's branch and the fix prompt as its first prompt. The prompt: backup branch, rebase, keep both sides where they do not overlap, push with a lease, ask on a design conflict, then `zse done` (#93). One alert per conflicting PR. Nothing runs without the click. Spec in *zse: fix a PR conflict with one click (roadmap #94)*. |
 | 93 | 🚧 In progress | zse: done sessions stop and close by themselves (concinnity) | `code` sessions (also the picker's weekly rows), `daily` and `explore` sessions have no done rule, and the ticket rule finds no PR when the session starts in another worktree or repo. New: Claude marks a finished session with `zse done "<reason>"` (a line in every zse session's system prompt; a later transcript write removes the marker); a `code` session with its own worktree is also done when the worktree is safe, its branch's PRs are merged or closed and it is quiet for 2 h; the ticket PR lookup searches my PRs by ticket ID across repos. A done session stops at once (#79) and joins the close row (one y/N). Automatic kill after `ZSE_DONE_KILL_DAYS` exists but is off (`0`). Built; next: deploy. Spec and *As built* in *zse: done sessions stop and close by themselves (roadmap #93)*. |
 | 92 | ✅ Done | Tailscale on serenity; tailnet settings in OpenTofu | placidity is in the tailnet (row 91), serenity is not, so `ssh jbl@placidity` works only at home. serenity gets nix-darwin `services.tailscale` (daemon from nixpkgs, CLI only, no menu bar app, no system extension); the tailnet's access rules, MagicDNS and placidity's tag and key expiry move into OpenTofu (`tailscale/tailscale` provider, OAuth client from 1Password). Device logins stay one-time steps. Spec in *Tailscale: serenity and the tailnet in OpenTofu (roadmap #92)*. Done (#372, 2026-12-20): all five *Done when* checks passed, including SSH from outside the home network (phone hotspot) and placidity blocked from serenity and the phone. Follow-up: #374 (DNS health warning). |
@@ -1156,7 +1157,7 @@ title, and the status lines.
 
 **Why.** Many Claude Code sessions run on serenity. When it sleeps or is off, they are gone from the phone. A small machine that is always on keeps them reachable. Cloud sessions do not fit everything: they cannot reach the home network or local files.
 
-**Host.** Mac mini (Late 2014, `Macmini7,1`, x86_64), 500 GB SATA SSD in the 2.5" bay, Ethernet only (Wi-Fi and Bluetooth off), headless. Hostname `placidity`. NixOS from `nixpkgs-nixos` (`nixos-26.05`), a separate input from the darwin `nixpkgs`. No home-manager: the host has no interactive user setup worth sharing.
+**Host.** Mac mini (Late 2014, `Macmini7,1`, x86_64), 500 GB SATA SSD in the 2.5" bay, Ethernet only (Wi-Fi and Bluetooth off), headless. Hostname `placidity`. NixOS from `nixpkgs-nixos` (`nixos-26.05`), a separate input from the darwin `nixpkgs`. No home-manager for `jbl`: the host has no interactive user setup worth sharing. #95 adds home-manager for the user `claude` only (zse).
 
 **Principles.** Minimal (no desktop, no docs, no default packages); everything from the flake, no manual changes on the host except one-time logins; one module per job; state only under `/var/lib` and `/srv`; no port forwarded at the router.
 
@@ -1175,7 +1176,7 @@ title, and the status lines.
 
 **Users.** `jbl` (same name as on the Macs): admin, SSH key from the 1Password agent (serenity), `wheel`, sudo without password (no password at all: `users.mutableUsers = false`, key-only login). `claude`: system user for the Claude server and sessions, no sudo, no SSH login (`sudo -iu claude`), writes only `/srv/claude` and its home `/var/lib/claude`. `root`: no SSH login. Console recovery: boot an older generation from the systemd-boot menu.
 
-**Claude server.** `claude remote-control --spawn same-dir --permission-mode default` in `/srv/claude` (the repos Claude works on are cloned as subfolders; `worktree` mode would need the start folder to be one git repo), as the systemd service `claude-remote` (restart always: the server exits after about 10 minutes without network). Claude Code from the `claude-code` input overlay (as on the Macs), auto-updater off. The first start asks two questions (workspace trust, enable Remote Control) and needs a terminal, so it is done once by hand after `claude auth login` (runbook). The login must be a full claude.ai login, not `claude setup-token`. Hardening: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, write access only to `/srv/claude` and `/var/lib/claude`. Interactive work: `ssh jbl@placidity`, `sudo -iu claude`, zellij.
+**Claude server.** `claude remote-control --spawn same-dir --permission-mode default` in `/srv/claude` (the repos Claude works on are cloned as subfolders; `worktree` mode would need the start folder to be one git repo), as the systemd service `claude-remote` (restart always: the server exits after about 10 minutes without network). Claude Code from the `claude-code` input overlay (as on the Macs), auto-updater off. The first start asks two questions (workspace trust, enable Remote Control) and needs a terminal, so it is done once by hand after `claude auth login` (runbook). The login must be a full claude.ai login, not `claude setup-token`. Hardening: `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, write access only to `/srv/claude` and `/var/lib/claude`. Interactive work: `ssh jbl@placidity`, `sudo -iu claude`, zse (#95).
 
 **Network.** Open ports: 22/tcp (LAN and tailnet; no forward at the router), Tailscale's UDP port. DNS filter (53) and Minecraft (25565) come later as their own modules. Outbound 443: Anthropic, GitHub, Nix caches, S3, ntfy.
 
@@ -1198,6 +1199,87 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 **Done when.** (1) `ssh jbl@placidity` works over the LAN and the tailnet; (2) a session started at claude.ai/code on the phone runs on `placidity` and survives serenity being off; (3) `systemctl kill claude-remote` brings a push message and the service back; (4) a reboot after a power cut starts placidity by itself (`setpci` register, see the host file) and the service comes back.
 
 **Later.** DNS filter (Blocky or AdGuard Home), Minecraft, backup IAM user, maybe audio over the optical out, maybe a GitHub Actions runner.
+
+## zse on placidity: sessions that keep running (roadmap #95)
+
+**Why.** Personal Claude sessions run on serenity as bare `claude` processes in Ghostty tabs. On 2026-12-24 there were seven of them, 23 to 26 days old, four in the main checkout of `nix-configs` at the same time: the problem #90 fixes on concinnity. They stop when serenity sleeps. placidity (#91) runs one Remote Control server, but its sessions all start in `/srv/claude`: no repo, no worktree, no name. zse already gives sessions names, worktrees, a registry, done and kill, and a picker, but only on the Macs.
+
+**Goal.** Personal sessions that work on repos run in zse on placidity and keep running while serenity is off. They are reachable from serenity (SSH) and from the phone (Claude app). A session that has to move is handed off, not copied.
+
+**Non-goals.** Copying Claude transcripts between machines: the history points to `/Users/jbl/…` paths, and a fresh session with a handoff note works better than a 3-week-old context. Work (concinnity) sessions, repos or tokens on placidity. One picker over both hosts (idea, later). mosh: Zellij keeps sessions when SSH drops.
+
+**Checked on 2026-12-28.** zse's tests run on placidity (NixOS, zsh and tools from nixpkgs): all 543 checks of `zse_test.zsh` and all 695 checks of the 11 helper suites pass. Two findings:
+
+1. `_z_conv_id` hashes with `shasum` (Perl). Without Perl it returns a broken ID, so a session would not find its own conversation again. Fix: use `sha256sum` when `shasum` is missing (same SHA-256, same IDs on all hosts).
+2. The tests replace macOS tools with stubs. On Linux these parts do nothing: the agent's battery and memory facts (`pmset`, `sysctl`, `memory_pressure`), notifications (`alerter`, `osascript`) and the clipboard (`pbcopy`).
+
+Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the repo check at the start); `ZSE_GITHUB_DIR` covers only #85.
+
+**Where a session runs.**
+
+| Work | Host | Why |
+|---|---|---|
+| Code and docs in personal repos (`nix-configs`, `infra`, `spannungsbogen`, …) | placidity | keeps running; Git and `gh` are enough |
+| Deploys, checks on serenity (`just deploy serenity`, Tailscale, Claude Desktop, Archidekt) | serenity | needs the Mac and sudo |
+| Local disks and apps (storage-migration, rekordbox, Mixed In Key, photos) | serenity | the data is there |
+| `tofu` runs with local secrets | serenity | 1Password is not on placidity; CI applies on merge anyway |
+| Work | concinnity | never placidity |
+
+**Phase 1: zse on placidity.**
+
+- **home-manager for the user `claude` only.** #91 said "no home-manager"; this replaces that for one user. zse is a home-manager module (`home/modules/zellij.nix`, about 1,700 lines, plus the zsh setup), and a second NixOS copy of it would drift. `jbl` stays without home-manager.
+- **New file `hosts/placidity/home.nix`.** It imports `home/modules/zellij.nix` and a minimal zsh config. It does not import `home/common.nix`: that file signs commits through 1Password, sets the Mac paths and loads the work config.
+- **Login shell.** `claude` gets zsh as its login shell (`programs.zsh.enable`, `users.users.claude.shell`). There is still no SSH login as `claude`: the way in is `ssh jbl@placidity`, then `sudo -iu claude`.
+- **Packages for `claude`.** zsh, zellij, fzf, jq, gh, git, tig, perl, procps, and Claude Code from the overlay. Also the Ghostty terminfo, so that `TERM=xterm-ghostty` works over SSH.
+- **macOS-only parts in `zellij.nix`.** They go behind `pkgs.stdenv.isDarwin`:
+  - the launchd agent;
+  - `copy_command "pbcopy"`: without it, Zellij copies through OSC 52, so the text lands in the clipboard of the terminal you are using (serenity or the phone);
+  - the macOS notifications.
+- **Repos.** They live under `/srv/claude/github/<owner>/<repo>`, so zse's `<owner>/<repo>` paths work. zse gets one setting for the repo root, `ZSE_GITHUB_DIR`, used everywhere `$HOME/github` is hard-coded today (default unchanged). On placidity it is `/srv/claude/github`. The Remote Control server keeps starting in `/srv/claude`.
+- **Remote Control.** `zse-claude` already adds `--remote-control "<session name>"`, so every zse session on placidity shows up in the Claude app under its own name. The `claude-remote` server stays, for quick sessions started from the phone.
+- **Fixes for all hosts:** the `_z_conv_id` fallback, `ZSE_GITHUB_DIR`, and a check of `ps -axww -o …` with procps (`_z_ps`, used by `zse stats` and hibernation).
+
+**Phase 2: one step from serenity and the phone.**
+
+- **`zsp` on serenity.** A wrapper: `ssh -t jbl@placidity sudo -iu claude zse "$@"`. `zsp` opens the picker on placidity; `zsp -l code -C …` starts a session there. Tailscale makes it work away from home too. The SSH key comes from the 1Password agent, as for every SSH login from serenity.
+- **Phone.**
+  - The Claude app, through Remote Control, for working with Claude.
+  - Optionally an SSH app over Tailscale (`ssh jbl@placidity` with the phone's own key in `authorizedKeys`) for the picker and kill. Only once a key exists; the key itself is never in the repo.
+- **zse agent on Linux.** A systemd user timer for `claude` (with lingering) instead of launchd. Battery check off; memory facts from `/proc/meminfo` and `/proc/loadavg`. Hibernation (#79) runs as on the Mac.
+- **Notifications on Linux.** Through ntfy, using the topic in `/var/lib/secrets/ntfy-topic` (#91). Without the file, only the zse log.
+
+**Phase 3: handoff instead of moving.**
+
+- **Steps.** In the old session, ask Claude to write the state, the decisions made and the next step to where the project already keeps its state. Push the topic branch, then end the session (`zse kill`, or `/exit`). Start a new session on placidity with `zsp -l code` on the branch; its first prompt reads the note.
+- **Where the state lives:**
+
+  | Kind of work | State |
+  |---|---|
+  | open PR | the PR description (draft PR when needed) |
+  | roadmap item | its spec section |
+  | exploration | its exploration file |
+  | storage-migration | `docs/progress.md` |
+
+  No new file type.
+- **The seven old serenity sessions** are handed off once, by hand. The ones that belong on serenity get a fresh zse session there, which gets its own worktree since #90.
+
+**Identity and secrets on placidity.**
+
+- **Pushes.** `gh auth login` for `claude` with a fine-grained token, limited to the personal repos Claude may change (runbook #91), and `gh auth setup-git`, so pushes go over HTTPS.
+- **Commit signing.** `claude` gets its own SSH signing key, made on placidity (`ssh-keygen`; the private key never leaves the host and is excluded from the backup). You add the public key to GitHub as a signing key. It also goes into `personalAllowedSigners` in `home/common.nix` (`dev@juliusblank.de`, like the other three), so `git log --show-signature` checks it.
+- **No 1Password and no AWS keys on placidity.**
+
+**Resources.** 7.6 GiB RAM and 4 cores. A Claude session takes about 300 to 500 MB, so about 8 at the same time. Hibernation stops idle sessions.
+
+**CI.** A job in `ci.yml` runs all zse tests on `ubuntu-latest` (zsh and tools from nixpkgs), so a macOS-only change shows up before the deploy. Today no zse test runs in CI.
+
+**Done when.**
+
+1. The zse tests pass in CI on Linux.
+2. From serenity, `zsp` opens the picker on placidity. A new code session there gets its worktree under `/srv/claude/github/<owner>/<repo>/.claude/worktrees/`.
+3. That session shows up in the Claude app under its name and keeps running with serenity off.
+4. A commit pushed from placidity shows **Verified** on GitHub.
+5. The old serenity sessions are handed off or ended.
 
 ## Tailscale: serenity and the tailnet in OpenTofu (roadmap #92)
 
