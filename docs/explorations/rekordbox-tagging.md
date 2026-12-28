@@ -4,7 +4,7 @@
 |---|---|
 | **Slug** | `rekordbox-tagging` |
 | **Status** | active |
-| **Started / last update** | 2026-11-14 / 2026-11-17 |
+| **Started / last update** | 2026-11-14 / 2026-12-28 |
 | **Budget** | 4 evenings, then end-of-budget review; €0 (rekordbox Creative plan, upgrade only if really necessary) |
 | **Roadmap** | #66 |
 
@@ -31,6 +31,16 @@
   exports, 2017–2023; many `Past gigs` lists had lost tracks since); intelligent
   playlists `By Key/…`, `Downtempo (80-105)`; housekeeping lists (`old storage`,
   `new storage`, `beatport dups`, `beatport/all main folder`, `beatport/_…`).
+  **Update 2026-12-28** (storage-migration task 14, housekeeping done): streaming
+  leftovers, helper lists and doubles removed; Purchased date playlists complete
+  (`<shop>/<YYYY>/<YYYYMMDD>`, `<shop>/undated`; 11 shop folders at the top level);
+  68 Beatport + 6 SoundCloud streaming entries stay on purpose. 1,168 Library tracks are
+  in no playlist (mostly `Unknown_source` albums). Every Library file now carries an
+  origin tag (`TXXX:ORIGIN`). A BPM check found ~95 Beatport tracks where rekordbox and
+  Beatport disagree. Set-like lists: 121 in `Past gigs` (27), `Setlists` (68),
+  `Sessions` (8), `Setlists 2023 (restored)` (17) and one stray top-level list; 32 pairs
+  share ≥ 60 % of the smaller list; several `Past gigs` lists hold 0–2 tracks where the
+  restored list of the same gig is full.
   A friend shared the handbook of their downtempo project (tag schema, set dramaturgy,
   craft notes); strongly tailored to downtempo, it covers only part of my styles. Analysis and
   collaboration live in the private repo `juliusblank/spannungsbogen` (created via
@@ -97,17 +107,40 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 | Mine "played after each other" pairs from `Past gigs` / `[as played]` playlists and `Setlists 2023 (restored)` (fuller than today's `Past gigs`) → candidates for Matching | 3 | 3 | 3 | 3 | 3 | 3 | open |
 | Read Matching pairs from a `master.db` copy (how many exist, which tracks) | 2 | 2 | 2 | 3 | 3 | 2 | open |
 | Verify intelligent-playlist fields (My Tag? Comments? color? rating?) in rekordbox | 3 | 2 | 3 | 3 | 3 | 3 | open |
-| Target playlist structure (`Purchased` · `Friends` · `Recordings` · `Sets` · `Prep` · `Smart`), migrate via XML import | 2 | 3 | 2 | 3 | 3 | 3 | open |
-| Playlist consolidation: (a) find similar / overlapping lists by track overlap (e.g. `Setlists 2023 (restored)` vs `Past gigs` / `Setlists` / `Sessions`, `old storage` / `new storage`); (b) one naming scheme (e.g. `YYYYMMDD - <event>`); (c) a clear folder tree — script on the XML export proposes, XML import applies | 3 | 3 | 3 | 3 | 3 | 3 | open |
-| Automated prep playlists generated as XML (e.g. "proven after X", "new and untagged") | 2 | 3 | 2 | 3 | 3 | 2 | open |
+| Target playlist structure (`Purchased` · `Friends` · `Sets` · `Sessions` · `Selections` · `Unsorted` · `Prep` · `Smart`), migrate via XML import | 2 | 3 | 2 | 3 | 3 | 3 | I1 |
+| Playlist consolidation: (a) find similar / overlapping lists by track overlap (e.g. `Setlists 2023 (restored)` vs `Past gigs` / `Setlists` / `Sessions`, `old storage` / `new storage`); (b) one naming scheme (e.g. `YYYYMMDD - <event>`); (c) a clear folder tree — script on the XML export proposes, XML import applies | 3 | 3 | 3 | 3 | 3 | 3 | I1 — (a) helper lists done in housekeeping 2026-12-28; set lists on the review page |
+| Automated prep playlists generated as XML (e.g. "proven after X", "new and untagged", "BPM check" from the ~95 Beatport mismatches) | 2 | 3 | 2 | 3 | 3 | 2 | next (I2) |
+| XML import test on one folder (move `free` + `label-store` under `Purchased`): does an import move / rename lists, or only add them? | 3 | 3 | 3 | 3 | 3 | 3 | I1 |
 | Analyse the friend's handbook (research agent): summary, comparison, interview, collaboration repo | 3 | 2 | 3 | 3 | 3 | 3 | done (2026-11-14) |
 | Shared private repo with the friend (taxonomy core + genre extensions + dramaturgy) | 2 | 2 | 1 | 3 | 3 | 2 | done — `spannungsbogen` (2026-11-15) |
 | Genre families + mapping of the 112 rekordbox genres; fill the 589 empty genres (Beatport IDs, Bandcamp tags, by hand) | 3 | 2 | 2 | 3 | 3 | 3 | open |
 
 ## Iterations
 
-_None yet._ Research on the friend's handbook done 2026-11-14 (report in `spannungsbogen`); it
-feeds I1.
+Research on the friend's handbook done 2026-11-14 (report in `spannungsbogen`); it feeds
+the tag-scheme iteration.
+
+### I1 — What is the target playlist tree, and where does each existing list go? (2026-12-28)
+
+- **Selected approaches** (with success criteria and budget; budget: not set, Julius
+  2026-12-28):
+  1. **Review page for set lists** — a generator reads a `master.db` copy (read-only)
+     and groups the 121 set-like lists per event (Setlists event folder, then date, then
+     same name or ≥ 60 % overlap); per group: kind and name, per list keep / merge / drop
+     / move with a role (`set`, `as played`, `recording`, `pantry`, `alt`, `part`),
+     collapsible track lists, a side-by-side diff of two lists, the recording (dropped
+     file name and / or SoundCloud link), a live target-tree preview. Decisions live in
+     the page's database. Done when every group is decided.
+  2. **XML import test on one folder** — done when we know whether an import only adds
+     lists (old ones deleted by hand) and how many manual steps the full migration takes.
+- **Results** — page built (artifact *Set list review*, snapshot
+  `rekordbox-db-2026-12-28-0550`): 56 groups, 28 with several lists. Review open.
+- **Conclusions** —
+- **Consequences applied** — Context updated with the housekeeping result; backlog
+  re-scored (consolidation (a) for helper lists done; import test added; prep playlists
+  next); decisions and open questions below.
+- **Goal check** —
+
 
 ## Decisions
 
@@ -120,6 +153,9 @@ feeds I1.
 - 2026-11-15 — Start my own genre families with a mapping from the raw genres; cover the tracks without genre.
 - 2026-11-17 — "Add My Tag to the Comments" stays off (it rewrote 4,830 library files on 2026-11-16); the planned My Tag → Comments test is settled.
 - 2026-11-17 — Playlist consolidation (similar lists, naming scheme, folder tree) belongs to this exploration's playlist structure goal.
+- 2026-12-28 — Sets: one folder per event, `Sets/<YYYY>/<YYYYMMDD> - <event>/`, holding its lists by role (`[set]`, `[as played]`, `[recording]`, …); `Past gigs`, `Setlists` and `Setlists 2023 (restored)` merge into it. Every group is reviewed on a page (compare, side-by-side diff, recording link) before anything changes.
+- 2026-12-28 — The 1,168 tracks in no playlist go to `Unsorted/<origin>`.
+- 2026-12-28 — Thematic lists (`deep tracks`, `main tracks`, …) stay, in `Selections/`; the name `crates` is kept free for crate digging later.
 
 ## Open questions
 
@@ -133,7 +169,12 @@ feeds I1.
       Likely yes: rekordbox already wrote the key into 30 files on Analyze Track / Reload
       Tag (2026-11-16) — test on a copy before editing tag columns.
 - [ ] Which playlists overlap or duplicate each other, and which naming scheme / folder
-      tree do they get?
+      tree do they get? Tree and naming decided 2026-12-28 (I1); per-list decisions on the
+      review page.
+- [ ] Does an XML import move or rename existing playlists, or only add new ones?
+- [ ] Can intelligent playlists filter on the origin tag (`TXXX:ORIGIN`)?
+- [ ] Where do the generator and page live: `scripts/dj` here (decision 2026-11-15) or
+      storage-migration `tools/` next to `rb_db.py` and the page kit?
 
 ## Summary (when closed)
 
