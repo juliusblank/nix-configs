@@ -9,6 +9,43 @@ let
   # $HOME for shell (zsh expands it); ~ for SSH config (ssh_config doesn't expand $HOME)
   onePasswordAgentSockShell = "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock";
   onePasswordAgentSockSsh = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock";
+
+  firefoxCfg = config.programs.firefox;
+  firefoxApp = "${firefoxCfg.finalPackage}/Applications/Firefox.app";
+
+  /**
+    Firefox launcher for Spotlight: a small app bundle with its own bundle id whose
+    executable opens the exact current Firefox build. Spotlight indexes neither
+    /nix/store nor symlinks into it, so the linkApps link never shows up there.
+    Not a copy of Firefox: a second bundle with id org.nixos.firefox is what
+    `registerCurrentFirefox` below removes. `LSUIElement`: no Dock icon of its own.
+  */
+  firefoxLauncherId = "org.juliusblank.firefox-launcher";
+  firefoxLauncher = pkgs.runCommand "firefox-spotlight-launcher" { } ''
+    contents="$out/Applications/Firefox.app/Contents"
+    mkdir -p "$contents/MacOS" "$contents/Resources"
+    cp -L "${firefoxApp}/Contents/Resources/firefox.icns" "$contents/Resources/firefox.icns"
+    cat > "$contents/MacOS/firefox-launcher" <<'EOF'
+    #!/bin/sh
+    exec /usr/bin/open -a "${firefoxApp}"
+    EOF
+    chmod +x "$contents/MacOS/firefox-launcher"
+    cat > "$contents/Info.plist" <<'EOF'
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+      <key>CFBundleExecutable</key><string>firefox-launcher</string>
+      <key>CFBundleIdentifier</key><string>${firefoxLauncherId}</string>
+      <key>CFBundleName</key><string>Firefox</string>
+      <key>CFBundleIconFile</key><string>firefox</string>
+      <key>CFBundlePackageType</key><string>APPL</string>
+      <key>CFBundleShortVersionString</key><string>${firefoxCfg.finalPackage.version or "0"}</string>
+      <key>LSUIElement</key><true/>
+    </dict>
+    </plist>
+    EOF
+  '';
 in
 {
   imports = [
@@ -17,8 +54,8 @@ in
   ];
 
   # Link GUI apps from `home.packages` into ~/Applications/Home Manager Apps/ so Finder
-  # and Spotlight can see them. (HM ≥25.11 defaults this off; Nix profile ~/.nix-profile/Applications
-  # is often not indexed by Spotlight.)
+  # can see them (HM ≥25.11 defaults this off). Spotlight does not follow these links into
+  # /nix/store; Firefox gets a launcher for that (firefoxLauncher above).
   targets.darwin.linkApps.enable = true;
 
   # AltTab (cask on both hosts): Cmd-Tab shows every window. Alt-Tab stays with
@@ -147,39 +184,61 @@ in
       awscli2
     ];
 
-    # Home-manager owns ~/.config/git/config. Any legacy ~/.gitconfig (typically
-    # written by 1Password's onboarding or work MDM) shadows it and injects the
-    # wrong identity into every commit. Remove it on activation so home-manager
-    # wins. Idempotent; only touches a regular file (never a symlink).
-    activation.removeStrayGitconfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      gitconfig="$HOME/.gitconfig"
-      if [ -f "$gitconfig" ] && [ ! -L "$gitconfig" ]; then
-        $DRY_RUN_CMD rm -f "$gitconfig"
-      fi
-    '';
+    activation = {
+      # Home-manager owns ~/.config/git/config. Any legacy ~/.gitconfig (typically
+      # written by 1Password's onboarding or work MDM) shadows it and injects the
+      # wrong identity into every commit. Remove it on activation so home-manager
+      # wins. Idempotent; only touches a regular file (never a symlink).
+      removeStrayGitconfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        gitconfig="$HOME/.gitconfig"
+        if [ -f "$gitconfig" ] && [ ! -L "$gitconfig" ]; then
+          $DRY_RUN_CMD rm -f "$gitconfig"
+        fi
+      '';
 
-    # LaunchServices keeps every Firefox.app it has seen, including those of old Nix
-    # generations (same bundle id org.nixos.firefox). A link click, the Dock or Spotlight
-    # may then start an old build: with the macOS 27 wrapper bug (roadmap #35) AeroSpace
-    # does not see it, and `login` opens a second instance with an empty window.
-    # Unregister every other nix-store Firefox.app and register the current one. Only
-    # the LaunchServices database changes; a rollback re-registers its own build.
-    activation.registerCurrentFirefox =
-      lib.mkIf (config.programs.firefox.enable && config.programs.firefox.finalPackage != null)
-        (
-          lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-            lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-            current="${config.programs.firefox.finalPackage}/Applications/Firefox.app"
-            if [ -x "$lsregister" ] && [ -d "$current" ]; then
-              "$lsregister" -dump 2>/dev/null \
-                | ${pkgs.gnused}/bin/sed -n 's/^path: *\(\/nix\/store\/[^ ]*\/Applications\/Firefox\.app\) .*/\1/p' \
-                | sort -u \
-                | while IFS= read -r app; do
-                    [ "$app" = "$current" ] || $DRY_RUN_CMD "$lsregister" -u "$app"
-                  done
-              $DRY_RUN_CMD "$lsregister" -f "$current"
-            fi
-          ''
-        );
+      # LaunchServices keeps every Firefox.app it has seen, including those of old Nix
+      # generations (same bundle id org.nixos.firefox). A link click, the Dock or Spotlight
+      # may then start an old build: with the macOS 27 wrapper bug (roadmap #35) AeroSpace
+      # does not see it, and `login` opens a second instance with an empty window.
+      # Unregister every other nix-store Firefox.app and register the current one. Only
+      # the LaunchServices database changes; a rollback re-registers its own build.
+      registerCurrentFirefox =
+        lib.mkIf (config.programs.firefox.enable && config.programs.firefox.finalPackage != null)
+          (
+            lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+              lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+              current="${config.programs.firefox.finalPackage}/Applications/Firefox.app"
+              if [ -x "$lsregister" ] && [ -d "$current" ]; then
+                "$lsregister" -dump 2>/dev/null \
+                  | ${pkgs.gnused}/bin/sed -n 's/^path: *\(\/nix\/store\/[^ ]*\/Applications\/Firefox\.app\) .*/\1/p' \
+                  | sort -u \
+                  | while IFS= read -r app; do
+                      [ "$app" = "$current" ] || $DRY_RUN_CMD "$lsregister" -u "$app"
+                    done
+                $DRY_RUN_CMD "$lsregister" -f "$current"
+              fi
+            ''
+          );
+
+      # Copy the launcher (above) into ~/Applications as a real folder, so Spotlight
+      # finds "Firefox". Replaces only a bundle with the launcher's own id; anything
+      # else at that path is left alone.
+      firefoxSpotlightLauncher = lib.mkIf (firefoxCfg.enable && firefoxCfg.finalPackage != null) (
+        lib.hm.dag.entryAfter [ "registerCurrentFirefox" ] ''
+          app="$HOME/Applications/Firefox.app"
+          src="${firefoxLauncher}/Applications/Firefox.app"
+          id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist" 2>/dev/null || true)
+          if [ -e "$app" ] && [ "$id" != "${firefoxLauncherId}" ]; then
+            echo "firefox launcher: $app exists and is not the launcher; not changed" >&2
+          elif ! /usr/bin/cmp -s "$src/Contents/MacOS/firefox-launcher" "$app/Contents/MacOS/firefox-launcher"; then
+            $DRY_RUN_CMD mkdir -p "$HOME/Applications"
+            $DRY_RUN_CMD rm -rf "$app"
+            $DRY_RUN_CMD cp -RL "$src" "$app"
+            $DRY_RUN_CMD chmod -R u+w "$app"
+            $DRY_RUN_CMD /usr/bin/mdimport "$app" || true
+          fi
+        ''
+      );
+    };
   };
 }
