@@ -249,8 +249,9 @@ the tag-scheme iteration.
 - 2026-12-29 — The review page is also a desktop app with a player: whole set with track marks,
   single library tracks, 30 s previews. Audio is read from disk, never uploaded.
 - 2026-12-29 — One recording in several library files (found by sound, not by name) counts as one
-  track. The file is chosen per event in a dropdown; the default follows an order of preferred
-  sources, Beatport first, editable in the page's settings. Files whose titles name different
+  track. The file is chosen per event in a dropdown; by default, a track bought as a
+  single beats the same track from an album or compilation, whatever the shop (order editable
+  in the page's settings). Files whose titles name different
   versions are offered, not swapped. Rules: storage-migration `tools/setlist_review/README.md`.
 
 ## Open questions
