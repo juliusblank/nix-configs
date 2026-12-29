@@ -203,6 +203,21 @@ the tag-scheme iteration.
   per event one row per role (rekordbox · Spotify · recording), details on demand;
   style after the Linear DESIGN.md in VoltAgent/awesome-design-md (style only, no
   brand).
+- 2026-12-28 — Series: events that belong together (a cycle such as a twelve-month studio
+  series, or a recurring event) get a series; one event per set, grouped by the series.
+  rekordbox `Sets/<Series>/<YYYYMMDD> - <event>/` (one-offs stay in `Sets/<YYYY>/`),
+  Spotify one folder per series, recordings `Recordings/<Series>/…` as in `structure.md`.
+  A monthly cycle's events are dated the 1st of their month. The review page groups the
+  event list by series.
+- 2026-12-28 — Events and series carry an optional description / backstory and artwork
+  (per set, per series or both; an event without its own shows the series artwork). On
+  the review page for now; later written next to the recordings.
+- 2026-12-28 — Other DJs' tracks in sessions and b2b sets: unmatched stretches of a
+  recording get identified by a recognition service (AudD, gap snippets only, with an
+  API token Julius provides via 1Password); results carry "played by".
+- 2026-12-28 — SoundCloud: the uploads are matched to events after a listing with
+  Julius's login (`yt-dlp --cookies-from-browser`, listing only). Some uploads are his
+  own productions, not sets: they stay out of the events.
 
 ## Open questions
 
@@ -220,6 +235,8 @@ the tag-scheme iteration.
       review page.
 - [ ] Does an XML import move or rename existing playlists, or only add new ones?
 - [ ] Can intelligent playlists filter on the origin tag (`TXXX:ORIGIN`)?
+- [ ] Where do descriptions and artwork live outside the page (recording folder:
+      `cover.jpg` + `recording.yaml`; Spotify playlist description and image; SoundCloud)?
 - [x] Where do the generator and page live? storage-migration `tools/`
       (`setlist_review_page.py`, `setlist_review.html`), next to `rb_db.py`: the generator
       reads `master.db` through pyrekordbox, which `scripts/dj` rules out (stdlib only, XML
