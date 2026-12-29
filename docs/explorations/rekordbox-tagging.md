@@ -225,6 +225,24 @@ the tag-scheme iteration.
 - 2026-12-28 — SoundCloud: the uploads are matched to events after a listing with
   Julius's login (`yt-dlp --cookies-from-browser`, listing only). Some uploads are his
   own productions, not sets: they stay out of the events.
+  Done 2026-12-29: 75 uploads (36 public, 39 private); uploads under 20 minutes are
+  productions; sets join an event by the length of a matched recording (4 s), else by
+  name and date, else become a new event (dated by the title or, provisionally, the
+  upload). Two uploads with similar names stay separate events when Julius says they are
+  different gigs or sessions.
+- 2026-12-29 — Tracklists from set79.com (a DJ set analyzer for SoundCloud links; Julius
+  has a subscription): each analysed upload is a source on its event, like a recording.
+  It complements the local fingerprint match: on one 3.5 h set 38 of 45 rows agreed, set79
+  named tracks outside the library (other DJs' tracks), the local match found 5 confident
+  tracks set79 missed. Tracks outside the library are flagged and never go to rekordbox;
+  they can go to Spotify and the tracklist.
+- 2026-12-29 — Versions of one set (takes, re-recordings at another time) are separate
+  events in a series named after the set; the published version gets the plain name,
+  others a suffix (` - take 1`). A recording of the same performance in another format,
+  or a later studio re-recording of a gig, stays a role (`[recording]`) of the gig.
+- 2026-12-29 — Artwork sources, in this order: originals found in Dropbox (via the disk
+  inventory), then the SoundCloud cover (the account's default avatar does not count).
+  The longest SoundCloud description proposes the event description.
 
 ## Open questions
 
