@@ -253,6 +253,11 @@ the tag-scheme iteration.
   single beats the same track from an album or compilation, whatever the shop (order editable
   in the page's settings). Files whose titles name different
   versions are offered, not swapped. Rules: storage-migration `tools/setlist_review/README.md`.
+- 2026-12-29 — Pilot before the full migration: three sets go the full circle (page → rekordbox
+  XML → check against a fresh database copy → delete old lists → Spotify → recording folder):
+  one with only a recording, one gig with two playlists, one month of a series. New page
+  features and the separate analysis tool wait until the pilot is done.
+- 2026-12-29 — A library copy added after the event is not chosen for it automatically.
 
 ## Open questions
 
@@ -268,7 +273,10 @@ the tag-scheme iteration.
 - [ ] Which playlists overlap or duplicate each other, and which naming scheme / folder
       tree do they get? Tree and naming decided 2026-12-28 (I1); per-list decisions on the
       review page.
-- [ ] Does an XML import move or rename existing playlists, or only add new ones?
+- [x] Does an XML import move or rename existing playlists, or only add new ones? It adds lists
+      and reuses the existing track entries; dragging a folder onto a same-named one asks to
+      replace it (tested 2026-11-15, storage-migration `docs/progress.md`). Old lists are
+      deleted by hand after a check.
 - [ ] Can intelligent playlists filter on the origin tag (`TXXX:ORIGIN`)?
 - [ ] Where do descriptions and artwork live outside the page (recording folder:
       `cover.jpg` + `recording.yaml`; Spotify playlist description and image; SoundCloud)?
