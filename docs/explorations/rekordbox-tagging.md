@@ -243,6 +243,15 @@ the tag-scheme iteration.
 - 2026-12-29 — Artwork sources, in this order: originals found in Dropbox (via the disk
   inventory), then the SoundCloud cover (the account's default avatar does not count).
   The longest SoundCloud description proposes the event description.
+- 2026-12-29 — Tracks played without key lock change pitch, which the fingerprint match does not
+  survive. The matcher has a pitch pass (re-speeds the set by -8 … +8 %): on a 2011 set it finds
+  9 of 9 known tracks instead of 1. All recordings are matched again with it.
+- 2026-12-29 — The review page is also a desktop app with a player: whole set with track marks,
+  single library tracks, 30 s previews. Audio is read from disk, never uploaded.
+- 2026-12-29 — One recording in several library files (found by sound, not by name) counts as one
+  track. The file is chosen per event in a dropdown; the default follows an order of preferred
+  sources, Beatport first, editable in the page's settings. Files whose titles name different
+  versions are offered, not swapped. Rules: storage-migration `tools/setlist_review/README.md`.
 
 ## Open questions
 
