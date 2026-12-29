@@ -215,6 +215,13 @@ the tag-scheme iteration.
 - 2026-12-28 — Other DJs' tracks in sessions and b2b sets: unmatched stretches of a
   recording get identified by a recognition service (AudD, gap snippets only, with an
   API token Julius provides via 1Password); results carry "played by".
+  Tested 2026-12-29 on one b2b recording: 25 clips of 15 s and 41 clips of 25 s gave 5
+  answers each, none matching between the runs and most implausible. AudD's standard
+  recognition does not work on mix gaps; not pursued further (66 of 300 free requests
+  used). Better sources: the other DJ's rekordbox history, Shazam for single spots.
+- 2026-12-29 — Library entries over 20 minutes (own recordings imported into rekordbox) are
+  never matched as a track; a recording that is a playlist's only source is checked
+  against all lists of its event (false "to check" items went away for 6 events).
 - 2026-12-28 — SoundCloud: the uploads are matched to events after a listing with
   Julius's login (`yt-dlp --cookies-from-browser`, listing only). Some uploads are his
   own productions, not sets: they stay out of the events.
