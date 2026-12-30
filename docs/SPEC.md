@@ -1233,7 +1233,7 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 - **PipeWire:** `services.pipewire.systemWide = true`; the module needs it, although PipeWire does not recommend it in general.
 - **Soloist:** `deviceName = "Wohnzimmer"`, `initialVolume = 30`, `cacheSize = 500` (MB), key from `/var/lib/secrets/soloist-api-key`.
 - **Network:** Ethernet and SSH (keys only, user `jbl`) for the first tests. Wi-Fi: name and password only on the Pi (`/etc/wpa_supplicant/imperative.conf`), power save off; the cable wins. No self-assigned IPv4 address; `soloist-network.service` holds Soloist back until there is an IPv4 default route and Spotify's name resolves, because Soloist logs in and starts its discovery only at its start.
-- **Firewall:** Soloist needs mDNS (5353/udp) and a TCP port that its docs do not name and no option sets. For the evaluation the LAN interface is trusted; narrow it once the port is known.
+- **Firewall:** Soloist needs mDNS (5353/udp) and a TCP port that its docs do not name and no option sets. For the evaluation the LAN interface is trusted, so every port of the players is open in the home network: no port forwarding and no IPv6 release to them in the router. Narrow it once the port is known.
 - **Unfree:** allowed for `soloist` only.
 
 **8 GB card.** About 7.4 GB usable. Builds never run on the Pi. At most 2 generations, journal 100 MB, Soloist cache 500 MB, no docs and no default packages. Measure the closure before the first flash: over 3 GB, reduce it or use a larger card.
@@ -1242,7 +1242,7 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 
 **Secrets and licence.** The user puts the API key on the Pi; it is never in the repo, the Nix store or the logs. The module passes it on the command line, so a local user on the Pi can read it; only `jbl` has a login there. Spotify does not allow redistribution of the binary: the closure must never go to the public S3 cache. CI pushes only the two Macs.
 
-**Expiry.** A Soloist build stops 90 days after its build date (exit code 10), and the module does not update it. For the evaluation: update by hand. A "go" needs an automatic update or a reminder first.
+**Expiry.** A Soloist build stops 90 days after its build date (exit code 10), and the module does not update it. For the evaluation: update by hand. A "go" needs an automatic update or a reminder first. The reminder exists: the upstream watch (#390) comments on 2027-03-01; the current build stops around 2027-03-29.
 
 **Risks.** No report found of the DigiOne Signature on NixOS. The first playback can start at 100 % ([soloist#23](https://github.com/spotify/soloist/issues/23)): turn the amplifier down first. Open playback issues: #46, #51, #58.
 

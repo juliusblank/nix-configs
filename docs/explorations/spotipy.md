@@ -258,8 +258,8 @@ wait for the internet. 512 MB are enough. A cable starts new tracks faster than 
 
 **Before everyday use (follow-ups).**
 
-1. Automatic Soloist update or a reminder: the current build stops around 2027-03-29.
-2. Narrow the firewall: the LAN interfaces are fully trusted.
+1. Automatic Soloist update: the current build stops around 2027-03-29 (reminder on 2027-03-01: #390).
+2. Narrow the firewall: the LAN interfaces are fully trusted. Until then no port forwarding to the players.
 3. Volume jumps to 100 % when an account or a room takes over (I5).
 4. A `just` recipe for build and deploy.
 5. Done (I6): wohnzimmer is on the cable at its new place. Watch powerline in everyday use.
