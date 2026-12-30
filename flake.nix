@@ -6,6 +6,13 @@
     # NixOS hosts (placidity): the darwin branch is not tested for NixOS.
     nixpkgs-nixos.url = "github:NixOS/nixpkgs/nixos-26.05";
 
+    # Raspberry Pi hosts (wohnzimmer, kueche; roadmap #96): vendor kernel, firmware, config.txt.
+    # Commit of develop (nixos-26.11; main and the newest tag have 26.05). No `follows`, so that its
+    # binary cache has the kernel.
+    nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/5f753f3672bf9d83c4180964d3ef9cc01af855ab";
+    # Only the `soloist` package (wohnzimmer, kueche): builds expire after 90 days, and 26.11 is behind.
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
+
     # Declarative disk layout for the first install with nixos-anywhere (placidity).
     disko = {
       url = "github:nix-community/disko";
@@ -50,6 +57,7 @@
       nixpkgs,
       nixpkgs-nixos,
       disko,
+      nixos-raspberrypi,
       nix-darwin,
       home-manager,
       nix-homebrew,
@@ -149,6 +157,21 @@
             disko.nixosModules.disko
             ./hosts/placidity/configuration.nix
           ];
+        };
+
+        # Raspberry Pi 4: Spotify player, evaluation (roadmap #96, docs/explorations/spotipy.md).
+        wohnzimmer = nixos-raspberrypi.lib.nixosSystem {
+          specialArgs = { inherit inputs self nixos-raspberrypi; };
+          # The Pi never builds, so it does not need the third-party cache.
+          trustCaches = false;
+          modules = [ ./hosts/wohnzimmer/configuration.nix ];
+        };
+
+        # Raspberry Pi Zero 2 W: second Spotify player, evaluation (roadmap #96).
+        kueche = nixos-raspberrypi.lib.nixosSystem {
+          specialArgs = { inherit inputs self nixos-raspberrypi; };
+          trustCaches = false;
+          modules = [ ./hosts/kueche/configuration.nix ];
         };
 
         # pi-moodpi = nixpkgs.lib.nixosSystem {

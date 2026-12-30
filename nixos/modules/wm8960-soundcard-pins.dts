@@ -1,0 +1,23 @@
+// Second overlay on top of the kernel's wm8960-soundcard (loaded after it): an on/off control for the
+// speaker amplifier ("Speaker Switch"). Volume 0 leaves the amplifier on, and it hisses.
+// The kernel overlay routes only the left speaker pins; unrouted pins stay on, so all four are here.
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835";
+
+	fragment@0 {
+		target = <&sound>;
+		__overlay__ {
+			simple-audio-card,routing =
+				"Headphone Jack", "HP_L",
+				"Headphone Jack", "HP_R",
+				"Speaker", "SPK_LP",
+				"Speaker", "SPK_LN",
+				"Speaker", "SPK_RP",
+				"Speaker", "SPK_RN";
+			simple-audio-card,pin-switches = "Speaker";
+		};
+	};
+};
