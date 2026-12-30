@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Slug** | `spotipy` |
-| **Status** | active |
+| **Status** | done (go) |
 | **Started / last update** | 2026-12-30 / 2026-12-30 |
 | **Budget** | not set yet |
-| **Roadmap** | #96 (draft) |
+| **Roadmap** | #96 |
 
 ## Brief
 
@@ -56,8 +56,8 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 | Approach | L | V | T | R | C | F | Status |
 |---|---|---|---|---|---|---|---|
-| NixOS on a second SD card: `services.soloist` from nixpkgs, system-wide PipeWire | 3 | 3 | 2 | 3 | 2 | 3 | proposed (needs a new host in this repo) |
-| Volumio 4 on a second SD card, plugin from the store | 3 | 3 | 2 | 3 | 2 | 3 | fallback |
+| NixOS on a second SD card: `services.soloist` from nixpkgs, system-wide PipeWire | 3 | 3 | 2 | 3 | 2 | 3 | done (go) |
+| Volumio 4 on a second SD card, plugin from the store | 3 | 3 | 2 | 3 | 2 | 3 | not needed |
 | Volumio 3 build of the plugin (0.9.11, best effort, unsupported, frozen) | 2 | 1 | 3 | 2 | 3 | 1 | dropped |
 
 ## Iterations
@@ -185,10 +185,25 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - **Next** — reception at the real place in the kitchen, both players at once, active speakers on
   HEADSET.
 
+### I5 — Do the use cases work with two accounts and two players? (2026-12-30)
+
+| Use case | Result | Evidence |
+|---|---|---|
+| A Jam, iPhone and Android | OK (user) | hosted on account B; not run separately on account A |
+| B Jam on another person's account | OK (user) | hosted on her account |
+| C Account change on one player | OK | wohnzimmer, log: account A → B (06:50:52) → A (06:59:18); no restart, no pairing |
+| D Two accounts at once | OK, short | log: B on wohnzimmer and A on kueche in parallel for 2 min 18 s (06:53:56–06:56:14); both use the same API key |
+| E Moving between rooms | OK (user) | between wohnzimmer and kueche |
+
+- **iOS and Android** — her Android phone worked without problems, like the iPhone (user).
+- **Seen** — the volume jumped to 100 % when account B took over wohnzimmer and when kueche became
+  active (log). `initialVolume = 30` does not prevent it. Maybe related to soloist#23; cause not checked.
+
 ## Decisions
 
 - 2026-12-30 — start with a NixOS client, not Volumio 4 — user decision. nixpkgs has the package
   and the module `services.soloist` (from 26.11; not in 26.05).
+- 2026-12-30 — go: all criteria met (see Summary).
 
 ## Open questions
 
@@ -201,8 +216,40 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - [ ] Is the network cable or port bad? The link was unstable on the first start (I2).
 - [ ] Does `spop` fail with "audio key error" for one of our accounts? Test on the old card.
 - [ ] Is the USB stick broken, or its file system?
-- [ ] Next rooms (after go): four Zero 2 W, one RaspiAudio ULTRA++ (probably WM8960) and one
-      Waveshare ETH/USB HUB HAT (B) are there. The old Zero (first generation) cannot run Soloist:
-      Spotify has no 32-bit ARM build. To test: RAM (the living-room Pi uses 433 MB), #51,
-      overlay `wm8960-soundcard` on the ULTRA++.
-- [ ] Budget for this exploration.
+- [x] Can a Zero 2 W with the ULTRA++ run Soloist? Yes (I4). Three more Zero 2 W are there; the old Zero
+      (first generation) cannot: Spotify has no 32-bit ARM build.
+
+## Summary
+
+**Outcome: go (2026-12-30).** Spotify Soloist runs directly on the Pis under NixOS, without Volumio or a
+central server. All go criteria are met.
+
+**Environment.** NixOS 26.11, kernel 6.18.65, Soloist 2.1.1.20 (built 2026-12-29), system-wide PipeWire.
+wohnzimmer: Raspberry Pi 4 B, Allo DigiOne Signature. kueche: Raspberry Pi Zero 2 W, RaspiAudio ULTRA++.
+
+| Go criterion | wohnzimmer | kueche | Evidence |
+|---|---|---|---|
+| 60 min without a dropout or service restart | OK (Ethernet) | OK (2.4 GHz Wi-Fi, 67 min) | I3, I4 |
+| Visible within 2 min after a reboot | OK | OK | I3, I4: logged in about 25–30 s after kernel start |
+| Use cases A–E without SSH and restart | OK | OK (D and E) | I5 |
+| iOS and Android behave the same | OK (user) | not noted separately | I5 |
+
+**Limits of the evidence.** The Jam ran on her account, not separately on mine. Two accounts in parallel
+are proven for about 2 minutes. wohnzimmer has moved since its 60-minute run and is now on weak 5 GHz Wi-Fi
+(about −71 dBm). All of this was one night: there is no result over days yet.
+
+**Learnings.** Soloist on NixOS needs `PIPEWIRE_CONFIG_DIR`, and it logs in only at its start, so it has to
+wait for the internet. 512 MB are enough. A cable starts new tracks faster than Wi-Fi.
+
+**Before everyday use (follow-ups).**
+
+1. Automatic Soloist update or a reminder: the current build stops around 2027-03-29.
+2. Narrow the firewall: the LAN interfaces are fully trusted.
+3. Volume jumps to 100 % when an account or a room takes over (I5).
+4. A `just` recipe for build and deploy.
+5. wohnzimmer: working cable (powerline adapters have no link), then a check at the new place.
+
+**Next step for the first Zero 2 W.** It runs already: active speakers on HEADSET, then a check at its final
+place. Buy sound cards for more rooms after a week without trouble.
+
+**Artifacts.** Hosts `wohnzimmer` and `kueche`, modules `soloist-host.nix` and `soloist-player.nix`, PR #389.
