@@ -277,6 +277,11 @@ the tag-scheme iteration.
   flattering). Unclear short finds are offered as "please listen", unticked.
 - 2026-12-30 — Spotify hides some tracks from the connector for licensing reasons. The page links to
   the search instead, and a pasted link is remembered.
+- 2026-12-30 — Pilot, third set (one month of a series): import, clean-up and recording folder are
+  done and checked. All three sets went the full circle; every import matched the decisions and
+  changed nothing else. Open: one track is still missing in its Spotify playlist.
+- 2026-12-30 — Studio sets: `[pantry]` = tracks collected beforehand, `[set]` = planned order,
+  `[recording]` = what is in the recording. `[alt]` only for a real second version.
 
 ## Open questions
 
