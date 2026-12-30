@@ -264,6 +264,10 @@ the tag-scheme iteration.
 - 2026-12-30 — An event also has a venue (gigs, sessions), the people played with (name, optional
   SoundCloud profile), a description and a separate backstory. The description gets the checked
   tracklist appended (can be switched off), so it is never typed or kept twice.
+- 2026-12-30 — Pilot, first set: the XML import into the new tree works. A fresh database copy
+  matches the decisions (tracks and order); tracks, cue counts and other playlists are unchanged.
+- 2026-12-30 — Recordings follow the same names: `Recordings/<YYYY>/<YYYYMMDD> - <event>/` for
+  one-offs, `Recordings/<Series>/…` for a series, with tracklist, description and cover inside.
 
 ## Open questions
 
