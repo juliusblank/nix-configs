@@ -268,6 +268,15 @@ the tag-scheme iteration.
   matches the decisions (tracks and order); tracks, cue counts and other playlists are unchanged.
 - 2026-12-30 — Recordings follow the same names: `Recordings/<YYYY>/<YYYYMMDD> - <event>/` for
   one-offs, `Recordings/<Series>/…` for a series, with tracklist, description and cover inside.
+- 2026-12-30 — Pilot, second set (two playlists, old lists replaced): import, clean-up and Spotify
+  names are done and checked against fresh database copies; nothing else changed. The recording
+  folder is still open.
+- 2026-12-30 — Every found track is followed through the recording; it counts only when it has at
+  least 45 s that no better track covers. Checked against the lists of 43 recordings: right tracks
+  638 → 648, none lost, tracks in no list 102 → 37 (limits set on the same lists, so slightly
+  flattering). Unclear short finds are offered as "please listen", unticked.
+- 2026-12-30 — Spotify hides some tracks from the connector for licensing reasons. The page links to
+  the search instead, and a pasted link is remembered.
 
 ## Open questions
 
