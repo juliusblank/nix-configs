@@ -199,6 +199,21 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - **Seen** — the volume jumped to 100 % when account B took over wohnzimmer and when kueche became
   active (log). `initialVolume = 30` does not prevent it. Maybe related to soloist#23; cause not checked.
 
+### I6 — Cable or Wi-Fi for wohnzimmer at its new place? (2026-12-30)
+
+The cable goes over powerline adapters (linked again by the user).
+
+| Measured | Cable (powerline) | Wi-Fi (5 GHz, −68 to −74 dBm) |
+|---|---|---|
+| Ping loss, alternating | 0 of 180 | 1 of 180 |
+| Ping loss, first run at 10 per second | 0 of 150 | 50 of 150, not seen again, cause unknown |
+| Round trip | 4.1 ms average, max 26 ms | 4.6 ms average, max 7 ms |
+| Download, 25 MB, twice | 27 Mbit/s | 81 Mbit/s |
+
+- **Conclusion** — both are enough for Spotify; stay on the cable (no loss in any run). After a reboot
+  Soloist connects over the cable; tracks start faster than over Wi-Fi and the sound is clean (user).
+- **Not tested** — a long run over powerline, and with large appliances running.
+
 ## Decisions
 
 - 2026-12-30 — start with a NixOS client, not Volumio 4 — user decision. nixpkgs has the package
@@ -235,8 +250,8 @@ wohnzimmer: Raspberry Pi 4 B, Allo DigiOne Signature. kueche: Raspberry Pi Zero 
 | iOS and Android behave the same | OK (user) | not noted separately | I5 |
 
 **Limits of the evidence.** The Jam ran on her account, not separately on mine. Two accounts in parallel
-are proven for about 2 minutes. wohnzimmer has moved since its 60-minute run and is now on weak 5 GHz Wi-Fi
-(about −71 dBm). All of this was one night: there is no result over days yet.
+are proven for about 2 minutes. wohnzimmer has moved since its 60-minute run and now has its cable over
+powerline adapters (I6): short checks only. All of this was one night: there is no result over days yet.
 
 **Learnings.** Soloist on NixOS needs `PIPEWIRE_CONFIG_DIR`, and it logs in only at its start, so it has to
 wait for the internet. 512 MB are enough. A cable starts new tracks faster than Wi-Fi.
@@ -247,7 +262,7 @@ wait for the internet. 512 MB are enough. A cable starts new tracks faster than 
 2. Narrow the firewall: the LAN interfaces are fully trusted.
 3. Volume jumps to 100 % when an account or a room takes over (I5).
 4. A `just` recipe for build and deploy.
-5. wohnzimmer: working cable (powerline adapters have no link), then a check at the new place.
+5. Done (I6): wohnzimmer is on the cable at its new place. Watch powerline in everyday use.
 
 **Next step for the first Zero 2 W.** It runs already: active speakers on HEADSET, then a check at its final
 place. Buy sound cards for more rooms after a week without trouble.
