@@ -143,6 +143,9 @@ jobs:
           GIT_COMMITTER_NAME: ci
           GIT_COMMITTER_EMAIL: ci@example.invalid
         run: |
+          # Nix glibc does not read the runner's zoneinfo; the tests use TZ=Europe/Paris.
+          TZDIR=$(nix build --no-link --print-out-paths "nixpkgs/nixos-26.05#tzdata^out")/share/zoneinfo
+          export TZDIR
           nix shell nixpkgs/nixos-26.05#{zsh,jq,fzf,gh,zellij,git,procps,gawk,bash,coreutils} \
             -c bash -euo pipefail -c '
               zsh zse_test.zsh
