@@ -1476,6 +1476,23 @@ in
     # before the deploy, `zse restore` after.
     sessionVariables.ZELLIJ_SOCKET_DIR = "$HOME/.cache/zj";
 
+    # Ctrl-Space opens the zse picker (keybinds above). macOS uses the same key for
+    # "Select the previous input source" (symbolic hotkey 60) and takes it before
+    # the terminal sees it as soon as there is more than one keyboard layout. Turn
+    # that one shortcut off (macOS only); switch layouts with the Globe key or the
+    # menu bar. `-dict-add` changes only entry 60 and keeps all other shortcuts.
+    activation.zsePickerKey = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        plist="$HOME/Library/Preferences/com.apple.symbolichotkeys.plist"
+        state=$(/usr/libexec/PlistBuddy -c "Print :AppleSymbolicHotKeys:60:enabled" "$plist" 2>/dev/null || true)
+        if [ "$state" != false ]; then
+          $DRY_RUN_CMD /usr/bin/defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 60 \
+            '<dict><key>enabled</key><false/><key>value</key><dict><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>262144</integer></array><key>type</key><string>standard</string></dict></dict>'
+          $DRY_RUN_CMD /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true
+        fi
+      ''
+    );
+
     packages = [
       pkgs.tig
       zseWelcome
