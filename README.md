@@ -13,7 +13,7 @@ decisions behind it, and the [roadmap](docs/SPEC.md#roadmap) with the status of 
 | concinnity      | macOS | Work dev       | active                   |
 | placidity       | NixOS | Claude Code host (Mac mini 2014) | active ([runbook](docs/usage/placidity.md)) |
 | wohnzimmer      | NixOS | Spotify player (Raspberry Pi 4) | evaluation ([exploration](docs/explorations/spotipy.md)) |
-| kueche          | NixOS | Spotify player (Raspberry Pi Zero 2 W) | evaluation, not installed yet |
+| kueche          | NixOS | Spotify player (Raspberry Pi Zero 2 W) | evaluation |
 | pi-moodpi       | NixOS | Moodpi service | planned (config pending) |
 
 ## Prerequisites

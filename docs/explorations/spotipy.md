@@ -154,7 +154,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 ### I4 — Does Soloist run on a Zero 2 W with the ULTRA++? (started 2026-12-30)
 
-- **Answer so far** — yes, over Ethernet with an iPhone. Wi-Fi (2.4 GHz) and a long run are open.
+- **Answer so far** — yes, with an iPhone, over Ethernet and 2.4 GHz Wi-Fi (67 min).
 - **Setup** — host `kueche`: Zero 2 W Rev 1.0, RaspiAudio ULTRA++, Waveshare ETH/USB HUB HAT (B),
   small passive speakers on the terminals, NixOS 26.11, Soloist 2.1.1.20, 8 GB card.
 
@@ -167,7 +167,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   | Spotify playback | OK, clean (user) | S32_LE, 44.1 kHz, 2 channels, 0 PipeWire errors |
   | RAM while playing | enough | 268 of 430 MB available, zram swap unused; Soloist 93 MB, PipeWire 12 MB, WirePlumber 5 MB |
   | Reboot on 2.4 GHz Wi-Fi only | OK | SSH after 51 s, Soloist logged in after 31 s, discovery works, power save off |
-  | Playback over 2.4 GHz Wi-Fi | works, starts tracks a bit slower than the Pi 4 (user) | long run recorded from 05:39, not evaluated yet |
+  | Playback over 2.4 GHz Wi-Fi | works, starts tracks a bit slower than the Pi 4 (user) | 67 min without a break (05:40–06:47): 0 PipeWire errors, 0 restarts, 0.05 % ping loss, 4 ms average (max 228 ms), at least 253 MB RAM available, zram unused, max 50 °C, no undervoltage; no dropout reported (user); #51 not seen |
 
 - **Problem found and fixed** — WirePlumber's card profile (ACP) treats headphones and speakers as
   either/or and muted the headphones. The WM8960 now runs without ACP
@@ -175,8 +175,15 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   sound bad, the headphones are fine).
 - **Second problem** — with the speakers at volume 0 the amplifier stayed on and hissed. Own overlay
   `wm8960-soundcard-pins` adds a "Speaker Switch"; off at boot. Silent (user).
-- **Next** — evaluate the long run, reception at the real place in the kitchen, both players at once,
-  active speakers on HEADSET.
+- **Third problem (both players)** — wohnzimmer moved to a new place with a cable that led to a powerline
+  adapter without a peer: link up, no DHCP. dhcpcd gave itself a 169.254 address, which counted as
+  "online"; Soloist started before the Wi-Fi was up, logged "login failed: make sure the API key is
+  valid" and did not log a retry in the next 28 min. Fix: `noipv4ll`, and `soloist-network.service` holds Soloist
+  back until there is an IPv4 default route and `api.spotify.com` resolves. Verified by a reboot of
+  wohnzimmer with the dead cable plugged in; kueche rebooted fine with it too. Not tested: a real
+  power cut with a slow router.
+- **Next** — reception at the real place in the kitchen, both players at once, active speakers on
+  HEADSET.
 
 ## Decisions
 

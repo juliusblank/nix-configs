@@ -99,40 +99,64 @@ in
     # Soloist looks for client.conf only in /etc and /usr/share, and skips PipeWire without it
     # ("client.conf not found in standard locations"); playback then never starts.
     systemd = {
-      services.soloist = {
-        environment.PIPEWIRE_CONFIG_DIR = "${config.services.pipewire.package}/share/pipewire";
-        # Without the key the service would restart every 5 s; wait until the file is there.
-        unitConfig.ConditionPathExists = cfg.apiKeyFile;
-      };
-      # The WM8960 starts with its outputs muted. DAC at 0 dB, headphones at -17 dB (104, the vendor
-      # preset; the maximum is +6 dB): they also feed active speakers. The speaker
-      # amplifier (terminals and the small speakers on the board) is switched off.
-      services.wm8960-mixer = lib.mkIf wm8960 {
-        description = "Mixer levels of the WM8960 sound card";
-        wantedBy = [ "multi-user.target" ];
-        before = [
-          "pipewire.service"
-          "soloist.service"
-        ];
-        path = [ pkgs.alsa-utils ];
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
+      services = {
+        soloist = {
+          environment.PIPEWIRE_CONFIG_DIR = "${config.services.pipewire.package}/share/pipewire";
+          # Without the key the service would restart every 5 s; wait until the file is there.
+          unitConfig.ConditionPathExists = cfg.apiKeyFile;
+          requires = [ "soloist-network.service" ];
+          after = [ "soloist-network.service" ];
         };
-        script = ''
-          card=wm8960soundcard
-          for _ in $(seq 30); do
-            [ -e /proc/asound/$card ] && break
-            sleep 1
-          done
-          set_control() { amixer -q -c "$card" cset "name=$1" "$2"; }
-          set_control "Left Output Mixer PCM Playback Switch" on
-          set_control "Right Output Mixer PCM Playback Switch" on
-          set_control "Playback Volume" 255
-          set_control "Headphone Playback Volume" 104
-          set_control "Speaker Playback Volume" 0
-          set_control "Speaker Switch" off
-        '';
+        # Soloist tries the login and the discovery only once, at its start. Wait as long as it takes
+        # for IPv4 and for Spotify's name: after a power cut the router is slower than the Pi.
+        soloist-network = {
+          description = "Wait for the internet before Soloist starts";
+          after = [ "network-online.target" ];
+          wants = [ "network-online.target" ];
+          path = [
+            pkgs.getent
+            pkgs.iproute2
+          ];
+          serviceConfig = {
+            Type = "oneshot";
+            TimeoutStartSec = "infinity";
+          };
+          script = ''
+            until [ -n "$(ip -4 route show default)" ] && getent ahosts api.spotify.com >/dev/null; do
+              sleep 2
+            done
+          '';
+        };
+        # The WM8960 starts with its outputs muted. DAC at 0 dB, headphones at -17 dB (104, the vendor
+        # preset; the maximum is +6 dB): they also feed active speakers. The speaker
+        # amplifier (terminals and the small speakers on the board) is switched off.
+        wm8960-mixer = lib.mkIf wm8960 {
+          description = "Mixer levels of the WM8960 sound card";
+          wantedBy = [ "multi-user.target" ];
+          before = [
+            "pipewire.service"
+            "soloist.service"
+          ];
+          path = [ pkgs.alsa-utils ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+          };
+          script = ''
+            card=wm8960soundcard
+            for _ in $(seq 30); do
+              [ -e /proc/asound/$card ] && break
+              sleep 1
+            done
+            set_control() { amixer -q -c "$card" cset "name=$1" "$2"; }
+            set_control "Left Output Mixer PCM Playback Switch" on
+            set_control "Right Output Mixer PCM Playback Switch" on
+            set_control "Playback Volume" 255
+            set_control "Headphone Playback Volume" 104
+            set_control "Speaker Playback Volume" 0
+            set_control "Speaker Switch" off
+          '';
+        };
       };
       tmpfiles.rules = [ "d /var/lib/secrets 0700 root root -" ];
     };

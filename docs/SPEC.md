@@ -1232,7 +1232,7 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 - **ULTRA++:** overlay `wm8960-soundcard` (named by the vendor). A oneshot service opens the output mixers, sets the headphone jack (also for active speakers) to −17 dB and switches the speaker amplifier off (own overlay `wm8960-soundcard-pins`; at volume 0 it hisses); WirePlumber runs without card profiles (ACP), which would mute the headphones; volume is in software only.
 - **PipeWire:** `services.pipewire.systemWide = true`; the module needs it, although PipeWire does not recommend it in general.
 - **Soloist:** `deviceName = "Wohnzimmer"`, `initialVolume = 30`, `cacheSize = 500` (MB), key from `/var/lib/secrets/soloist-api-key`.
-- **Network:** Ethernet and SSH (keys only, user `jbl`) for the first tests. Wi-Fi: name and password only on the Pi (`/etc/wpa_supplicant/imperative.conf`), power save off; the cable wins.
+- **Network:** Ethernet and SSH (keys only, user `jbl`) for the first tests. Wi-Fi: name and password only on the Pi (`/etc/wpa_supplicant/imperative.conf`), power save off; the cable wins. No self-assigned IPv4 address; `soloist-network.service` holds Soloist back until there is an IPv4 default route and Spotify's name resolves, because Soloist logs in and starts its discovery only at its start.
 - **Firewall:** Soloist needs mDNS (5353/udp) and a TCP port that its docs do not name and no option sets. For the evaluation the LAN interface is trusted; narrow it once the port is known.
 - **Unfree:** allowed for `soloist` only.
 

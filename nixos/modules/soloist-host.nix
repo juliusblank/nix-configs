@@ -27,6 +27,8 @@
     # IPv6 is up first; without IPv4 at its start, Soloist turns local discovery off for good
     # ("discovery is unavailable (error: 18)") and other accounts cannot find the player.
     dhcpcd.wait = "ipv4";
+    # No self-assigned 169.254 address: it counts as "online" (cable without a router behind it).
+    dhcpcd.extraConfig = "noipv4ll";
     # Evaluation only: Soloist listens on a TCP port that its docs do not name.
     firewall.trustedInterfaces = [
       "eth0"
