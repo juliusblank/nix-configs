@@ -285,7 +285,7 @@ just backup-check        # verify backup integrity (10 % sample)
 ├── hosts/
 │   ├── serenity/          # nix-darwin + home-manager
 │   ├── concinnity/        # nix-darwin + home-manager (work Mac)
-│   ├── placidity/         # NixOS, headless Claude Code host (disko layout, no home-manager)
+│   ├── placidity/         # NixOS, headless Claude Code host (disko layout, home-manager for `claude` only)
 │   └── pi-moodpi/         # NixOS + home-manager (planned)
 ├── lib/                   # helper derivations (e.g. gh-stack-bin.nix)
 ├── nixos/modules/         # NixOS modules (server base, claude-remote, notify)

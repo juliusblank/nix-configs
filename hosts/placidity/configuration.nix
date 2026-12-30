@@ -60,9 +60,6 @@ in
       "wl"
       "btusb"
     ];
-    # Fan control through the SMC (loads applesmc and coretemp).
-    services.mbpfan.enable = true;
-
     # Power on again after a power cut: clear the "stay off after power loss" bit in
     # the LPC bridge (00:1f.0, register 0xa4). Value from guides for Intel Mac minis;
     # check after the install: pull the plug, plug it in again, placidity must start.
@@ -76,52 +73,69 @@ in
     };
 
     # --- Users ---
-    users.users.jbl = {
-      isNormalUser = true;
-      extraGroups = [
-        "wheel"
-        # Read access to the Claude work folder.
-        config.services.claude-remote.user
-      ];
-      openssh.authorizedKeys.keys = [
-        # serenity, served by the 1Password SSH agent (same key as the signing key in
-        # hosts/serenity/home.nix). Check before the install: `ssh-add -L` on serenity.
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6QO1pTcyRnhLUEBfx//MDIsM+APRr/Lniw/vXwzBWS dev@juliusblank.de"
-      ];
+    users.users = {
+      jbl = {
+        isNormalUser = true;
+        extraGroups = [
+          "wheel"
+          # Read access to the Claude work folder.
+          config.services.claude-remote.user
+        ];
+        openssh.authorizedKeys.keys = [
+          # serenity, served by the 1Password SSH agent (same key as the signing key in
+          # hosts/serenity/home.nix). Check before the install: `ssh-add -L` on serenity.
+          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE6QO1pTcyRnhLUEBfx//MDIsM+APRr/Lniw/vXwzBWS dev@juliusblank.de"
+        ];
+      };
+      # zse (roadmap #95) is zsh: `sudo -iu claude` lands in zsh, configured by
+      # home-manager (hosts/placidity/home.nix). Still no SSH login as `claude`.
+      ${config.services.claude-remote.user}.shell = lib.mkForce pkgs.zsh;
     };
-    services.openssh.settings.AllowUsers = [ "jbl" ];
+    programs.zsh.enable = true;
 
     # --- Services ---
     custom.notify.enable = true;
 
-    services.claude-remote = {
-      enable = true;
-      # Sessions start in /srv/claude, which holds several repo clones (not one git
-      # repo), so the worktree mode does not apply.
-      spawn = "same-dir";
-      permissionMode = "default";
-    };
+    services = {
+      # Fan control through the SMC (loads applesmc and coretemp).
+      mbpfan.enable = true;
 
-    services.restic.backups.placidity = lib.mkIf backupCfg.enable {
-      initialize = true;
-      repository = "s3:s3.eu-central-1.amazonaws.com/juliusblank-backups/placidity";
-      passwordFile = "/var/lib/secrets/restic-password";
-      environmentFile = "/var/lib/secrets/restic-aws.env";
-      paths = [
-        "/srv/claude"
-        "/var/lib/claude"
-      ];
-      exclude = [ "/var/lib/claude/.claude/.credentials.json" ];
-      timerConfig = {
-        OnCalendar = "03:30";
-        RandomizedDelaySec = "30m";
-        Persistent = true;
+      openssh.settings.AllowUsers = [ "jbl" ];
+
+      claude-remote = {
+        enable = true;
+        # Sessions start in /srv/claude, which holds several repo clones (not one git
+        # repo), so the worktree mode does not apply.
+        spawn = "same-dir";
+        permissionMode = "default";
       };
-      pruneOpts = [
-        "--keep-daily 7"
-        "--keep-weekly 4"
-        "--keep-monthly 6"
-      ];
+
+      restic.backups.placidity = lib.mkIf backupCfg.enable {
+        initialize = true;
+        repository = "s3:s3.eu-central-1.amazonaws.com/juliusblank-backups/placidity";
+        passwordFile = "/var/lib/secrets/restic-password";
+        environmentFile = "/var/lib/secrets/restic-aws.env";
+        paths = [
+          "/srv/claude"
+          "/var/lib/claude"
+        ];
+        exclude = [
+          "/var/lib/claude/.claude/.credentials.json"
+          # Secrets of the zse user (roadmap #95): made again rather than restored.
+          "/var/lib/claude/.config/gh/hosts.yml"
+          "/var/lib/claude/.ssh/id_ed25519_signing"
+        ];
+        timerConfig = {
+          OnCalendar = "03:30";
+          RandomizedDelaySec = "30m";
+          Persistent = true;
+        };
+        pruneOpts = [
+          "--keep-daily 7"
+          "--keep-weekly 4"
+          "--keep-monthly 6"
+        ];
+      };
     };
     systemd.services.restic-backups-placidity.onFailure = lib.mkIf backupCfg.enable [
       "notify-failure@%n.service"

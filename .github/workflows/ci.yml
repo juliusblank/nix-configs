@@ -4,6 +4,7 @@
 #   changes          — detects which file groups changed (skipped on release branches)
 #   eval-hosts       — Linux: nix flake check --no-build --all-systems and the drvPath of
 #                      both hosts; whenever nix files changed (about a minute)
+#   zse-tests        — Linux: the zse unit tests (roadmap #95); whenever nix files changed
 #   check-flake      — macOS matrix build of both hosts (roadmap #88): on main, on PRs that
 #                      change flake.nix / flake.lock, and on PRs with the label `ci:build`.
 #                      It also signs and pushes each closure to the S3 cache (main and
@@ -121,6 +122,35 @@ jobs:
             echo "  <- $host"
           done
 
+  # zse also runs on placidity (NixOS, roadmap #95): its unit tests on Linux keep it
+  # free of macOS-only tools. No perl in the shell on purpose: NixOS has no shasum.
+  zse-tests:
+    name: zse tests (Linux)
+    needs: changes
+    if: needs.changes.outputs.nix == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Run the zse tests
+        working-directory: home/modules
+        env:
+          GIT_AUTHOR_NAME: ci
+          GIT_AUTHOR_EMAIL: ci@example.invalid
+          GIT_COMMITTER_NAME: ci
+          GIT_COMMITTER_EMAIL: ci@example.invalid
+        run: |
+          # Nix glibc does not read the runner's zoneinfo; the tests use TZ=Europe/Paris.
+          TZDIR=$(nix build --no-link --print-out-paths "nixpkgs/nixos-26.05#tzdata^out")/share/zoneinfo
+          export TZDIR
+          nix shell nixpkgs/nixos-26.05#{zsh,jq,fzf,gh,zellij,git,procps,gawk,bash,coreutils} \
+            -c bash -euo pipefail -c '
+              zsh zse_test.zsh
+              for t in zse_*_test.sh; do echo "== $t"; bash "$t"; done'
+
   check-flake:
     name: Build (${{ matrix.host }})
     needs: changes
@@ -225,7 +255,7 @@ jobs:
   # `check-flake` is a matrix; its result aggregates ("failure" if any leg fails).
   ci-passed:
     name: CI passed
-    needs: [changes, eval-hosts, check-flake, validate-release]
+    needs: [changes, eval-hosts, zse-tests, check-flake, validate-release]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -236,12 +266,14 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           EVAL_HOSTS: ${{ needs.eval-hosts.result }}
+          ZSE_TESTS: ${{ needs.zse-tests.result }}
           CHECK_FLAKE: ${{ needs.check-flake.result }}
           VALIDATE_RELEASE: ${{ needs.validate-release.result }}
         run: |
           printf '  %-17s %s\n' changes: "$CHANGES" eval-hosts: "$EVAL_HOSTS" \
-            check-flake: "$CHECK_FLAKE" validate-release: "$VALIDATE_RELEASE"
-          for result in "$CHANGES" "$EVAL_HOSTS" "$CHECK_FLAKE" "$VALIDATE_RELEASE"; do
+            zse-tests: "$ZSE_TESTS" check-flake: "$CHECK_FLAKE" \
+            validate-release: "$VALIDATE_RELEASE"
+          for result in "$CHANGES" "$EVAL_HOSTS" "$ZSE_TESTS" "$CHECK_FLAKE" "$VALIDATE_RELEASE"; do
             if [[ $result != success && $result != skipped ]]; then
               echo "A required job did not pass (result: $result)"
               exit 1

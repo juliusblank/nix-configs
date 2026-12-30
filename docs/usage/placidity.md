@@ -95,10 +95,33 @@ to wrap `ExecStart` in a pseudo terminal (`script -qfc` or `abduco`) in
 ```bash
 just build placidity          # evaluates the config (a Mac cannot build x86_64-linux)
 just deploy placidity         # builds on placidity and switches; PLACIDITY_SSH=jbl@<ip> if `placidity` does not resolve
-ssh jbl@placidity          # then: sudo -iu claude; zellij  — for interactive sessions
+ssh jbl@placidity          # then: sudo -iu claude; zse  — for interactive sessions
 ```
 
 Logs: `journalctl -u claude-remote -f`. Restart: `sudo systemctl restart claude-remote`.
+
+## zse for the user `claude` (roadmap #95)
+
+`claude` has home-manager (`hosts/placidity/home.nix`): zsh, zse, Zellij, fzf, and git
+that signs with a key only placidity has. Repos live under `/srv/claude/github/<owner>/<repo>`.
+
+One-time, after the first deploy with #95:
+
+```bash
+ssh -t jbl@placidity sudo -iu claude       # lands in zsh now
+# Signing key (if not made yet), then add the .pub on GitHub as a *Signing Key*:
+#   ssh-keygen -t ed25519 -N '' -C 'claude@placidity (commit signing)' -f ~/.ssh/id_ed25519_signing
+gh auth login --with-token                 # paste a fine-grained token (below); git uses it via gh
+mkdir -p /srv/claude/github/juliusblank && cd /srv/claude/github/juliusblank
+gh repo clone juliusblank/nix-configs      # and any other personal repo; never work repos
+zse                                        # the picker; Ctrl-o d detaches, sessions keep running
+```
+
+The token: GitHub → Settings → Developer settings → Fine-grained tokens; owner `juliusblank`,
+only the repos cloned here; *Contents*, *Pull requests* and *Workflows*: read and write.
+It and the signing key stay out of the backup (`exclude` in `configuration.nix`).
+
+Check: a commit pushed from placidity shows **Verified** on GitHub.
 
 ## Backup (off for now)
 

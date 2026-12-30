@@ -1151,7 +1151,7 @@ _z_client_ttys() {
   emulate -L zsh
   local -a all mine
   local t
-  all=(${(f)"$(ps -axo tty=,comm= 2>/dev/null | awk '$1 != "??" && $2 ~ /(^|\/)zellij$/ { print "/dev/" $1 }' | sort -u)"})
+  all=(${(f)"$(ps -axo tty=,comm= 2>/dev/null | awk '$1 !~ /^\?+$/ && $2 ~ /(^|\/)zellij$/ { print "/dev/" $1 }' | sort -u)"})
   for t in $all; do
     [[ -r $ZSE_CLIENT_DIR/${t:t} && $(<"$ZSE_CLIENT_DIR/${t:t}") == "$1" ]] && mine+=$t
   done
@@ -3708,7 +3708,7 @@ _z_req_lines() {
 # a Claude session in ZSE_MANUAL_REPO that proposes rule changes.
 typeset -g ZSE_MANUAL_FILE="${ZSE_MANUAL_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/manual-reviews.jsonl}"
 typeset -g ZSE_MANUAL_SEEN="${ZSE_MANUAL_SEEN:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/manual-reviews.checked}"
-typeset -g ZSE_MANUAL_REPO="${ZSE_MANUAL_REPO:-$HOME/github/juliusblank/nix-configs}"
+typeset -g ZSE_MANUAL_REPO="${ZSE_MANUAL_REPO:-${ZSE_GITHUB_DIR:-$HOME/github}/juliusblank/nix-configs}"
 typeset -gi ZSE_MANUAL_DAYS=${ZSE_MANUAL_DAYS:-7}
 
 # _z_pr_url_r TEXT — REPLY: the PR URL in TEXT (https://github.com/O/R/pull/N,
@@ -3869,7 +3869,7 @@ _z_manual_open() {
 # while ZSE_IMPROVER_CONF says off.
 typeset -g ZSE_IMPROVER_DIR="${ZSE_IMPROVER_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/review-plus}"
 typeset -g ZSE_IMPROVER_CONF="${ZSE_IMPROVER_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/review-plus/improver}"
-typeset -g ZSE_IMPROVER_REPO="${ZSE_IMPROVER_REPO:-$HOME/github/jbl-taktile/claude-skills}"
+typeset -g ZSE_IMPROVER_REPO="${ZSE_IMPROVER_REPO:-${ZSE_GITHUB_DIR:-$HOME/github}/jbl-taktile/claude-skills}"
 typeset -gi ZSE_IMPROVER_DAYS=${ZSE_IMPROVER_DAYS:-7}
 
 # _z_improver_due_r — REPLY: empty when no check is due; else "first"
@@ -3949,7 +3949,7 @@ _z_improver_open() {
 # finished. No row while ZSE_FRICTION_CONF says off.
 typeset -g ZSE_FRICTION_DIR="${ZSE_FRICTION_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/zse/friction}"
 typeset -g ZSE_FRICTION_CONF="${ZSE_FRICTION_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/zse/friction}"
-typeset -g ZSE_FRICTION_REPO="${ZSE_FRICTION_REPO:-$HOME/github/juliusblank/nix-configs}"
+typeset -g ZSE_FRICTION_REPO="${ZSE_FRICTION_REPO:-${ZSE_GITHUB_DIR:-$HOME/github}/juliusblank/nix-configs}"
 typeset -gi ZSE_FRICTION_DAYS=${ZSE_FRICTION_DAYS:-7} ZSE_FRICTION_MIN=${ZSE_FRICTION_MIN:-2}
 
 # _z_friction_due_r — REPLY: empty when no triage is due; else "N M" (new
@@ -4367,7 +4367,7 @@ _zse_start() {
     # A GitHub PR URL: the session of that PR, started in ~/github/<owner>/<repo>.
     local owner=$match[1] repo=$match[2] pr=$match[3] old
     url=${name%%[?#]*}
-    review_cwd="$HOME/github/$owner/$repo"
+    review_cwd="${ZSE_GITHUB_DIR:-$HOME/github}/$owner/$repo"
     if [[ $uc == review ]]; then old="review-$repo-pr$pr"; else old="review-doc-$repo-pr$pr"; fi
     local n
     for n in $(_z_reg_names); do
@@ -4624,10 +4624,10 @@ _z_fit_r() {
 # the path. At most WIDTH cells.
 _z_ls_where_r() {
   emulate -L zsh
-  local d=$1 t
+  local d=$1 t gh=${ZSE_GITHUB_DIR:-$HOME/github}
   local -i w=$2
-  if [[ $d == $HOME/github/*/* ]]; then
-    local -a p=(${(s:/:)${d#$HOME/github/}})
+  if [[ $d == $gh/*/* ]]; then
+    local -a p=(${(s:/:)${d#$gh/}})
     if [[ ${p[3]:-} == .claude && ${p[4]:-} == worktrees && -n ${p[5]:-} ]]; then
       _z_repo_short_r "${p[2]}"
       t="$REPLY/${p[5]}"
@@ -5216,11 +5216,21 @@ _z_conv_remove() {
   _z_ok "removed conversation ${1:t:r}"
 }
 
+# _z_sha256 — SHA-256 of stdin as `<hex>  -`: shasum (macOS), else
+# sha256sum from coreutils (NixOS has no shasum without perl, roadmap #95).
+_z_sha256() {
+  if (($+commands[shasum])); then
+    shasum -a 256
+  else
+    sha256sum
+  fi
+}
+
 # _z_conv_id NAME DIR — the conversation ID zse-claude derives for a session
 # without a `conv` key (keep in sync with zseClaude in zellij.nix).
 _z_conv_id() {
   local h
-  h=$(printf 'zse:%s:%s' "$1" "$2" | shasum -a 256 | cut -c1-32)
+  h=$(printf 'zse:%s:%s' "$1" "$2" | _z_sha256 | cut -c1-32)
   print -r -- "${h[1,8]}-${h[9,12]}-5${h[14,16]}-8${h[18,20]}-${h[21,32]}"
 }
 
