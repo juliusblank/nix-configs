@@ -258,6 +258,12 @@ the tag-scheme iteration.
   one with only a recording, one gig with two playlists, one month of a series. New page
   features and the separate analysis tool wait until the pilot is done.
 - 2026-12-29 — A library copy added after the event is not chosen for it automatically.
+- 2026-12-29 — Pitch pass corrected and checked against the lists of 38 recordings: 30 more right
+  tracks, no additional wrong ones. A match found only at another speed counts as sure from two
+  minutes (or one very clean minute); shorter ones were wrong in 174 of 181 cases.
+- 2026-12-30 — An event also has a venue (gigs, sessions), the people played with (name, optional
+  SoundCloud profile), a description and a separate backstory. The description gets the checked
+  tracklist appended (can be switched off), so it is never typed or kept twice.
 
 ## Open questions
 
