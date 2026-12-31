@@ -8,6 +8,7 @@ New files start from [`_template.md`](_template.md).
 | Slug | Status | Goal | Last update |
 |---|---|---|---|
 | [`spotipy`](spotipy.md) | done | Go (2026-12-30): Spotify Soloist directly on the living-room Pi (NixOS, DigiOne), stable and covering our use cases (Jam, account change, room change) | 2026-12-30 |
+| [`home-network`](home-network.md) | active | Separate networks (home, guest, work wired, IoT), cables to office and living room, the hardware for it; later a redundant DNS filter | 2026-12-30 |
 | [`zse-architecture`](zse-architecture.md) | active | zse easy and safe to change, structured like an open-source tool: generic core, optional extensions, work pack separate; Go | 2026-12-21 |
 | [`dj-prep-workflow`](dj-prep-workflow.md) | active | Plan pre-selected sets with a tool (Harmonic DJ first) and save time compiling and listening | 2026-11-17 |
 | [`music-collection-quality`](music-collection-quality.md) | active | One clean music collection from all sources: no missing files or duplicates, one folder structure, Beatport purchases as playlists per purchase date (≈ 95 %); serenity done | 2026-11-17 |
