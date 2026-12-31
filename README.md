@@ -287,7 +287,7 @@ just backup-check        # verify backup integrity (10 % sample)
 ├── hosts/
 │   ├── serenity/          # nix-darwin + home-manager
 │   ├── concinnity/        # nix-darwin + home-manager (work Mac)
-│   ├── placidity/         # NixOS, headless Claude Code host (disko layout, no home-manager)
+│   ├── placidity/         # NixOS, headless Claude Code host (disko layout, home-manager for `claude` only)
 │   ├── wohnzimmer/        # NixOS, Spotify player on a Raspberry Pi 4 (evaluation)
 │   ├── kueche/            # NixOS, Spotify player on a Raspberry Pi Zero 2 W (evaluation)
 │   └── pi-moodpi/         # NixOS + home-manager (planned)

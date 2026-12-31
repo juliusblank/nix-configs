@@ -156,6 +156,15 @@
           modules = [
             disko.nixosModules.disko
             ./hosts/placidity/configuration.nix
+            # home-manager for the user `claude` only: zse (roadmap #95).
+            home-manager.nixosModules.home-manager
+            {
+              home-manager = {
+                useGlobalPkgs = true;
+                useUserPackages = true;
+                users.claude = import ./hosts/placidity/home.nix;
+              };
+            }
           ];
         };
 

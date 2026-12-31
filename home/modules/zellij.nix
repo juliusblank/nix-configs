@@ -439,7 +439,9 @@ let
     on `Ctrl o` → `w`.
   */
   mkZellijConfig = theme: extra: ''
-    copy_command "pbcopy"
+    // pbcopy on macOS only; elsewhere Zellij copies through OSC 52 into
+    // the clipboard of the terminal the client runs in (roadmap #95).
+    ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "copy_command \"pbcopy\""}
     default_shell "zsh"
     pane_frames false
     scroll_buffer_size 50000
@@ -1015,7 +1017,7 @@ let
     id=""
     [[ -z $key ]] && id=$(${zseMeta}/bin/zse-meta conv)
     if [[ -z $id ]]; then
-      h=$(printf 'zse:%s:%s%s' "$name" "$PWD" "''${key:+:$key}" | shasum -a 256 | cut -c1-32)
+      h=$(printf 'zse:%s:%s%s' "$name" "$PWD" "''${key:+:$key}" | ${pkgs.coreutils}/bin/sha256sum | cut -c1-32)
       id="''${h:0:8}-''${h:8:4}-5''${h:13:3}-8''${h:17:3}-''${h:20:12}"
     fi
 
