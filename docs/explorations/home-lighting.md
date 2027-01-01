@@ -80,6 +80,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 - 2027-01-01 — Home Assistant from the start — several brands and functions, set up from this repo.
 - 2027-01-01 — pilot room first, budget after it.
+- 2027-01-01 — the pilot is the existing Hue lamp in the living room; the strip there is step 2.
 - 2027-01-01 — music light comes from Home Assistant or WLED, not from Hue's fast music mode.
 - 2027-01-01 — the Hue lamps stay on the square bridge for the pilot (proposed) — it is there, works locally and
   pushes changes at once. Zigbee2MQTT stays an option, because the music mode no longer needs the bridge.
@@ -88,11 +89,13 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 ## Open questions
 
 - [ ] Which Hue lamps are there, and which can show colour?
-- [ ] Which room is the pilot?
+- [x] Which room is the pilot? → living room, with the existing Hue lamp.
+- [ ] The living-room strip: which make, and is it Hue, WLED or something else?
 - [ ] How many lamps and strips per room?
 - [ ] How do guests switch the light: normal switch, button, or both?
 - [ ] Is control from outside needed? (Tailscale would cover it.)
-- [ ] Which Home Assistant version is safe, and do we take it from nixpkgs unstable?
+- [x] Which Home Assistant version is safe? → 2026.12.2 or later: nixos-unstable has 2026.12.4, nixos-26.11 only 2026.11.3
+  (2027-01-01). So take it from unstable.
 - [ ] Which network do bridge, Home Assistant and WLED sit in, so that the phone reaches them? (`home-network`)
 - [ ] How does the music reach LedFx or Music Assistant from the Spotify players (roadmap #96)?
 
