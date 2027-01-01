@@ -100,9 +100,9 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 | One `Exec` interface for every external call; tests swap in fakes, `testscript` for black-box CLI tests (idea from cinch's effect handlers) | 3 | 3 | 2 | 3 | 3 | 3 | open (from I1) |
 | Stale, done and hibernation rules as pure functions (facts in, decisions out) with table and property tests | 2 | 3 | 2 | 3 | 3 | 3 | open (from I1) |
 | A zse Agent Skill for the Go code: patterns, package layout, how to test (idea from rattle's skills) | 2 | 2 | 3 | 3 | 3 | 3 | open (from I1) |
-| Replace registry, session keeping and hibernation with Claude Code background sessions | 3 | 3 | 3 | 3 | 3 | 3 | open (I2, next) |
+| Replace registry, session keeping and hibernation with Claude Code background sessions | 3 | 3 | 3 | 3 | 3 | 3 | done (I2): keeper and hibernation yes, registry shrinks |
 | Agent instructions, hooks and skills as one Claude Code plugin | 2 | 2 | 3 | 3 | 3 | 3 | open (from I2) |
-| One definition file per session type (start context, layout, first prompt, done rule) | 3 | 3 | 2 | 3 | 3 | 3 | open (from I2) |
+| One definition file per session type (start context, layout, first prompt, done rule) | 3 | 3 | 2 | 3 | 3 | 3 | open (I3, next) |
 
 ## Iterations
 
@@ -145,7 +145,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   1. Assign every section of `zse.zsh` and every helper to one part — done when nothing is left over — budget 1 h.
   2. Check what Claude Code, rune and the Charm tools already do — done when each part has a proposal — budget 2 h.
   3. Test whether Claude Code background sessions can replace the registry, Zellij as keeper of the sessions, and
-     hibernation — done when each of the three has a yes or no — budget 2 h — **open**.
+     hibernation — done when each of the three has a yes or no — budget 2 h — done (about 30 min).
 - **Results** —
   - **Parts** (main `474caf6`, `zse.zsh` 6,280 lines; assigned by section title and file header, not line by line):
 
@@ -170,11 +170,36 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   - **Charm** ([charm.land](https://charm.land/)): Bubble Tea, Bubbles and Lip Gloss (Go, MIT, active) fit the
     picker and `zse ls`; Huh and Glamour are optional. Not used: gum (fzf does it), Wish (SSH and Tailscale do it),
     Crush (an agent of its own). None of them handles sessions.
+  - **Background sessions** (approach 3, tested 2027-01-01 on serenity, Claude Code 2.1.346, 12 throwaway sessions with
+    Haiku, all removed):
+
+    | Question | Result |
+    |---|---|
+    | See which session needs me | Yes: `claude agents --json` gives `working`, `blocked`, `done`, `stopped`, and for a blocked one `waitingFor: permission prompt` |
+    | Crash of a session (`kill -9`) | `claude attach` restarts it with conversation, system prompt and Remote Control |
+    | Service stopped (stands in for a reboot) | All sessions stay in the list; `attach` brings them back with conversation and `--settings`. Nothing restarts by itself; a session stopped in the middle of work stays `stopped` |
+    | Move an existing conversation | `claude --bg --resume <id>` continues it under the same ID, if it is not open elsewhere |
+    | Own variables (`ZSE_USE_CASE`, `ZELLIJ_SESSION_NAME`) | **Trap:** a session gets the values of whoever started the service, not its own. `AWS_PROFILE` was passed per session. Fix: `--settings` with an `env` block; it also survives a restart |
+    | Own session ID | Not possible, `--session-id` is ignored. The ID comes from the JSON list |
+    | Flags on a resume | Flags start a **copy**; without flags the session itself continues. A running session cannot be sent a prompt with `--bg --resume` either (also a copy) |
+    | New folder | Refused until the folder is trusted once in an interactive `claude` |
+    | Memory | About 330 MB per session (session and its terminal host), plus one pre-started spare |
+
+    Not tested: a real reboot, placidity (Linux), attaching inside a Zellij pane, and the automatic stop of idle
+    sessions after about an hour (from the docs).
+  - **Verdict per part:**
+    - **Zellij as keeper of the sessions: yes, replaceable.** The sessions no longer depend on a window. Side panes are
+      only views and can be rebuilt.
+    - **Hibernation: yes, mostly.** `claude stop` and `attach` do the work. zse keeps only the rule *when* to stop.
+    - **Registry: no, but it shrinks.** Name, folder, ID and state come from Claude Code. Type, PR, ticket and AWS
+      profiles have no place there, so zse keeps a small file per session, keyed by the session ID.
 - **Conclusions** — the core of zse is small: **session types and rules**. Session handling, window and remote access
   exist elsewhere, in different quality. Three levers decide if a feature is worth keeping: I see which session needs
   me, work starts with the right context, finished sessions go away.
 - **Consequences applied** — new exploration `rune-trial`; backlog and open questions updated; UI library decided.
-- **Goal check** — not reached. Next: approach 3. It decides how much session handling has to move to Go at all.
+  The engine is Claude Code background sessions (see Decisions); `rune-trial` and Zellij become two windows on them.
+- **Goal check** — not reached. Next question: **what does one session type definition contain?** Prototype: the `code`
+  type in Go, started as a background session and attached in a Zellij pane, next to the zsh version.
 
 ## Decisions
 
@@ -188,12 +213,17 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - 2027-01-01 — reinvent as little as possible: zse keeps session types and rules; other parts use existing tools where
   they are good enough.
 - 2027-01-01 — Bubble Tea, Bubbles and Lip Gloss when the picker and `zse ls` move to Go; fzf until then.
+- 2027-01-01 — Claude Code background sessions are the engine (proposed) — they survive crashes and a stopped service,
+  and report their state; zse keeps types, rules and a small file per session. Agent view is a research preview, so
+  every call goes through one `Exec` interface and Zellij stays usable as before until the prototype has proven it.
 
 ## Open questions
 
 - [x] Which sections are core, extension, work pack? → table in I2.
-- [ ] Background sessions: do Remote Control, the session name, the AWS profile and my layouts still work? What happens
-  after a reboot of placidity?
+- [x] Background sessions: Remote Control, name and AWS profile work (I2); own variables only through `--settings`.
+- [ ] Background sessions on placidity: what does a real reboot do, and does attaching in a Zellij pane feel right (keys,
+  scrolling, copy)?
+- [ ] How do blocked sessions reach me: zse notification from the JSON list, or the Claude app?
 - [ ] What does one session type definition contain, and who may add one (core, extension, work pack)?
 - [ ] Extension mechanism: external executables, compile-time packages, or both?
 - [ ] Where does the work pack live (private repo, work flake, local only), and how does only the concinnity config

@@ -14,7 +14,7 @@
 - **Goal** — one system for all rooms: scenes and dimming, colour temperature that follows the day, lights that
   react to presence, and light that follows music.
 - **Non-goals / scope** — no general home automation (heating, locks, cameras) for now.
-- **Context** — Philips Hue lamps exist. Wanted: bulbs in lamps, LED strips, plugs. The wiring may be changed.
+- **Context** — Philips Hue lamps and a square Hue Bridge exist. Wanted: bulbs in lamps, LED strips, plugs. The wiring may be changed.
   Networks are planned in [`home-network`](home-network.md); music plays from one Spotify client per room.
 - **Constraints / risk tolerance** — local control, must work without internet. Home Assistant from the start, set
   up with NixOS from this repo where possible. Guests must be able to use the light without an app.
@@ -25,7 +25,7 @@
 Web findings from 2027-01-01, one search each, mostly not from vendors.
 
 - **Exists already?** Yes, all parts exist. The work is choosing and connecting them.
-- **Use the Hue lamps through a Hue Bridge.** Hue's fast music mode (Entertainment API) streams through the bridge
+- **The Hue lamps run on the existing square bridge.** Not in focus: Hue's fast music mode (Entertainment API) streams through the bridge
   ([Hyperion docs](https://deploy-preview-32--hyperiondocs.netlify.app/user/leddevices/network/philipshue): an
   entertainment area is required, one active at a time, up to 10 lamps). I found no way to use it without a bridge.
   Home Assistant controls the bridge locally, and the square bridge pushes changes at once
@@ -59,7 +59,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 | Approach | L | V | T | R | C | F | Status |
 |---|---|---|---|---|---|---|---|
 | Home Assistant with the existing Hue lamps on a Hue Bridge in one room | 3 | 3 | 3 | 3 | 3 | 3 | open (I1) |
-| Ambient music light with Hue, from the Hue app or Music Assistant | 3 | 2 | 3 | 3 | 3 | 2 | open (I1) |
+| Ambient music light through Home Assistant (or its Music Assistant) | 3 | 2 | 3 | 3 | 3 | 2 | open (I1) |
 | One WLED strip, then LedFx for beat-exact light | 3 | 2 | 2 | 3 | 2 | 3 | open |
 | Motion sensor and button on the Hue Bridge | 2 | 3 | 3 | 3 | 2 | 3 | open |
 | Zigbee2MQTT with an own radio stick for other brands | 2 | 2 | 2 | 2 | 2 | 3 | open (when the bridge is not enough) |
@@ -73,24 +73,29 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 - **Selected approaches**:
   1. Home Assistant plus the Hue Bridge — done when scenes and daylight colour work without internet — budget
-     2 evenings, €0 if a square bridge exists, else the price of one.
-  2. Ambient music light with the Hue lamps — done after one evening of listening — budget 1 evening, €0.
+     2 evenings, €0.
+  2. Ambient music light with the Hue lamps through Home Assistant — done after one evening of listening — budget 1 evening, €0.
 
 ## Decisions
 
 - 2027-01-01 — Home Assistant from the start — several brands and functions, set up from this repo.
 - 2027-01-01 — pilot room first, budget after it.
-- 2027-01-01 — Hue lamps run on a Hue Bridge (proposed) — needed for Hue's music mode.
+- 2027-01-01 — the pilot is the existing Hue lamp in the living room; the strip there is step 2.
+- 2027-01-01 — music light comes from Home Assistant or WLED, not from Hue's fast music mode.
+- 2027-01-01 — the Hue lamps stay on the square bridge for the pilot (proposed) — it is there, works locally and
+  pushes changes at once. Zigbee2MQTT stays an option, because the music mode no longer needs the bridge.
 - 2027-01-01 — Home Assistant on a Pi 4, not on placidity (proposed) — an agent with broad rights runs there.
 
 ## Open questions
 
-- [ ] Is there a Hue Bridge, and is it square or round? Which lamps, and which can show colour?
-- [ ] Which room is the pilot?
+- [ ] Which Hue lamps are there, and which can show colour?
+- [x] Which room is the pilot? → living room, with the existing Hue lamp.
+- [ ] The living-room strip: which make, and is it Hue, WLED or something else?
 - [ ] How many lamps and strips per room?
 - [ ] How do guests switch the light: normal switch, button, or both?
 - [ ] Is control from outside needed? (Tailscale would cover it.)
-- [ ] Which Home Assistant version is safe, and do we take it from nixpkgs unstable?
+- [x] Which Home Assistant version is safe? → 2026.12.2 or later: nixos-unstable has 2026.12.4, nixos-26.11 only 2026.11.3
+  (2027-01-01). So take it from unstable.
 - [ ] Which network do bridge, Home Assistant and WLED sit in, so that the phone reaches them? (`home-network`)
 - [ ] How does the music reach LedFx or Music Assistant from the Spotify players (roadmap #96)?
 
