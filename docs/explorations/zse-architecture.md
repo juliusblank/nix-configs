@@ -4,7 +4,7 @@
 |---|---|
 | **Slug** | `zse-architecture` |
 | **Status** | active |
-| **Started / last update** | 2026-12-18 / 2026-12-21 |
+| **Started / last update** | 2026-12-18 / 2027-01-01 |
 | **Budget** | about 6 hours of work until a decision with a prototype; the migration is planned separately |
 | **Roadmap** | — (row on approval) |
 
@@ -84,7 +84,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 | Approach | L | V | T | R | C | F | Status |
 |---|---|---|---|---|---|---|---|
-| Map every `zse.zsh` section and helper to core / extension / work pack (table with lines and dependencies) | 3 | 3 | 3 | 3 | 3 | 3 | open |
+| Map every `zse.zsh` section and helper to core / extension / work pack (table with lines and dependencies) | 3 | 3 | 3 | 3 | 3 | 3 | done at section level (I2) |
 | Extension mechanism A: external executables `zse-<ext>` on PATH with a JSON protocol (git / kubectl style) | 3 | 3 | 2 | 3 | 3 | 2 | open |
 | Extension mechanism B: compile-time Go packages, one binary per build (work build adds the work pack) | 2 | 3 | 2 | 2 | 3 | 2 | open |
 | Extension mechanism C: Go `plugin` package (.so) | 1 | 1 | 2 | 1 | 3 | 1 | open (likely drop: host and plugin must be built with the same Go and dependency versions) |
@@ -100,6 +100,9 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 | One `Exec` interface for every external call; tests swap in fakes, `testscript` for black-box CLI tests (idea from cinch's effect handlers) | 3 | 3 | 2 | 3 | 3 | 3 | open (from I1) |
 | Stale, done and hibernation rules as pure functions (facts in, decisions out) with table and property tests | 2 | 3 | 2 | 3 | 3 | 3 | open (from I1) |
 | A zse Agent Skill for the Go code: patterns, package layout, how to test (idea from rattle's skills) | 2 | 2 | 3 | 3 | 3 | 3 | open (from I1) |
+| Replace registry, session keeping and hibernation with Claude Code background sessions | 3 | 3 | 3 | 3 | 3 | 3 | open (I2, next) |
+| Agent instructions, hooks and skills as one Claude Code plugin | 2 | 2 | 3 | 3 | 3 | 3 | open (from I2) |
+| One definition file per session type (start context, layout, first prompt, done rule) | 3 | 3 | 2 | 3 | 3 | 3 | open (from I2) |
 
 ## Iterations
 
@@ -136,6 +139,43 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - **Goal check** — not reached. Next question, as proposed before: **which parts of zse are core, which are
   extensions, and which are the work pack?** It shapes every other decision (extension mechanism, repo, prototype).
 
+### I2 — What are the parts of zse, and what can we stop building ourselves? (2027-01-01)
+
+- **Selected approaches** (with success criteria and budget):
+  1. Assign every section of `zse.zsh` and every helper to one part — done when nothing is left over — budget 1 h.
+  2. Check what Claude Code, rune and the Charm tools already do — done when each part has a proposal — budget 2 h.
+  3. Test whether Claude Code background sessions can replace the registry, Zellij as keeper of the sessions, and
+     hibernation — done when each of the three has a yes or no — budget 2 h — **open**.
+- **Results** —
+  - **Parts** (main `474caf6`, `zse.zsh` 6,280 lines; assigned by section title and file header, not line by line):
+
+    | Part | Today | Lines | Proposal |
+    |---|---|---|---|
+    | Session handling | registry, Zellij state, worktrees, names, launch, activity, background agent, hibernation; `zse-hib` | 1,376 + 528 | Claude Code's own functions where they are enough (approach 3) |
+    | Window | picker, preview, `zse ls`, icons, tint, CLI output, completion; `zse-statusline`, `zse-notify`; layouts in `zellij.nix` | 1,741 + 400 | replaceable: Zellij now, rune as a trial |
+    | Rules | stale and done sessions; `zse-ci` | 756 + 277 | **core**: pure functions, facts in, decision out |
+    | Session types | review requests, reviews by URL, weekly checks; `zse-friction` | 847 + 292 | **core** has the mechanism, each type is one small definition |
+    | Work pack | shift, AWS profiles, work settings; `zse-inc`, `-radar`, `-release`, `-sh`, `-handover`, `-shift-cover` | 808 + 3,100 | separate, only on concinnity |
+    | Instructions and skills | system prompt lines, first prompts, `home/claude-skills/` | not counted | one Claude Code plugin |
+    | Remote access | SSH, Remote Control | — | keep, build nothing |
+    | Mixed | commands, log | 695 | split along the parts above |
+
+    Not in the table: 20 lines of deprecated aliases (drop) and the file header. AWS profiles may turn out to be a
+    generic extension.
+  - **Claude Code** ([agent view](https://code.claude.com/docs/en/agent-view.md), research preview): `claude --bg`,
+    `attach`, `logs`, `stop`, `respawn`, `rm`, and a JSON list. Background sessions survive sleep but not a shutdown;
+    idle ones may be stopped to free memory. It also has
+    [worktrees](https://code.claude.com/docs/en/worktrees.md) with cleanup. zse uses only the JSON list so far.
+  - **rune**: a candidate for the window, not for the rest → own exploration [`rune-trial`](rune-trial.md).
+  - **Charm** ([charm.land](https://charm.land/)): Bubble Tea, Bubbles and Lip Gloss (Go, MIT, active) fit the
+    picker and `zse ls`; Huh and Glamour are optional. Not used: gum (fzf does it), Wish (SSH and Tailscale do it),
+    Crush (an agent of its own). None of them handles sessions.
+- **Conclusions** — the core of zse is small: **session types and rules**. Session handling, window and remote access
+  exist elsewhere, in different quality. Three levers decide if a feature is worth keeping: I see which session needs
+  me, work starts with the right context, finished sessions go away.
+- **Consequences applied** — new exploration `rune-trial`; backlog and open questions updated; UI library decided.
+- **Goal check** — not reached. Next: approach 3. It decides how much session handling has to move to Go at all.
+
 ## Decisions
 
 - 2026-12-18 — Go as the target language — one fast binary, built-in exec and JSON (no `jq` glue), easy Nix build,
@@ -145,10 +185,16 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   not need any work value or work code.
 - 2026-12-18 — treat zse like an open-source tool with core, extensions and a separate work pack — makes it usable
   for others with different opinions and keeps work-specific parts out of the public repo.
+- 2027-01-01 — reinvent as little as possible: zse keeps session types and rules; other parts use existing tools where
+  they are good enough.
+- 2027-01-01 — Bubble Tea, Bubbles and Lip Gloss when the picker and `zse ls` move to Go; fzf until then.
 
 ## Open questions
 
-- [ ] Which sections are core, extension, work pack? (first iteration)
+- [x] Which sections are core, extension, work pack? → table in I2.
+- [ ] Background sessions: do Remote Control, the session name, the AWS profile and my layouts still work? What happens
+  after a reboot of placidity?
+- [ ] What does one session type definition contain, and who may add one (core, extension, work pack)?
 - [ ] Extension mechanism: external executables, compile-time packages, or both?
 - [ ] Where does the work pack live (private repo, work flake, local only), and how does only the concinnity config
   install it without a private input that breaks the public flake (for example for serenity or CI)?
@@ -156,7 +202,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   file?
 - [ ] Stay in this repo as a package first, or a separate repo now? What triggers the move?
 - [ ] Is the Zellij layer (#77) part of the core design now (multiplexer interface), or later?
-- [ ] Is fzf kept for the picker, or does the core get its own TUI later?
+- [x] Is fzf kept for the picker? → until the picker moves to Go, then Bubble Tea (I2).
 - [ ] How do the bash helpers move: into Go one by one, or stay as extensions behind the protocol?
 - [ ] Migration order and how the zsh shim delegates migrated subcommands.
 
