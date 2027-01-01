@@ -199,6 +199,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - Fritzbox 7582: does LAN 4 work as guest port, and does guest isolation cover LAN 4 vs guest Wi-Fi?
 - Which SG300 variant comes (PoE or not), and do the UniFi APs ship with injectors?
 - IoT devices: which (Hue with bridge, Wi-Fi lamps, plugs)? Controlled by cloud app, hub or Home Assistant?
+  → lighting is planned in [`home-lighting`](home-lighting.md): Hue lamps, Wi-Fi LED strips (WLED), Home Assistant.
 - Cable route through the two walls: method, cable type (Cat 6 / 6a), sockets or patch.
   (Money: about €200 with the planned devices, up to €500 without.)
 - What runs the routing between VLANs and the firewall rules, if not the Fritzbox?
