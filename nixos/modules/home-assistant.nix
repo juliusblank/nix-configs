@@ -52,6 +52,40 @@ in
           time_zone = null;
           unit_system = null;
         };
+        # Colour temperature that follows the day, for the pilot lamp only.
+        adaptive_lighting = [
+          {
+            name = "Wohnzimmer";
+            lights = [ "light.wohnzimmer_stock" ];
+            min_color_temp = 2200;
+            max_color_temp = 5500;
+            # A change by hand pauses only what was changed, until the lamp is switched off
+            # and on. detect_non_ha_changes: also changes from the Hue app or a dimmer.
+            take_over_control = true;
+            take_over_control_mode = "pause_changed";
+            detect_non_ha_changes = true;
+          }
+        ];
+        # Only the colour follows the day, never the brightness (at night it would go down
+        # to 1 %). There is no option for that, only this switch.
+        automation = [
+          {
+            id = "adaptive_lighting_keep_brightness";
+            alias = "Tageslicht: Helligkeit nicht anpassen";
+            triggers = [
+              {
+                trigger = "homeassistant";
+                event = "start";
+              }
+            ];
+            actions = [
+              {
+                action = "switch.turn_off";
+                target.entity_id = "switch.adaptive_lighting_wohnzimmer_adapt_brightness";
+              }
+            ];
+          }
+        ];
         # Fewer writes to the SD card.
         recorder = {
           purge_keep_days = 7;

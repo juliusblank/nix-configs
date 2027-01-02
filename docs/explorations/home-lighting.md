@@ -109,9 +109,14 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   - `home-network`: with Hue strips, no lamp needs the IoT Wi-Fi for now.
 - **Installed (2027-01-02)** — `luminosity` runs from its SD card: Home Assistant 2026.12.3 (the version in `flake.lock`;
   2026.12.4 above was the newest in nixos-unstable) is active, the web UI answers and the account exists. 30 GB card with
-  19 % used, about 680 MB of 1.8 GB memory used. The Hue Bridge is not paired yet.
-- **Next** — name the lamp and its room in the Hue app, pair the bridge, check the entity ID `light.wohnzimmer_stock`, then
-  the second deploy with `adaptive_lighting` and the four checks above.
+  19 % used, about 680 MB of 1.8 GB memory used.
+- **Paired (2027-01-02)** — the bridge brings three colour lamps (living room two, bedroom one; 2000–6535 K), the rooms and
+  the Hue scenes. The pilot lamp is `light.wohnzimmer_stock`, as planned. There is also a Hue dimmer switch (4 buttons, each
+  an event in Home Assistant): an option for guests without buying anything.
+- **Daylight colour (written and built, not deployed yet)** — `adaptive_lighting` for the pilot lamp, 2200–5500 K, colour
+  only; brightness stays as set. A change by hand, also from the Hue app, pauses only what was changed. To check: a Hue scene
+  that switches the lamp on may be overwritten, because that looks like a switch-on from outside.
+- **Next** — second deploy, then the four checks above.
 
 ## Decisions
 
