@@ -4,9 +4,9 @@
 |---|---|
 | **Slug** | `home-lighting` |
 | **Status** | active |
-| **Started / last update** | 2027-01-01 / 2027-01-01 |
+| **Started / last update** | 2027-01-01 / 2027-01-02 |
 | **Budget** | one-room pilot first; the total is set after it |
-| **Roadmap** | — (row when a step changes this repo) |
+| **Roadmap** | #97 |
 
 ## Brief
 
@@ -58,9 +58,12 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 | Approach | L | V | T | R | C | F | Status |
 |---|---|---|---|---|---|---|---|
-| Home Assistant with the existing Hue lamps on a Hue Bridge in one room | 3 | 3 | 3 | 3 | 3 | 3 | open (I1) |
-| Ambient music light through Home Assistant (or its Music Assistant) | 3 | 2 | 3 | 3 | 3 | 2 | open (I1) |
-| One WLED strip, then LedFx for beat-exact light | 3 | 2 | 2 | 3 | 2 | 3 | open |
+| Home Assistant with the existing Hue lamps on a Hue Bridge in one room | 3 | 3 | 3 | 3 | 3 | 3 | running (I1) |
+| Sound-to-light: own controller per light (for example an ESP32 with a microphone) | 2 | 2 | 2 | 3 | 2 | 3 | open (later) |
+| Sound-to-light: one sound host in the living room, line-in from the DAC | 2 | 2 | 1 | 3 | 2 | 2 | open (later) |
+| Music light with Music Assistant and a Hue Entertainment area | 2 | 3 | 1 | 2 | 3 | 1 | open (against two decisions: no Entertainment mode, no Music Assistant in #96) |
+| Hue Flux strip (3 m or 5 m) on the bridge | 2 | 3 | 3 | 3 | 2 | 3 | open (step 2, after the pilot) |
+| One WLED strip, then LedFx for beat-exact light | 3 | 2 | 2 | 3 | 2 | 2 | open (only if beat-exact light is still wanted; not for the living-room strip) |
 | Motion sensor and button on the Hue Bridge | 2 | 3 | 3 | 3 | 2 | 3 | open |
 | Zigbee2MQTT with an own radio stick for other brands | 2 | 2 | 2 | 2 | 2 | 3 | open (when the bridge is not enough) |
 | Smart modules behind the wall switches | 2 | 2 | 1 | 1 | 2 | 2 | open (mains work: electrician) |
@@ -69,12 +72,42 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 ## Iterations
 
-### I1 — Is Home Assistant on top of the Hue Bridge enough for one room? (not started)
+### I1 — Is Home Assistant on top of the Hue Bridge enough for one room? (started 2027-01-01)
 
+- **Pilot** — the living-room Hue lamp (can show colours) on the square bridge; Home Assistant on a spare Pi 4.
 - **Selected approaches**:
-  1. Home Assistant plus the Hue Bridge — done when scenes and daylight colour work without internet — budget
-     2 evenings, €0.
-  2. Ambient music light with the Hue lamps through Home Assistant — done after one evening of listening — budget 1 evening, €0.
+  1. Home Assistant plus the Hue Bridge — budget 2 evenings, €0. Done when, for the pilot lamp:
+     - a scene can be switched from the phone through Home Assistant;
+     - the colour temperature follows the day, and a change by hand is not overwritten at once;
+     - both still work with the internet blocked for the Pi and the bridge (block them in the Fritzbox; do not
+       unplug the DSL line, others live here);
+     - the lamp still works from the Hue app and the wall switch when the Pi is off.
+  2. ~~Ambient music light~~ — taken out of I1 on 2027-01-02: the strip needs no sound reaction, and the sound path
+     is decided later.
+- **Results so far (desk work, 2027-01-01; nothing is installed)**
+  - **Versions** (evaluated): nixos-unstable has Home Assistant 2026.12.4, above the 2026.12.2 of the
+    [security notice](https://www.home-assistant.io/blog/2026/12/11/critical-security-update-in-home-assistant-2026-12-2/);
+    nixos-26.05 has 2026.5.4.
+  - **The combination evaluates:** NixOS 26.05 (aarch64 SD image) with the 26.05 module, the Home Assistant package
+    from unstable, the `hue` component and `adaptive_lighting` 1.35.1. Not built or started yet.
+  - **No long compile for Home Assistant:** it and `adaptive_lighting` are in cache.nixos.org for aarch64.
+  - **Pi 4:** the generic aarch64 image supports it ([wiki](https://wiki.nixos.org/wiki/NixOS_on_ARM/Raspberry_Pi_4)),
+    so the vendor kernel input of #96 is not needed here. serenity's OrbStack machine already builds Pi images (#96).
+  - **Hue scenes** show up in Home Assistant by themselves, but cannot be edited there
+    ([integration](https://home-assistant.io/integrations/hue)).
+  - **Music: no ready-made path fits our decisions.** Music Assistant's
+    [Hue Lights Sync](https://www.music-assistant.io/plugins/hue-entertainment/) is experimental, needs a Hue
+    Entertainment area (the fast music mode we ruled out) and follows only Sendspin players. Our living-room player is
+    Soloist without Music Assistant (#96). I found no Home Assistant integration that does it another way.
+  - **The Flux strip is a Hue product**, so the WLED / LedFx path to beat-exact light does not apply to it. Inferred:
+    beat-exact light on Hue needs the Entertainment mode.
+  - **Names:** `-` is the separator that works everywhere; Home Assistant turns it into `_`. By default it also puts the
+    area in front of new entity IDs. Scheme and evidence: `docs/SPEC.md`, *hass* → *Names of the lights*.
+- **Consequences applied**
+  - backlog: WLED strip re-scored, Flux strip and two music paths added;
+  - decisions and open questions updated; spec section and roadmap row #97 drafted;
+  - `home-network`: with Hue strips, no lamp needs the IoT Wi-Fi for now.
+- **Next** — approve the spec section, then write the host and build the image.
 
 ## Decisions
 
@@ -82,21 +115,31 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - 2027-01-01 — pilot room first, budget after it.
 - 2027-01-01 — the pilot is the existing Hue lamp in the living room; the strip there is step 2.
 - 2027-01-01 — music light comes from Home Assistant or WLED, not from Hue's fast music mode.
-- 2027-01-01 — the Hue lamps stay on the square bridge for the pilot (proposed) — it is there, works locally and
+- 2027-01-01 — the Hue lamps stay on the square bridge for the pilot — it is there, works locally and
   pushes changes at once. Zigbee2MQTT stays an option, because the music mode no longer needs the bridge.
-- 2027-01-01 — Home Assistant on a Pi 4, not on placidity (proposed) — an agent with broad rights runs there.
+- 2027-01-01 — Home Assistant on a spare Pi 4 with NixOS, not on placidity — an agent with broad rights runs there.
+- 2027-01-01 — Home Assistant from nixos-unstable, the system from nixos-26.05 (like placidity, same base module).
+- 2027-01-01 — the living-room strip is a Hue Flux, 3 m or 5 m depending on where it goes; bought after the pilot works.
+- 2027-01-02 — lights are named `<control>-<room>-<place>`, for example `hue-wz-schrank` (`docs/SPEC.md`, *hass*).
+- 2027-01-02 — the Home Assistant Pi stands in the small room, so it never hears the music.
+- 2027-01-02 — no sound reaction for the strip. A light that needs it gets its own controller (for example an ESP32 with
+  a microphone), or one sound host takes the line-in from the DAC in the living room; decided later.
 
 ## Open questions
 
-- [ ] Which Hue lamps are there, and which can show colour?
+- [x] Which Hue lamps are there, and which can show colour? → pilot: the living-room lamp, it can. Other rooms: later.
 - [x] Which room is the pilot? → living room, with the existing Hue lamp.
-- [ ] The living-room strip: which make, and is it Hue, WLED or something else?
+- [x] The living-room strip: which make? → Hue Flux.
+- [ ] Where does the strip go: 3 m or 5 m?
+- [x] Does the strip need beat-exact light? → no sound reaction at all, so a Hue strip is fine.
+- [ ] Is there a light that should follow music at all? If not, drop it from the goal and the definition of done.
 - [ ] How many lamps and strips per room?
 - [ ] How do guests switch the light: normal switch, button, or both?
 - [ ] Is control from outside needed? (Tailscale would cover it.)
 - [x] Which Home Assistant version is safe? → 2026.12.2 or later: nixos-unstable has 2026.12.4, nixos-26.11 only 2026.11.3
   (2027-01-01). So take it from unstable.
-- [ ] Which network do bridge, Home Assistant and WLED sit in, so that the phone reaches them? (`home-network`)
-- [ ] How does the music reach LedFx or Music Assistant from the Spotify players (roadmap #96)?
+- [x] Which network do bridge and Home Assistant sit in? → Home, for the pilot: step 1 of `home-network` has one
+  network for phones and lamps. Look again when the IoT network comes.
+- [ ] Sound-to-light: own controller per light, or one sound host with a line-in? (later)
 
 ## Summary (when closed)

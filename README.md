@@ -12,6 +12,7 @@ decisions behind it, and the [roadmap](docs/SPEC.md#roadmap) with the status of 
 | serenity        | macOS | Personal dev   | active                   |
 | concinnity      | macOS | Work dev       | active                   |
 | placidity       | NixOS | Claude Code host (Mac mini 2014) | active ([runbook](docs/usage/placidity.md)) |
+| hass            | NixOS | Home Assistant (Raspberry Pi 4) | planned (roadmap #97) |
 | pi-moodpi       | NixOS | Moodpi service | planned (config pending) |
 
 ## Prerequisites
