@@ -115,7 +115,8 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - **Daylight colour (tried 2027-01-02, then removed from the config: not needed)** — `adaptive_lighting` for the pilot lamp, 2200–5500 K, colour
   only; brightness stays as set. A change by hand, also from the Hue app, pauses only what was changed.
 - **Checks (2027-01-02)**
-  - [x] A scene switched from the phone shows the right colour, with the lamp on and from off.
+  - [ ] A scene switched from the phone shows the right colour with the lamp on. From off it was right at first, but
+    `adaptive_lighting` replaced it with the daylight colour a little later. Test again after the deploy without it.
   - [x] A change by hand (pink) stayed; after off and on, the lamp was back at the daylight colour.
   - [ ] A scene works with the internet blocked for the Pi and the bridge.
   - [ ] The Hue app and the wall switch work with the Pi off.
@@ -152,6 +153,8 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - 2027-01-02 — daylight colour is not needed: the lamps are used only in the evening. Out of the goal and the definition of done.
 - 2027-01-02 — normal lamps use Zigbee on the Hue Bridge; WLED (Wi-Fi) only for light that reacts to sound.
 - 2027-01-02 — a self-built warm-white stick lamp (100 cm) replaces the lamp `Stock` and takes over its name.
+- 2027-01-02 — parts for it: Gledopto GL-C-009P Mini, BTF-Lighting COB strip 24 V, 1 m, 14 W/m, and a 24 V supply (strip and
+  supply must have the same voltage; the controller passes it through).
 
 ## Open questions
 
