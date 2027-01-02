@@ -43,12 +43,16 @@ macOS may say that it cannot read the card: choose **Eject** or **Ignore**, neve
 
 ## Deploy a change
 
-The build machine uses serenity's SSH agent (1Password). Not tried yet; correct this after the second deploy.
+The build machine uses serenity's SSH agent (1Password). Tried on 2027-01-02. In a new build machine, log in to the Pi
+once first to accept its host key.
 
 ```bash
 orb -m nixbuild bash -lc "cd '$PWD' && nixos-rebuild switch --flake .#luminosity \
   --target-host jbl@luminosity --sudo"
 ```
+
+A change of the Home Assistant configuration only reloads the service. A new integration needs a restart:
+`ssh jbl@luminosity sudo systemctl restart home-assistant`.
 
 ## Update
 

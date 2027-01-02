@@ -1385,7 +1385,7 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 ## luminosity: Home Assistant on a Raspberry Pi (roadmap #97)
 
-> **Approved and installed (2027-01-02); the Hue Bridge is paired, daylight colour is not deployed yet.** Pilot of the exploration [`home-lighting`](explorations/home-lighting.md).
+> **Approved and installed (2027-01-02); the Hue Bridge is paired and daylight colour runs; the checks are open.** Pilot of the exploration [`home-lighting`](explorations/home-lighting.md).
 
 **Goal.** Home Assistant controls the living-room Hue lamp through the existing square Hue Bridge: scenes and a colour temperature that follows the day, all local. The Hue app and the wall switch keep working when the Pi is off.
 

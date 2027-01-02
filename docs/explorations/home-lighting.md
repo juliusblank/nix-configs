@@ -113,10 +113,10 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - **Paired (2027-01-02)** — the bridge brings three colour lamps (living room two, bedroom one; 2000–6535 K), the rooms and
   the Hue scenes. The pilot lamp is `light.wohnzimmer_stock`, as planned. There is also a Hue dimmer switch (4 buttons, each
   an event in Home Assistant): an option for guests without buying anything.
-- **Daylight colour (written and built, not deployed yet)** — `adaptive_lighting` for the pilot lamp, 2200–5500 K, colour
+- **Daylight colour (deployed 2027-01-02)** — `adaptive_lighting` for the pilot lamp, 2200–5500 K, colour
   only; brightness stays as set. A change by hand, also from the Hue app, pauses only what was changed. To check: a Hue scene
   that switches the lamp on may be overwritten, because that looks like a switch-on from outside.
-- **Next** — second deploy, then the four checks above.
+- **Next** — the four checks above.
 
 ## Decisions
 
