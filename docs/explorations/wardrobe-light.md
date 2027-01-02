@@ -5,8 +5,8 @@
 | **Slug** | `wardrobe-light` |
 | **Status** | active |
 | **Started / last update** | 2027-01-02 / 2027-01-02 |
-| **Budget** | proposed: 3 evenings, ≤ €120 (to confirm) |
-| **Roadmap** | none yet (to confirm) |
+| **Budget** | 2 evenings, ≤ €120 |
+| **Roadmap** | #98 |
 
 ## Brief
 
@@ -42,13 +42,11 @@ Web findings from 2027-01-02, mostly from shops and forums; nothing is bought or
 
 ## Goal and definition of done
 
-Proposed, to confirm:
-
 - **Done when**
   - the strip gives an even warm-white light on the ceiling, without a visible strip or a hard bright stripe;
   - white and colour can be switched and dimmed in Home Assistant, also without internet;
   - a sound-reactive effect ran for one evening with music from `wohnzimmer`, and I know if it is good enough;
-  - a guest can switch the light without an app.
+  - how the light is switched, also by guests, is decided here and works.
 
 ## Approach backlog
 
@@ -77,7 +75,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   | Gledopto GL-C-015WL-D, version with microphone | $17 |
   | 24 V supply, 60 W, e.g. Mean Well LPV-60-24 | €18 |
   | 3 m aluminium profile, 45°, milky cover | €20 (estimate) |
-  | Cable, mains lead with Euro plug, enclosure | €15 (estimate) |
+  | Mains lead with Euro plug, enclosure, 2 × 0.75 mm² (supply to controller), 3 × 0.75 mm² (controller to strip, under 50 cm) | €15 (estimate) |
 
 - **Plan**
   1. Table test: power supply, controller, strip, WLED settings. Current limit 2 A.
@@ -91,6 +89,8 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 
 - 2027-01-02 — own exploration, separate from `home-lighting`.
 - 2027-01-02 — start with colour plus white and sound reaction; white only is the way back.
+- 2027-01-02 — budget 2 evenings, up to €120.
+- 2027-01-02 — how to switch the light is part of this exploration, not fixed up front.
 
 ## Open questions
 
@@ -98,6 +98,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - [ ] How much power does the strip need per metre?
 - [ ] Does the microphone hear the music well enough from the top of the wardrobe?
 - [ ] Is the Wi-Fi good enough there, and which network does the controller use? ([`home-network`](home-network.md))
-- [ ] How does a guest switch the light? The Hue dimmer works only through a Home Assistant automation.
+- [ ] How is the light switched, also by guests? Ideas: a free button of the Hue dimmer through a Home Assistant automation (works
+  only while the Pi runs), a button on the controller, a switchable socket.
 
 ## Summary (when closed)
