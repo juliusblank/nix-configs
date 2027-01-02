@@ -10,7 +10,9 @@
     # Commit of develop (nixos-26.11; main and the newest tag have 26.05). No `follows`, so that its
     # binary cache has the kernel.
     nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/5f753f3672bf9d83c4180964d3ef9cc01af855ab";
-    # Only the `soloist` package (wohnzimmer, kueche): builds expire after 90 days, and 26.11 is behind.
+    # Only single packages, never a whole system:
+    # - `soloist` (wohnzimmer, kueche): builds expire after 90 days, and 26.11 is behind;
+    # - `home-assistant` (luminosity): 26.05 is below the security release 2026.12.2.
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
 
     # Declarative disk layout for the first install with nixos-anywhere (placidity).
@@ -181,6 +183,13 @@
           specialArgs = { inherit inputs self nixos-raspberrypi; };
           trustCaches = false;
           modules = [ ./hosts/kueche/configuration.nix ];
+        };
+
+        # Raspberry Pi 4: Home Assistant for the lights (roadmap #97, docs/usage/luminosity.md).
+        luminosity = nixpkgs-nixos.lib.nixosSystem {
+          system = "aarch64-linux";
+          specialArgs = { inherit inputs self; };
+          modules = [ ./hosts/luminosity/configuration.nix ];
         };
 
         # pi-moodpi = nixpkgs.lib.nixosSystem {

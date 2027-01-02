@@ -11,8 +11,7 @@
 ## Brief
 
 - **Purpose** — good light without thinking about it, and light that goes with music.
-- **Goal** — one system for all rooms: scenes and dimming, colour temperature that follows the day, lights that
-  react to presence, and light that follows music.
+- **Goal** — one system for all rooms: scenes and dimming, lights that react to presence, and light that follows music.
 - **Non-goals / scope** — no general home automation (heating, locks, cameras) for now.
 - **Context** — Philips Hue lamps and a square Hue Bridge exist. Wanted: bulbs in lamps, LED strips, plugs. The wiring may be changed.
   Networks are planned in [`home-network`](home-network.md); music plays from one Spotify client per room.
@@ -46,7 +45,7 @@ Web findings from 2027-01-01, one search each, mostly not from vendors.
 ## Goal and definition of done
 
 - **Done when**
-  - the pilot room has scenes, daylight-dependent colour and presence, and works with the internet unplugged;
+  - the pilot room has scenes and presence, and works with the internet unplugged;
   - a guest can switch the light without an app;
   - ambient music light ran for one evening and I know if it is good enough;
   - the system for the other rooms is decided, with a parts list and a budget.
@@ -78,7 +77,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - **Selected approaches**:
   1. Home Assistant plus the Hue Bridge — budget 2 evenings, €0. Done when, for the pilot lamp:
      - a scene can be switched from the phone through Home Assistant;
-     - the colour temperature follows the day, and a change by hand is not overwritten at once;
+     - ~~the colour temperature follows the day, and a change by hand is not overwritten at once~~ (dropped 2027-01-02);
      - both still work with the internet blocked for the Pi and the bridge (block them in the Fritzbox; do not
        unplug the DSL line, others live here);
      - the lamp still works from the Hue app and the wall switch when the Pi is off.
@@ -107,7 +106,33 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   - backlog: WLED strip re-scored, Flux strip and two music paths added;
   - decisions and open questions updated; spec section and roadmap row #97 drafted;
   - `home-network`: with Hue strips, no lamp needs the IoT Wi-Fi for now.
-- **Next** — write the host `luminosity` and build the image (spec approved on 2027-01-02).
+- **Installed (2027-01-02)** — `luminosity` runs from its SD card: Home Assistant 2026.12.3 (the version in `flake.lock`;
+  2026.12.4 above was the newest in nixos-unstable) is active, the web UI answers and the account exists. 30 GB card with
+  19 % used, about 680 MB of 1.8 GB memory used.
+- **Paired (2027-01-02)** — the bridge brings three colour lamps (living room two, bedroom one; 2000–6535 K), the rooms and
+  the Hue scenes. The pilot lamp is `light.wohnzimmer_stock`, as planned. There is also a Hue dimmer switch (4 buttons, each
+  an event in Home Assistant): an option for guests without buying anything.
+- **Daylight colour (tried 2027-01-02, then removed from the config: not needed)** — `adaptive_lighting` for the pilot lamp, 2200–5500 K, colour
+  only; brightness stays as set. A change by hand, also from the Hue app, pauses only what was changed.
+- **Checks (2027-01-02)**
+  - [ ] A scene switched from the phone shows the right colour with the lamp on. From off it was right at first, but
+    `adaptive_lighting` replaced it with the daylight colour a little later. Test again after the deploy without it.
+  - [x] A change by hand (pink) stayed; after off and on, the lamp was back at the daylight colour.
+  - [ ] A scene works with the internet blocked for the Pi and the bridge.
+  - [ ] The Hue app and the wall switch work with the Pi off.
+- **Hardware for the new stick lamp (web research 2027-01-02; prices from shops, nothing bought or tested)**
+  - Need: stick 130 cm, 100 cm of light is enough, warm white only, evening use. So a 24 V COB strip, 2700 K, one channel.
+  - Strip 1 m, 14 W/m, 1110 lm: about €9 ([shop](https://www.mslicht-onlineshop.de/de/cob.html)). Hue Flux starts at 3 m, about €60.
+
+  | Controller | Radio | Price | Note |
+  |---|---|---|---|
+  | [Gledopto GL-C-009P](https://ledlumi-shop.de/Gledopto-1-Kanal-Einfarbig-LED-Controller-ZigBee-30-Pro-Steuergeraet-Controller-Dimmer-GL-C-009P) | Zigbee, Hue Bridge | €19–22 | recommended; Hue support is a seller claim |
+  | [IKEA TRÅDFRI driver 30 W](https://www.ikea.com/de/de/p/tradfri-treiber-fuer-kabellose-steuerung-smart-grau-60342656/) | Zigbee | €25 | with power supply; being sold off |
+  | [Athom WLED High Power](https://www.athom.tech/blank-1/wled-high-power-led-strip-controller) | Wi-Fi, WLED | $15 | ESP32-C3, analog outputs |
+  | [Athom LS11PDual](https://www.athom.tech/blank-1/ethernet-wled-esp32-address-and-pwm-strip-controller) | Wi-Fi or Ethernet, WLED | $24 | analog and addressable, microphone |
+  | [Gledopto GL-C-015WL-D](https://www.ledbe.com/gledopto-wled-led-esp32-controller) | Wi-Fi, WLED | $15–17 | addressable strips only; microphone version |
+  | [QuinLED An-Penta-Mini](https://quinled.shop/product/an-penta-mini/) | Wi-Fi, WLED or ESPHome | €45 | analog dimmer, 5 channels |
+- **Next** — the open checks; buy the parts for the stick lamp.
 
 ## Decisions
 
@@ -125,16 +150,22 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - 2027-01-02 — the Home Assistant Pi stands in the small room, so it never hears the music.
 - 2027-01-02 — no sound reaction for the strip. A light that needs it gets its own controller (for example an ESP32 with
   a microphone), or one sound host takes the line-in from the DAC in the living room; decided later.
+- 2027-01-02 — daylight colour is not needed: the lamps are used only in the evening. Out of the goal and the definition of done.
+- 2027-01-02 — normal lamps use Zigbee on the Hue Bridge; WLED (Wi-Fi) only for light that reacts to sound.
+- 2027-01-02 — a self-built warm-white stick lamp (100 cm) replaces the lamp `Stock` and takes over its name.
+- 2027-01-02 — parts for it: Gledopto GL-C-009P Mini, BTF-Lighting COB strip 24 V, 1 m, 14 W/m, and a 24 V supply (strip and
+  supply must have the same voltage; the controller passes it through).
+- 2027-01-02 — the strip on the wardrobe, with colour and sound reaction, is its own exploration: `wardrobe-light`.
 
 ## Open questions
 
 - [x] Which Hue lamps are there, and which can show colour? → pilot: the living-room lamp, it can. Other rooms: later.
 - [x] Which room is the pilot? → living room, with the existing Hue lamp.
 - [x] The living-room strip: which make? → Hue Flux.
-- [ ] Where does the strip go: 3 m or 5 m?
-- [ ] What is the Flux strip called? "Stock" was first meant for the strip, now the pilot lamp has it.
+- [x] Where does the strip go: 3 m or 5 m? → a 1 m strip in the stick lamp, so no Hue Flux for it.
+- [x] What is the strip called? → `Stock`; it replaces the lamp that has the name now.
 - [x] Does the strip need beat-exact light? → no sound reaction at all, so a Hue strip is fine.
-- [ ] Is there a light that should follow music at all? If not, drop it from the goal and the definition of done.
+- [x] Is there a light that should follow music at all? → yes, the strip on the wardrobe: own exploration `wardrobe-light`.
 - [ ] How many lamps and strips per room?
 - [ ] How do guests switch the light: normal switch, button, or both?
 - [ ] Is control from outside needed? (Tailscale would cover it.)
