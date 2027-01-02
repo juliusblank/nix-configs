@@ -41,7 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
-| 97 | 📋 Planned | hass: Home Assistant on a Raspberry Pi 4 | Exploration [`home-lighting`](explorations/home-lighting.md), pilot with one Hue lamp in the living room: scenes and daylight colour, local, without internet. New NixOS host `hass` (Pi 4, Ethernet): system from `nixos-26.05`, Home Assistant from `nixos-unstable` (26.05 is below the security release 2026.12.2). Spec in *hass: Home Assistant on a Raspberry Pi (roadmap #97)*. |
+| 97 | 📋 Planned | luminosity: Home Assistant on a Raspberry Pi 4 | Exploration [`home-lighting`](explorations/home-lighting.md), pilot with one Hue lamp in the living room: scenes and daylight colour, local, without internet. New NixOS host `luminosity` (name proposed; Pi 4, Ethernet): system from `nixos-26.05`, Home Assistant from `nixos-unstable` (26.05 is below the security release 2026.12.2). Spec in *luminosity: Home Assistant on a Raspberry Pi (roadmap #97)*. |
 | 95 | 🚧 In progress | zse on placidity: personal sessions keep running while serenity is off (serenity, placidity) | Personal sessions are bare `claude` processes on serenity (seven, 23–26 days old, four in the `nix-configs` main checkout) and stop when it sleeps. New: zse runs on placidity for the user `claude` (home-manager for that user only), with repos under `/srv/claude/github`; `zsp` on serenity opens it over SSH; each session is in the Claude app by name (Remote Control). Sessions move by handoff (state in the PR, spec or exploration file), not by copying transcripts. zse's tests pass on Linux (checked 2026-12-28); fixes: `shasum` fallback, `ZSE_GITHUB_DIR` everywhere, macOS-only parts behind `isDarwin`, CI runs the tests on Linux. Phase 1 built (home-manager for `claude`, repo root, Linux fixes, CI job, signing key); next: deploy, the one-time steps in the placidity runbook, then phase 2 (`zsp`). Spec in *zse on placidity: sessions that keep running (roadmap #95)*. |
 | 94 | 📋 Planned | zse: fix a PR conflict with one click (concinnity) | The #86 alert only says that a PR conflicts; a session for the PR or a new request to Claude must then do the rebase, and a PR without a zse session (for example one made on another machine) needs a session first. New: `zse fix-conflict <PR URL>` and a click on the alert start the fix. A PR with a zse session gets the fix prompt in its Claude pane; a PR without one gets a small `code` session `fix-<repo>-pr<n>` with a worktree on the PR's branch and the fix prompt as its first prompt. The prompt: backup branch, rebase, keep both sides where they do not overlap, push with a lease, ask on a design conflict, then `zse done` (#93). One alert per conflicting PR. Nothing runs without the click. Spec in *zse: fix a PR conflict with one click (roadmap #94)*. |
 | 93 | 🚧 In progress | zse: done sessions stop and close by themselves (concinnity) | `code` sessions (also the picker's weekly rows), `daily` and `explore` sessions have no done rule, and the ticket rule finds no PR when the session starts in another worktree or repo. New: Claude marks a finished session with `zse done "<reason>"` (a line in every zse session's system prompt; a later transcript write removes the marker); a `code` session with its own worktree is also done when the worktree is safe, its branch's PRs are merged or closed and it is quiet for 2 h; the ticket PR lookup searches my PRs by ticket ID across repos. A done session stops at once (#79) and joins the close row (one y/N). Automatic kill after `ZSE_DONE_KILL_DAYS` exists but is off (`0`). Built; next: deploy. Spec and *As built* in *zse: done sessions stop and close by themselves (roadmap #93)*. |
@@ -144,7 +144,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 | serenity          | macOS      | nix-darwin + home-manager | Personal dev     | active                   |
 | concinnity        | macOS      | nix-darwin + home-manager | Work dev          | active |
 | placidity         | NixOS      | NixOS (no home-manager)   | Claude Code host, homeserver | active (checks open, roadmap #91) |
-| hass              | NixOS      | NixOS (no home-manager)   | Home Assistant, lights | planned (roadmap #97) |
+| luminosity        | NixOS      | NixOS (no home-manager)   | Home Assistant, lights | planned (roadmap #97) |
 | pi-moodpi         | NixOS      | NixOS + home-manager      | Moodpi service   | planned (config pending) |
 
 More hosts will be added over time.
@@ -1335,7 +1335,7 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 4. A commit pushed from placidity shows **Verified** on GitHub.
 5. The old serenity sessions are handed off or ended.
 
-## hass: Home Assistant on a Raspberry Pi (roadmap #97)
+## luminosity: Home Assistant on a Raspberry Pi (roadmap #97)
 
 > **Draft (2027-01-01), not built.** Pilot of the exploration [`home-lighting`](explorations/home-lighting.md).
 
@@ -1343,7 +1343,7 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 **Non-goals.** Other rooms, the LED strip (step 2), music light, presence, Zigbee without the bridge, access from outside, Home Assistant Cloud.
 
-**Host.** `hass` (name proposed): a spare Raspberry Pi 4, aarch64, headless, Ethernet, in the home network. It stands in the small room, not in the living room, so it has no audio job: no microphone, no line-in. Not on placidity: an agent with broad rights runs there.
+**Host.** `luminosity` (name proposed, in line with serenity, concinnity and placidity): a spare Raspberry Pi 4, aarch64, headless, Ethernet, in the home network. It stands in the small room, not in the living room, so it has no audio job: no microphone, no line-in. Not on placidity: an agent with broad rights runs there.
 
 **Versions.** The system and the module `services.home-assistant` come from `nixpkgs-nixos` (`nixos-26.05`), as for placidity. Only the packages `home-assistant` and `adaptive_lighting` come from a new input `nixpkgs-unstable` (`nixos-unstable`): 26.05 has 2026.5.4, and Home Assistant asks for 2026.12.2 or later (critical). #96 adds an input with the same name and URL in its open PR; the PR that merges second drops its copy. Checked on 2027-01-01: the combination evaluates (2026.12.4), and both packages are in cache.nixos.org for aarch64.
 
@@ -1351,10 +1351,10 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 | File | Content |
 |---|---|
-| `hosts/hass/configuration.nix` | host: generic aarch64 SD image, user `jbl` with the SSH key, which modules are on |
+| `hosts/luminosity/configuration.nix` | host: generic aarch64 SD image, user `jbl` with the SSH key, which modules are on |
 | `nixos/modules/home-assistant.nix` | `services.home-assistant`: packages, components, configuration, firewall |
 | `nixos/modules/server-base.nix` | shared with placidity, unchanged |
-| `docs/usage/hass.md` | runbook: image, one-time steps, deploy, update, way back |
+| `docs/usage/luminosity.md` | runbook: image, one-time steps, deploy, update, way back |
 
 **Configuration.**
 
@@ -1364,21 +1364,24 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 - **SD card:** keep the history short (7 days) to limit writes.
 - **Backup:** none in the pilot. `/var/lib/hass` can be made again in some minutes; decide with the other rooms.
 
-**Names of the lights.** `<control>-<room>-<place>`, for example `hue-wz-schrank`.
+**Names of lights and devices.** Home Assistant builds the entity ID itself: `<type>.<room>_<name>`. We set only the room and a short German name for the place or the thing.
 
-| Part | Meaning | Values |
-|---|---|---|
-| control | what talks to the light directly; Home Assistant sits on top of all of them | `hue` Hue Bridge · `ha` Home Assistant itself, no bridge or controller between · `esp` own ESP32 controller (proposed) |
-| room | short code | `wz` Wohnzimmer; proposed: `ku` Küche, `bu` Büro, `bd` Bad, `kz` small room |
-| place | where it is, one word | `schrank`, `stock`, …; a second one at the same place gets a number: `schrank2` |
+| Device | Room | Name | Entity ID |
+|---|---|---|---|
+| pilot lamp | Wohnzimmer | Stock | `light.wohnzimmer_stock` |
+| LED strip on top of the wardrobe | Wohnzimmer | Schrank | `light.wohnzimmer_schrank` |
+| floor lamp | Wohnzimmer | Stehlampe | `light.wohnzimmer_stehlampe` |
+| coffee machine on a smart plug | Küche | Kaffeemaschine | `switch.kuche_kaffeemaschine` |
 
-- Only `a-z` and `0-9` inside a part, no umlauts (`kueche`, not `küche`: Home Assistant turns `ü` into `u`). At most 24 characters in total, the lower of ESPHome's two limits.
-- **Separator `-`.** It is the only one that works as a device name everywhere: ESPHome allows only lowercase letters, digits and hyphens, and a hostname allows no `_`. Home Assistant entity IDs allow only `a-z`, `0-9` and `_`, and it turns `-` into `_` by itself: `hue-wz-schrank` becomes `light.hue_wz_schrank`. No part contains `-` or `_`, so both forms split into the same three parts. (Checked on 2027-01-02 in the source of 2026.12.4 and with its slug library.)
-- **Set the name at the source** (Hue app, ESP32 configuration); Home Assistant takes it over when the device is added.
-- **Before the pairing:** by default, 2026.12.4 puts the area in front of a new entity ID (`light.wohnzimmer_hue_wz_schrank`). Set the parts of entity IDs to device and entity only, or rename the entity afterwards.
-- A light that moves to another control gets a new name; change the automations with it.
+- **The room is not part of the name**, else it shows up twice. How the light is controlled (Hue, ESP32) is not in the name either: Home Assistant shows it on the device, and the name stays when the control changes.
+- **Separator:** Home Assistant allows only `a-z`, `0-9` and `_` in an entity ID and converts the rest: capitals to small letters, spaces and `-` to `_`, `ü` to `u` (so `kuche`, although the host is `kueche`).
+- **Two at the same place:** add a word, `Schrank oben` → `light.wohnzimmer_schrank_oben`.
+- **Set both at the source, before the pairing:** in the Hue app, name the lamp and put it in the room. Home Assistant takes the room over as its area. The entity ID is made once, when the device is added: a lamp without a room becomes `light.stock`, and a later change of name or room does not change the ID by itself.
+- **Hostnames of own controllers** (ESP32) need the room, because they stand alone in the network, and allow no `_`: `wohnzimmer-stehlampe`, at most 24 characters. Home Assistant gets the short name and the room as separate values, so the entity ID stays `light.wohnzimmer_stehlampe`.
 
-**Build and deploy.** The Pi never builds. The OrbStack machine on serenity (#96) builds the SD image, the user writes the card, later changes go over SSH. The `just` recipe for the Pis is an open follow-up of #96 and covers `hass` too. `just check` and the CI evaluation cover the host.
+Checked on 2027-01-02 in the source of 2026.12.4 and with its slug library, not yet on a running system.
+
+**Build and deploy.** The Pi never builds. The OrbStack machine on serenity (#96) builds the SD image, the user writes the card, later changes go over SSH. The `just` recipe for the Pis is an open follow-up of #96 and covers `luminosity` too. `just check` and the CI evaluation cover the host.
 
 **Updates.** `nix flake update nixpkgs-unstable`, build, deploy. Home Assistant is a network service with a recent critical hole, so a security release must not wait for the next routine update.
 

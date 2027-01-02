@@ -101,8 +101,8 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
     Soloist without Music Assistant (#96). I found no Home Assistant integration that does it another way.
   - **The Flux strip is a Hue product**, so the WLED / LedFx path to beat-exact light does not apply to it. Inferred:
     beat-exact light on Hue needs the Entertainment mode.
-  - **Names:** `-` is the separator that works everywhere; Home Assistant turns it into `_`. By default it also puts the
-    area in front of new entity IDs. Scheme and evidence: `docs/SPEC.md`, *hass* → *Names of the lights*.
+  - **Names:** Home Assistant builds the entity ID from the room and the device name, so a short name is enough. Scheme
+    and examples: `docs/SPEC.md`, *luminosity* → *Names of lights and devices*.
 - **Consequences applied**
   - backlog: WLED strip re-scored, Flux strip and two music paths added;
   - decisions and open questions updated; spec section and roadmap row #97 drafted;
@@ -120,7 +120,8 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - 2027-01-01 — Home Assistant on a spare Pi 4 with NixOS, not on placidity — an agent with broad rights runs there.
 - 2027-01-01 — Home Assistant from nixos-unstable, the system from nixos-26.05 (like placidity, same base module).
 - 2027-01-01 — the living-room strip is a Hue Flux, 3 m or 5 m depending on where it goes; bought after the pilot works.
-- 2027-01-02 — lights are named `<control>-<room>-<place>`, for example `hue-wz-schrank` (`docs/SPEC.md`, *hass*).
+- 2027-01-02 — a light gets a short German name and a room; Home Assistant makes the ID from both. The pilot lamp is
+  `light.wohnzimmer_stock`. No control and no room code in the name (`docs/SPEC.md`, *luminosity*).
 - 2027-01-02 — the Home Assistant Pi stands in the small room, so it never hears the music.
 - 2027-01-02 — no sound reaction for the strip. A light that needs it gets its own controller (for example an ESP32 with
   a microphone), or one sound host takes the line-in from the DAC in the living room; decided later.
@@ -131,6 +132,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - [x] Which room is the pilot? → living room, with the existing Hue lamp.
 - [x] The living-room strip: which make? → Hue Flux.
 - [ ] Where does the strip go: 3 m or 5 m?
+- [ ] What is the Flux strip called? "Stock" was first meant for the strip, now the pilot lamp has it.
 - [x] Does the strip need beat-exact light? → no sound reaction at all, so a Hue strip is fine.
 - [ ] Is there a light that should follow music at all? If not, drop it from the goal and the definition of done.
 - [ ] How many lamps and strips per room?
