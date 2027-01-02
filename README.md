@@ -12,7 +12,7 @@ decisions behind it, and the [roadmap](docs/SPEC.md#roadmap) with the status of 
 | serenity        | macOS | Personal dev   | active                   |
 | concinnity      | macOS | Work dev       | active                   |
 | placidity       | NixOS | Claude Code host (Mac mini 2014) | active ([runbook](docs/usage/placidity.md)) |
-| luminosity      | NixOS | Home Assistant (Raspberry Pi 4) | planned (roadmap #97) |
+| luminosity      | NixOS | Home Assistant (Raspberry Pi 4) | in progress ([runbook](docs/usage/luminosity.md)) |
 | wohnzimmer      | NixOS | Spotify player (Raspberry Pi 4) | evaluation ([exploration](docs/explorations/spotipy.md)) |
 | kueche          | NixOS | Spotify player (Raspberry Pi Zero 2 W) | evaluation |
 | pi-moodpi       | NixOS | Moodpi service | planned (config pending) |
@@ -291,9 +291,10 @@ just backup-check        # verify backup integrity (10 % sample)
 │   ├── placidity/         # NixOS, headless Claude Code host (disko layout, home-manager for `claude` only)
 │   ├── wohnzimmer/        # NixOS, Spotify player on a Raspberry Pi 4 (evaluation)
 │   ├── kueche/            # NixOS, Spotify player on a Raspberry Pi Zero 2 W (evaluation)
+│   ├── luminosity/        # NixOS, Home Assistant on a Raspberry Pi 4
 │   └── pi-moodpi/         # NixOS + home-manager (planned)
 ├── lib/                   # helper derivations (e.g. gh-stack-bin.nix)
-├── nixos/modules/         # NixOS modules (server base, claude-remote, notify)
+├── nixos/modules/         # NixOS modules (server base, claude-remote, notify, Home Assistant, Spotify player)
 ├── overlays/              # placeholder (not imported by flake.nix yet)
 ├── scripts/dj/            # DJ toolchain helpers (Python, read-only analysis)
 ├── terraform/             # GitHub, AWS and Tailscale infrastructure (OpenTofu)
@@ -311,6 +312,7 @@ just backup-check        # verify backup integrity (10 % sample)
         ├── zellij.md      # Claude Code session layouts (zse, incl. explore)
         ├── aws-mcp.md     # AWS MCP server for Claude Code (concinnity)
         ├── archidekt-mcp.md  # Archidekt MCP server for Claude Desktop (serenity)
+        ├── luminosity.md  # luminosity: image, first start, update, way back
         ├── placidity.md   # placidity: install, one-time steps, deploy, recovery
         ├── tailscale.md   # tailnet: access rules, serenity login, OAuth client for OpenTofu
         ├── upstream-watch.md  # reminders for upstream fixes (issues + daily workflow)
