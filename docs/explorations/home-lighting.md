@@ -107,7 +107,11 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   - backlog: WLED strip re-scored, Flux strip and two music paths added;
   - decisions and open questions updated; spec section and roadmap row #97 drafted;
   - `home-network`: with Hue strips, no lamp needs the IoT Wi-Fi for now.
-- **Next** — write the host `luminosity` and build the image (spec approved on 2027-01-02).
+- **Installed (2027-01-02)** — `luminosity` runs from its SD card: Home Assistant 2026.12.3 (the version in `flake.lock`;
+  2026.12.4 above was the newest in nixos-unstable) is active, the web UI answers and the account exists. 30 GB card with
+  19 % used, about 680 MB of 1.8 GB memory used. The Hue Bridge is not paired yet.
+- **Next** — name the lamp and its room in the Hue app, pair the bridge, check the entity ID `light.wohnzimmer_stock`, then
+  the second deploy with `adaptive_lighting` and the four checks above.
 
 ## Decisions
 

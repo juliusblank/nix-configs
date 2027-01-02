@@ -1385,7 +1385,7 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 ## luminosity: Home Assistant on a Raspberry Pi (roadmap #97)
 
-> **Approved (2027-01-02), configuration written, not installed yet.** Pilot of the exploration [`home-lighting`](explorations/home-lighting.md).
+> **Approved and installed (2027-01-02); the Hue Bridge is not paired yet.** Pilot of the exploration [`home-lighting`](explorations/home-lighting.md).
 
 **Goal.** Home Assistant controls the living-room Hue lamp through the existing square Hue Bridge: scenes and a colour temperature that follows the day, all local. The Hue app and the wall switch keep working when the Pi is off.
 
@@ -1393,7 +1393,7 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 **Host.** `luminosity` (in line with serenity, concinnity and placidity): a spare Raspberry Pi 4, aarch64, headless, Ethernet, in the home network. It stands in the small room, not in the living room, so it has no audio job: no microphone, no line-in. Not on placidity: an agent with broad rights runs there.
 
-**Versions.** The system and the module `services.home-assistant` come from `nixpkgs-nixos` (`nixos-26.05`), as for placidity. Only the packages `home-assistant` and `adaptive_lighting` come from the input `nixpkgs-unstable` (`nixos-unstable`): 26.05 has 2026.5.4, and Home Assistant asks for 2026.12.2 or later (critical). The input is shared with #96 (Soloist). Checked on 2027-01-01: the combination evaluates (2026.12.4), and both packages are in cache.nixos.org for aarch64.
+**Versions.** The system and the module `services.home-assistant` come from `nixpkgs-nixos` (`nixos-26.05`), as for placidity. Only the packages `home-assistant` and `adaptive_lighting` come from the input `nixpkgs-unstable` (`nixos-unstable`): 26.05 has 2026.5.4, and Home Assistant asks for 2026.12.2 or later (critical). The input is shared with #96 (Soloist). Checked on 2027-01-01: the combination evaluates (2026.12.4; `flake.lock` has 2026.12.3), and both packages are in cache.nixos.org for aarch64.
 
 **Files.**
 
