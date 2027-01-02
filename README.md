@@ -13,6 +13,8 @@ decisions behind it, and the [roadmap](docs/SPEC.md#roadmap) with the status of 
 | concinnity      | macOS | Work dev       | active                   |
 | placidity       | NixOS | Claude Code host (Mac mini 2014) | active ([runbook](docs/usage/placidity.md)) |
 | luminosity      | NixOS | Home Assistant (Raspberry Pi 4) | planned (roadmap #97) |
+| wohnzimmer      | NixOS | Spotify player (Raspberry Pi 4) | evaluation ([exploration](docs/explorations/spotipy.md)) |
+| kueche          | NixOS | Spotify player (Raspberry Pi Zero 2 W) | evaluation |
 | pi-moodpi       | NixOS | Moodpi service | planned (config pending) |
 
 ## Prerequisites
@@ -287,6 +289,8 @@ just backup-check        # verify backup integrity (10 % sample)
 │   ├── serenity/          # nix-darwin + home-manager
 │   ├── concinnity/        # nix-darwin + home-manager (work Mac)
 │   ├── placidity/         # NixOS, headless Claude Code host (disko layout, home-manager for `claude` only)
+│   ├── wohnzimmer/        # NixOS, Spotify player on a Raspberry Pi 4 (evaluation)
+│   ├── kueche/            # NixOS, Spotify player on a Raspberry Pi Zero 2 W (evaluation)
 │   └── pi-moodpi/         # NixOS + home-manager (planned)
 ├── lib/                   # helper derivations (e.g. gh-stack-bin.nix)
 ├── nixos/modules/         # NixOS modules (server base, claude-remote, notify)

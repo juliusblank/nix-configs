@@ -42,6 +42,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 | # | Status | Item | Notes |
 |---|---|---|---|
 | 97 | 📋 Planned | luminosity: Home Assistant on a Raspberry Pi 4 | Exploration [`home-lighting`](explorations/home-lighting.md), pilot with one Hue lamp in the living room: scenes and daylight colour, local, without internet. New NixOS host `luminosity` (Pi 4, Ethernet): system from `nixos-26.05`, Home Assistant from `nixos-unstable` (26.05 is below the security release 2026.12.2). Spec in *luminosity: Home Assistant on a Raspberry Pi (roadmap #97)*. |
+| 96 | 🚧 In progress | wohnzimmer: NixOS Spotify player on the living-room Pi | Exploration [`spotipy`](explorations/spotipy.md): Spotify Soloist (`services.soloist`, NixOS 26.11) with PipeWire on a Raspberry Pi 4 with Allo DigiOne Signature, instead of Volumio 3. Result: go (2026-12-30), plus a second player `kueche` (Zero 2 W). Open: automatic Soloist update (the build stops around 2027-03-29), firewall, volume jump to 100 %, deploy recipe. Spec in *wohnzimmer: NixOS Spotify player (roadmap #96)*. |
 | 95 | 🚧 In progress | zse on placidity: personal sessions keep running while serenity is off (serenity, placidity) | Personal sessions are bare `claude` processes on serenity (seven, 23–26 days old, four in the `nix-configs` main checkout) and stop when it sleeps. New: zse runs on placidity for the user `claude` (home-manager for that user only), with repos under `/srv/claude/github`; `zsp` on serenity opens it over SSH; each session is in the Claude app by name (Remote Control). Sessions move by handoff (state in the PR, spec or exploration file), not by copying transcripts. zse's tests pass on Linux (checked 2026-12-28); fixes: `shasum` fallback, `ZSE_GITHUB_DIR` everywhere, macOS-only parts behind `isDarwin`, CI runs the tests on Linux. Phase 1 built (home-manager for `claude`, repo root, Linux fixes, CI job, signing key); next: deploy, the one-time steps in the placidity runbook, then phase 2 (`zsp`). Spec in *zse on placidity: sessions that keep running (roadmap #95)*. |
 | 94 | 📋 Planned | zse: fix a PR conflict with one click (concinnity) | The #86 alert only says that a PR conflicts; a session for the PR or a new request to Claude must then do the rebase, and a PR without a zse session (for example one made on another machine) needs a session first. New: `zse fix-conflict <PR URL>` and a click on the alert start the fix. A PR with a zse session gets the fix prompt in its Claude pane; a PR without one gets a small `code` session `fix-<repo>-pr<n>` with a worktree on the PR's branch and the fix prompt as its first prompt. The prompt: backup branch, rebase, keep both sides where they do not overlap, push with a lease, ask on a design conflict, then `zse done` (#93). One alert per conflicting PR. Nothing runs without the click. Spec in *zse: fix a PR conflict with one click (roadmap #94)*. |
 | 93 | 🚧 In progress | zse: done sessions stop and close by themselves (concinnity) | `code` sessions (also the picker's weekly rows), `daily` and `explore` sessions have no done rule, and the ticket rule finds no PR when the session starts in another worktree or repo. New: Claude marks a finished session with `zse done "<reason>"` (a line in every zse session's system prompt; a later transcript write removes the marker); a `code` session with its own worktree is also done when the worktree is safe, its branch's PRs are merged or closed and it is quiet for 2 h; the ticket PR lookup searches my PRs by ticket ID across repos. A done session stops at once (#79) and joins the close row (one y/N). Automatic kill after `ZSE_DONE_KILL_DAYS` exists but is off (`0`). Built; next: deploy. Spec and *As built* in *zse: done sessions stop and close by themselves (roadmap #93)*. |
@@ -145,6 +146,8 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 | concinnity        | macOS      | nix-darwin + home-manager | Work dev          | active |
 | placidity         | NixOS      | NixOS (no home-manager)   | Claude Code host, homeserver | active (checks open, roadmap #91) |
 | luminosity        | NixOS      | NixOS (no home-manager)   | Home Assistant, lights | planned (roadmap #97) |
+| wohnzimmer        | NixOS      | NixOS (no home-manager)   | Spotify player   | evaluation (roadmap #96) |
+| kueche            | NixOS      | NixOS (no home-manager)   | Spotify player   | evaluation (roadmap #96) |
 | pi-moodpi         | NixOS      | NixOS + home-manager      | Moodpi service   | planned (config pending) |
 
 More hosts will be added over time.
@@ -1202,6 +1205,51 @@ Not files from 1Password, one-time logins on the host: the Claude login (`/var/l
 
 **Later.** DNS filter (Blocky or AdGuard Home), Minecraft, backup IAM user, maybe audio over the optical out, maybe a GitHub Actions runner.
 
+## wohnzimmer: NixOS Spotify player (roadmap #96)
+
+> **Go (2026-12-30), not finished.** Result and follow-ups: exploration [`spotipy`](explorations/spotipy.md).
+
+**Why.** Volumio 3 on the living-room Pi drops out over AirPlay, and its app does not start playback. [Spotify Soloist](https://developer.spotify.com/documentation/soloist) is Spotify's own headless Connect client; NixOS 26.11 has a package and the module `services.soloist`.
+
+**Goal.** A Pi that shows up as "Wohnzimmer" in the Spotify app and plays through the DigiOne: Spotify app → Soloist → system-wide PipeWire → DigiOne (S/PDIF). No Volumio, Music Assistant or Snapcast.
+
+**Non-goals.** AirPlay, Bluetooth, web radio, a web UI, synchronous multiroom. No change to serenity, concinnity or placidity.
+
+**Host.** `wohnzimmer`: Raspberry Pi 4 B (4 GB, aarch64), Allo DigiOne Signature, headless. It runs from its own SD card; the Volumio card stays unchanged as the way back.
+
+**Second host (test, 2026-12-30).** `kueche`: Raspberry Pi Zero 2 W (512 MB, aarch64) with a RaspiAudio ULTRA++ (WM8960) and the Waveshare ETH/USB HUB HAT (B). Question: does Soloist run with 512 MB and on 2.4 GHz Wi-Fi? Memory: zram swap, 32 MB for the GPU, no camera and Bluetooth monitors in WirePlumber.
+
+**Flake inputs (new).**
+
+| Input | Use |
+|---|---|
+| `nixos-raspberrypi` (`github:nvmd/nixos-raspberrypi`, pinned to a commit of `develop`) | vendor kernel, firmware and `config.txt`; it brings its own nixpkgs (`nixos-26.11`; `main` and the newest tag still have 26.05). No `follows`, so that its binary cache has the kernel |
+| `nixpkgs-unstable` | only the package `soloist` (2.1.1 on 2026-12-30); 26.11 has the module, but 1.3.10, which expires by 2027-01-28. The archive comes from Spotify, not from the Wayback Machine as in nixpkgs (it refused downloads) |
+
+**Files.** `hosts/{wohnzimmer,kueche}/configuration.nix` (board, name, sound card), `nixos/modules/soloist-host.nix` (SD image, SSH, network, size limits) and `nixos/modules/soloist-player.nix` (sound card, PipeWire, Soloist).
+
+**Configuration.**
+
+- **DigiOne:** device tree overlay `allo-digione` (`hardware.raspberry-pi.config.all.dt-overlays`). On-board audio and HDMI audio off, so that the DigiOne is the only output.
+- **ULTRA++:** overlay `wm8960-soundcard` (named by the vendor). A oneshot service opens the output mixers, sets the headphone jack (also for active speakers) to −17 dB and switches the speaker amplifier off (own overlay `wm8960-soundcard-pins`; at volume 0 it hisses); WirePlumber runs without card profiles (ACP), which would mute the headphones; volume is in software only.
+- **PipeWire:** `services.pipewire.systemWide = true`; the module needs it, although PipeWire does not recommend it in general.
+- **Soloist:** `deviceName = "Wohnzimmer"`, `initialVolume = 30`, `cacheSize = 500` (MB), key from `/var/lib/secrets/soloist-api-key`.
+- **Network:** Ethernet and SSH (keys only, user `jbl`) for the first tests. Wi-Fi: name and password only on the Pi (`/etc/wpa_supplicant/imperative.conf`), power save off; the cable wins. No self-assigned IPv4 address; `soloist-network.service` holds Soloist back until there is an IPv4 default route and Spotify's name resolves, because Soloist logs in and starts its discovery only at its start.
+- **Firewall:** Soloist needs mDNS (5353/udp) and a TCP port that its docs do not name and no option sets. For the evaluation the LAN interface is trusted, so every port of the players is open in the home network: no port forwarding and no IPv6 release to them in the router. Narrow it once the port is known.
+- **Unfree:** allowed for `soloist` only.
+
+**8 GB card.** About 7.4 GB usable. Builds never run on the Pi. At most 2 generations, journal 100 MB, Soloist cache 500 MB, no docs and no default packages. Measure the closure before the first flash: over 3 GB, reduce it or use a larger card.
+
+**Build and deploy.** serenity cannot build Linux systems by itself. A NixOS machine in OrbStack (installed, aarch64) builds the SD image and later updates. The user writes the card; later changes go over SSH. The third-party cache `nixos-raspberrypi.cachix.org` is trusted only in that build machine, else the kernel has to compile.
+
+**Secrets and licence.** The user puts the API key on the Pi; it is never in the repo, the Nix store or the logs. The module passes it on the command line, so a local user on the Pi can read it; only `jbl` has a login there. Spotify does not allow redistribution of the binary: the closure must never go to the public S3 cache. CI pushes only the two Macs.
+
+**Expiry.** A Soloist build stops 90 days after its build date (exit code 10), and the module does not update it. For the evaluation: update by hand. A "go" needs an automatic update or a reminder first. The reminder exists: the upstream watch (#390) comments on 2027-03-01; the current build stops around 2027-03-29.
+
+**Risks.** No report found of the DigiOne Signature on NixOS. The first playback can start at 100 % ([soloist#23](https://github.com/spotify/soloist/issues/23)): turn the amplifier down first. Open playback issues: #46, #51, #58.
+
+**Done when.** (1) `nix flake check` passes and the image builds; (2) `aplay -l` on the Pi lists the DigiOne and a test tone is audible; (3) iPhone and Android see "Wohnzimmer" and play; (4) the exploration has its go / no-go. On "no-go", the host, the module and both inputs are removed.
+
 ## zse on placidity: sessions that keep running (roadmap #95)
 
 **Why.** Personal Claude sessions run on serenity as bare `claude` processes in Ghostty tabs. On 2026-12-24 there were seven of them, 23 to 26 days old, four in the main checkout of `nix-configs` at the same time: the problem #90 fixes on concinnity. They stop when serenity sleeps. placidity (#91) runs one Remote Control server, but its sessions all start in `/srv/claude`: no repo, no worktree, no name. zse already gives sessions names, worktrees, a registry, done and kill, and a picker, but only on the Macs.
@@ -1345,7 +1393,7 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 **Host.** `luminosity` (in line with serenity, concinnity and placidity): a spare Raspberry Pi 4, aarch64, headless, Ethernet, in the home network. It stands in the small room, not in the living room, so it has no audio job: no microphone, no line-in. Not on placidity: an agent with broad rights runs there.
 
-**Versions.** The system and the module `services.home-assistant` come from `nixpkgs-nixos` (`nixos-26.05`), as for placidity. Only the packages `home-assistant` and `adaptive_lighting` come from a new input `nixpkgs-unstable` (`nixos-unstable`): 26.05 has 2026.5.4, and Home Assistant asks for 2026.12.2 or later (critical). #96 adds an input with the same name and URL in its open PR; the PR that merges second drops its copy. Checked on 2027-01-01: the combination evaluates (2026.12.4), and both packages are in cache.nixos.org for aarch64.
+**Versions.** The system and the module `services.home-assistant` come from `nixpkgs-nixos` (`nixos-26.05`), as for placidity. Only the packages `home-assistant` and `adaptive_lighting` come from the input `nixpkgs-unstable` (`nixos-unstable`): 26.05 has 2026.5.4, and Home Assistant asks for 2026.12.2 or later (critical). The input is shared with #96 (Soloist). Checked on 2027-01-01: the combination evaluates (2026.12.4), and both packages are in cache.nixos.org for aarch64.
 
 **Files.**
 
@@ -1385,7 +1433,7 @@ Checked on 2027-01-02 in the source of 2026.12.4 and with its slug library, not 
 
 **Updates.** `nix flake update nixpkgs-unstable`, build, deploy. Home Assistant is a network service with a recent critical hole, so a security release must not wait for the next routine update.
 
-**Done when.** (1) `nix flake check` passes and the image builds; (2) a scene can be switched from the phone; (3) the colour temperature follows the day, and a change by hand is not overwritten at once; (4) 2 and 3 work with the internet blocked for the Pi and the bridge; (5) the lamp works from the Hue app and the wall switch with the Pi off. If the pilot fails, the host, the module and (when #96 does not use it) the input are removed.
+**Done when.** (1) `nix flake check` passes and the image builds; (2) a scene can be switched from the phone; (3) the colour temperature follows the day, and a change by hand is not overwritten at once; (4) 2 and 3 work with the internet blocked for the Pi and the bridge; (5) the lamp works from the Hue app and the wall switch with the Pi off. If the pilot fails, the host and the module are removed.
 
 ## Tailscale: serenity and the tailnet in OpenTofu (roadmap #92)
 
