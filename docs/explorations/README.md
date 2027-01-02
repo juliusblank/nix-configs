@@ -7,6 +7,7 @@ New files start from [`_template.md`](_template.md).
 
 | Slug | Status | Goal | Last update |
 |---|---|---|---|
+| [`wardrobe-light`](wardrobe-light.md) | active | LED strip on top of the wardrobe: indirect warm white for every day, colour and effects that react to sound (WLED) | 2027-01-02 |
 | [`spotipy`](spotipy.md) | done | Go (2026-12-30): Spotify Soloist directly on the living-room Pi (NixOS, DigiOne), stable and covering our use cases (Jam, account change, room change) | 2026-12-30 |
 | [`home-lighting`](home-lighting.md) | active | One local lighting system: scenes, daylight colour, presence, light to music; Home Assistant on top of the existing Hue lamps, one-room pilot first | 2027-01-01 |
 | [`rune-trial`](rune-trial.md) | active | Know from a week of daily use whether rune can replace Zellij and the zse picker as the window on my sessions | 2027-01-01 |
