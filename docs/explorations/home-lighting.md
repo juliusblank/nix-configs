@@ -155,6 +155,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - 2027-01-02 — a self-built warm-white stick lamp (100 cm) replaces the lamp `Stock` and takes over its name.
 - 2027-01-02 — parts for it: Gledopto GL-C-009P Mini, BTF-Lighting COB strip 24 V, 1 m, 14 W/m, and a 24 V supply (strip and
   supply must have the same voltage; the controller passes it through).
+- 2027-01-02 — the strip on the wardrobe, with colour and sound reaction, is its own exploration: `wardrobe-light`.
 
 ## Open questions
 
@@ -164,7 +165,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 - [x] Where does the strip go: 3 m or 5 m? → a 1 m strip in the stick lamp, so no Hue Flux for it.
 - [x] What is the strip called? → `Stock`; it replaces the lamp that has the name now.
 - [x] Does the strip need beat-exact light? → no sound reaction at all, so a Hue strip is fine.
-- [ ] Is there a light that should follow music at all? If not, drop it from the goal and the definition of done.
+- [x] Is there a light that should follow music at all? → yes, the strip on the wardrobe: own exploration `wardrobe-light`.
 - [ ] How many lamps and strips per room?
 - [ ] How do guests switch the light: normal switch, button, or both?
 - [ ] Is control from outside needed? (Tailscale would cover it.)
