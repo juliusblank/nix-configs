@@ -35,11 +35,10 @@ macOS may say that it cannot read the card: choose **Eject** or **Ignore**, neve
 2. Card into the Pi, Ethernet cable, power. The first start takes a few minutes: the root partition grows to the card.
 3. In the Fritzbox: give `luminosity` a fixed IPv4 address.
 4. `ssh jbl@luminosity` (or `luminosity.fritz.box`), then `systemctl status home-assistant`.
-5. Open `http://luminosity:8123`: make the account, set the location (needed for sunrise and sunset) and the time zone
+5. Open `http://luminosity:8123`: make the account, set the location and the time zone
    `Europe/Berlin`. Do this right after the first start: until then, anyone in the network can make the first account.
 6. **Settings → Devices & services → Philips Hue:** add the bridge and press its round button when asked.
 7. Check the entity ID of the lamp: `light.wohnzimmer_stock`.
-8. Second deploy: daylight colour for that lamp (`adaptive_lighting` in `nixos/modules/home-assistant.nix`).
 
 ## Deploy a change
 

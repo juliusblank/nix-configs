@@ -12,7 +12,7 @@
     nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/5f753f3672bf9d83c4180964d3ef9cc01af855ab";
     # Only single packages, never a whole system:
     # - `soloist` (wohnzimmer, kueche): builds expire after 90 days, and 26.11 is behind;
-    # - `home-assistant` and `adaptive_lighting` (luminosity): 26.05 is below the security release 2026.12.2.
+    # - `home-assistant` (luminosity): 26.05 is below the security release 2026.12.2.
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
 
     # Declarative disk layout for the first install with nixos-anywhere (placidity).

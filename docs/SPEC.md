@@ -41,7 +41,7 @@ Status: ✅ Done · 🚧 In progress · 📋 Planned · ⏳ Waiting (on others o
 
 | # | Status | Item | Notes |
 |---|---|---|---|
-| 97 | 🚧 In progress | luminosity: Home Assistant on a Raspberry Pi 4 | Exploration [`home-lighting`](explorations/home-lighting.md), pilot with one Hue lamp in the living room: scenes and daylight colour, local, without internet. New NixOS host `luminosity` (Pi 4, Ethernet): system from `nixos-26.05`, Home Assistant from `nixos-unstable` (26.05 is below the security release 2026.12.2). Spec in *luminosity: Home Assistant on a Raspberry Pi (roadmap #97)*. |
+| 97 | 🚧 In progress | luminosity: Home Assistant on a Raspberry Pi 4 | Exploration [`home-lighting`](explorations/home-lighting.md), pilot with one Hue lamp in the living room: scenes, local, without internet. New NixOS host `luminosity` (Pi 4, Ethernet): system from `nixos-26.05`, Home Assistant from `nixos-unstable` (26.05 is below the security release 2026.12.2). Spec in *luminosity: Home Assistant on a Raspberry Pi (roadmap #97)*. |
 | 96 | 🚧 In progress | wohnzimmer: NixOS Spotify player on the living-room Pi | Exploration [`spotipy`](explorations/spotipy.md): Spotify Soloist (`services.soloist`, NixOS 26.11) with PipeWire on a Raspberry Pi 4 with Allo DigiOne Signature, instead of Volumio 3. Result: go (2026-12-30), plus a second player `kueche` (Zero 2 W). Open: automatic Soloist update (the build stops around 2027-03-29), firewall, volume jump to 100 %, deploy recipe. Spec in *wohnzimmer: NixOS Spotify player (roadmap #96)*. |
 | 95 | 🚧 In progress | zse on placidity: personal sessions keep running while serenity is off (serenity, placidity) | Personal sessions are bare `claude` processes on serenity (seven, 23–26 days old, four in the `nix-configs` main checkout) and stop when it sleeps. New: zse runs on placidity for the user `claude` (home-manager for that user only), with repos under `/srv/claude/github`; `zsp` on serenity opens it over SSH; each session is in the Claude app by name (Remote Control). Sessions move by handoff (state in the PR, spec or exploration file), not by copying transcripts. zse's tests pass on Linux (checked 2026-12-28); fixes: `shasum` fallback, `ZSE_GITHUB_DIR` everywhere, macOS-only parts behind `isDarwin`, CI runs the tests on Linux. Phase 1 built (home-manager for `claude`, repo root, Linux fixes, CI job, signing key); next: deploy, the one-time steps in the placidity runbook, then phase 2 (`zsp`). Spec in *zse on placidity: sessions that keep running (roadmap #95)*. |
 | 94 | 📋 Planned | zse: fix a PR conflict with one click (concinnity) | The #86 alert only says that a PR conflicts; a session for the PR or a new request to Claude must then do the rebase, and a PR without a zse session (for example one made on another machine) needs a session first. New: `zse fix-conflict <PR URL>` and a click on the alert start the fix. A PR with a zse session gets the fix prompt in its Claude pane; a PR without one gets a small `code` session `fix-<repo>-pr<n>` with a worktree on the PR's branch and the fix prompt as its first prompt. The prompt: backup branch, rebase, keep both sides where they do not overlap, push with a lease, ask on a design conflict, then `zse done` (#93). One alert per conflicting PR. Nothing runs without the click. Spec in *zse: fix a PR conflict with one click (roadmap #94)*. |
@@ -1385,15 +1385,15 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 ## luminosity: Home Assistant on a Raspberry Pi (roadmap #97)
 
-> **Approved and installed (2027-01-02); the Hue Bridge is paired and daylight colour runs; the checks are open.** Pilot of the exploration [`home-lighting`](explorations/home-lighting.md).
+> **Approved and installed (2027-01-02); the Hue Bridge is paired; the checks are open.** Pilot of the exploration [`home-lighting`](explorations/home-lighting.md).
 
-**Goal.** Home Assistant controls the living-room Hue lamp through the existing square Hue Bridge: scenes and a colour temperature that follows the day, all local. The Hue app and the wall switch keep working when the Pi is off.
+**Goal.** Home Assistant controls the living-room Hue lamp through the existing square Hue Bridge: scenes and dimming, all local. Daylight colour was tried and taken out on 2027-01-02: the lamps are used only in the evening. The Hue app and the wall switch keep working when the Pi is off.
 
 **Non-goals.** Other rooms, the LED strip (step 2), music light, presence, Zigbee without the bridge, access from outside, Home Assistant Cloud.
 
 **Host.** `luminosity` (in line with serenity, concinnity and placidity): a spare Raspberry Pi 4, aarch64, headless, Ethernet, in the home network. It stands in the small room, not in the living room, so it has no audio job: no microphone, no line-in. Not on placidity: an agent with broad rights runs there.
 
-**Versions.** The system and the module `services.home-assistant` come from `nixpkgs-nixos` (`nixos-26.05`), as for placidity. Only the packages `home-assistant` and `adaptive_lighting` come from the input `nixpkgs-unstable` (`nixos-unstable`): 26.05 has 2026.5.4, and Home Assistant asks for 2026.12.2 or later (critical). The input is shared with #96 (Soloist). Checked on 2027-01-01: the combination evaluates (2026.12.4; `flake.lock` has 2026.12.3), and both packages are in cache.nixos.org for aarch64.
+**Versions.** The system and the module `services.home-assistant` come from `nixpkgs-nixos` (`nixos-26.05`), as for placidity. Only the package `home-assistant` comes from the input `nixpkgs-unstable` (`nixos-unstable`): 26.05 has 2026.5.4, and Home Assistant asks for 2026.12.2 or later (critical). The input is shared with #96 (Soloist). Checked on 2027-01-01: the combination evaluates (2026.12.4; `flake.lock` has 2026.12.3), and the package is in cache.nixos.org for aarch64.
 
 **Files.**
 
@@ -1406,8 +1406,8 @@ Also, zse assumes `$HOME/github/<owner>/<repo>` in places (`review_cwd`, the rep
 
 **Configuration.**
 
-- **In Nix:** the components `default_config` and `hue`, `adaptive_lighting` for the pilot lamp, later automations.
-- **By hand, once:** the Home Assistant account, the location (private, and the repo is public; needed for sunrise and sunset) and the pairing with the bridge (link button). Both are stored in `/var/lib/hass` on the Pi, never in the repo. The lamp's entity name is known only after the pairing, so `adaptive_lighting` comes with the second deploy.
+- **In Nix:** the components `default_config` and `hue`, later automations.
+- **By hand, once:** the Home Assistant account, the location (private, and the repo is public) and the pairing with the bridge (link button). Both are stored in `/var/lib/hass` on the Pi, never in the repo.
 - **Firewall:** 8123/tcp (web UI and app) and 5353/udp (mDNS: finds the bridge, and the app finds Home Assistant) in the home network. No port forwarding. Tailscale comes with `server-base.nix` but stays logged out in the pilot.
 - **SD card:** keep the history short (7 days) to limit writes.
 - **Backup:** none in the pilot. `/var/lib/hass` can be made again in some minutes; decide with the other rooms.
@@ -1433,7 +1433,7 @@ Checked on 2027-01-02 in the source of 2026.12.4 and with its slug library, not 
 
 **Updates.** `nix flake update nixpkgs-unstable`, build, deploy. Home Assistant is a network service with a recent critical hole, so a security release must not wait for the next routine update.
 
-**Done when.** (1) `nix flake check` passes and the image builds; (2) a scene can be switched from the phone; (3) the colour temperature follows the day, and a change by hand is not overwritten at once; (4) 2 and 3 work with the internet blocked for the Pi and the bridge; (5) the lamp works from the Hue app and the wall switch with the Pi off. If the pilot fails, the host and the module are removed.
+**Done when.** (1) `nix flake check` passes and the image builds; (2) a scene can be switched from the phone; (3) this works with the internet blocked for the Pi and the bridge; (4) the lamp works from the Hue app and the wall switch with the Pi off. If the pilot fails, the host and the module are removed.
 
 ## Tailscale: serenity and the tailnet in OpenTofu (roadmap #92)
 
