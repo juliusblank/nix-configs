@@ -32,7 +32,9 @@ Web findings from 2027-01-02, mostly from shops and forums; nothing is bought or
   ([docs](https://home-assistant.io/integrations/wled/)).
 - **Strip:** BTF COB WS2814 RGBW, 24 V, 784 LEDs/m, warm white
   ([shop](https://www.btf-lighting.com/products/fcob-ws2814-rgbw-addressable-led-strip-784leds)). One controllable
-  section per 49.6 mm, so about 60 on 3 m. Power per metre: not found.
+  section per 49.6 mm, so about 60 on 3 m. Power:
+  sources differ, 15 W/m (76.8 W for 5 m, [manual](https://manuals.plus/asin/B0CFY4M89V)) to 21 W/m
+  ([shop](https://www.btf-lighting.com/products/fcob-spi-rgbwic-784)), so 46–63 W for 3 m. No lumen figure found for the white.
 - **Controller:** Gledopto GL-C-015WL-D, ESP32 with WLED, 5–24 V, one version with microphone
   ([shop](https://www.ledbe.com/gledopto-wled-led-esp32-controller)).
 - **WS2814 in WLED:** reported as SK6812 type, colour order BRG, W and G swapped
@@ -73,12 +75,12 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
   |---|---|
   | BTF COB WS2814 RGBW, 24 V, warm white, 5 m (cut to 3 m) | $40 |
   | Gledopto GL-C-015WL-D, version with microphone | $17 |
-  | 24 V supply, 60 W, e.g. Mean Well LPV-60-24 | €18 |
+  | 24 V supply, 100 W, e.g. Mean Well LPV-100-24 (60 W is too small at 21 W/m) | €25–29 |
   | 3 m aluminium profile, 45°, milky cover | €20 (estimate) |
   | Mains lead with Euro plug, enclosure, 2 × 0.75 mm² (supply to controller), 3 × 0.75 mm² (controller to strip, under 50 cm) | €15 (estimate) |
 
 - **Plan**
-  1. Table test: power supply, controller, strip, WLED settings. Current limit 2 A.
+  1. Table test: power supply, controller, strip, WLED settings. Current limit 3.5 A. Measure the power and judge the white.
   2. Lay the strip on the wardrobe in the evening and find the position: behind the front edge, aimed into the room,
      not straight up; 5–10 cm away from a side wall.
   3. Home Assistant: WLED integration on `luminosity`.
@@ -95,7 +97,7 @@ R = risk / reversibility (3 = safe), C = cost (3 = cheap), F = fit.
 ## Open questions
 
 - [ ] Is the white of the WS2814 strip bright and warm enough for every day?
-- [ ] How much power does the strip need per metre?
+- [ ] How much power does the strip need per metre? Sources say 15–21 W; measure it in the table test.
 - [ ] Does the microphone hear the music well enough from the top of the wardrobe?
 - [ ] Is the Wi-Fi good enough there, and which network does the controller use? ([`home-network`](home-network.md))
 - [ ] How is the light switched, also by guests? Ideas: a free button of the Hue dimmer through a Home Assistant automation (works
